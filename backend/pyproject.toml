@@ -28,7 +28,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5"]
+dev = ["pytest>=8", "ruff>=0.5", "morph-kgc>=2.8"]   # morph-kgc: independent R2RML engine used to cross-check our output
 
 [tool.setuptools.packages.find]
 include = ["graphbuilder*"]

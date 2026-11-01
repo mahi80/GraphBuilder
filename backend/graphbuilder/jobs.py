@@ -227,8 +227,44 @@ def run_rebuild_graph(job: Job) -> dict[str, Any]:
     return res
 
 
+def run_materialize_mapping(job: Job) -> dict[str, Any]:
+    """Load database rows into the graph through a mapping project (same semantics as the R2RML export)."""
+    from .db import MappingProject
+    from .pipeline.review import _index_entity
+    from .structured.mapping import Mapping
+    from .structured.r2rml import materialize
+    from .structured.service import resolve_connection, touch
+
+    ws = job.workspace_id
+    with session_scope() as s:
+        p = s.get(MappingProject, job.params["project_id"])
+        if p is None or p.workspace_id != ws:
+            raise KeyError("mapping project not found")
+        m, url = Mapping(**p.mapping), resolve_connection(p.connection)
+        _, onto = get_active(s, ws)
+    missing = {t.class_name for t in m.tables if t.include} - {c.name for c in onto.classes}
+    if missing:
+        raise ValueError(f"apply the mapping's ontology changes first (missing classes: {sorted(missing)[:5]})")
+    store = get_graph_store()
+    nodes: list = []
+    res = materialize(m, onto, url, store, ws, limit_per_table=job.params.get("limit_per_table"),
+                      on_node=nodes.append)
+    # make DB-sourced entities findable by search / Ask and resolvable from document extraction
+    for i in range(0, len(nodes), 1000):
+        with session_scope() as s:
+            for n in nodes[i:i + 1000]:
+                _index_entity(s, ws, n, None)
+    with session_scope() as s:
+        p = s.get(MappingProject, job.params["project_id"])
+        p.last_run = {k: v for k, v in res.items()} | {"job_id": job.id, "at": now().isoformat()}
+        touch(p)
+        audit(s, ws, job.created_by or "system", "structured.materialize", "mapping", p.id,
+              nodes=res["nodes"], edges=res["edges"], errors=len(res["errors"]))
+    return res
+
+
 HANDLERS = {
-    "rebuild_graph": run_rebuild_graph,
+    "rebuild_graph": run_rebuild_graph, "materialize_mapping": run_materialize_mapping,
     "extract_document": run_extract_document, "propose_schema": run_propose_schema,
     "ingest_folder": run_ingest_folder, "induce_ontology": run_induce_ontology, "autobuild": run_autobuild,
 }

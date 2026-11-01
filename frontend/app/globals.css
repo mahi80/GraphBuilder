@@ -167,3 +167,19 @@ kbd { background: #f1f5f9; border: 1px solid var(--line); border-bottom-width: 2
 .alert.resolved { opacity: .6; }
 .alert-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .alert p { margin: 6px 0; } .diag { background: #f8fafc; padding: 6px 10px; border-radius: 6px; } .fixed { color: var(--ok); }
+
+/* structured data / R2RML */
+button.secondary { background: #fff; color: var(--accent); border-color: var(--line); }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.form-grid .span2 { grid-column: span 2; }
+.list-row { padding: 8px; border-radius: 8px; border: 1px solid transparent; }
+.list-row:hover { background: #f8fafc; } .list-row.active { border-color: var(--accent); background: #eff6ff; }
+.map-table { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 8px; }
+.map-table.off { opacity: .55; }
+.map-detail { margin-top: 8px; overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tbl th { text-align: left; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); padding: 4px 6px; }
+.tbl td { border-bottom: 1px solid #f1f5f9; padding: 3px 6px; vertical-align: middle; }
+.tbl td input, .tbl td select { width: 100%; }
+@media (max-width: 800px) { .form-grid { grid-template-columns: 1fr; } .form-grid .span2 { grid-column: auto; } }

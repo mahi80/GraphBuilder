@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     anthropic_base_url: str = "https://api.anthropic.com"
     gemini_api_key: str = ""
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    # Structured data (R2RML). Named DB connections keep passwords out of the app DB:
+    #   GB_SOURCES='{"core": "postgresql+psycopg://user:pass@host/db"}'
+    sources: dict[str, str] = {}
+    openmetadata_url: str = ""          # e.g. http://openmetadata:8585
+    openmetadata_token: str = ""        # bot JWT (Settings -> Bots -> ingestion-bot)
     # Ollama (local models, e.g. in WSL). From Docker use http://host.docker.internal:11434
     ollama_base_url: str = "http://localhost:11434"
     ollama_num_ctx: int = 8192

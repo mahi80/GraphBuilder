@@ -9,6 +9,11 @@
   python -m graphbuilder.cli work                       # run a worker in the foreground
   python -m graphbuilder.cli status --ws loans [--watch]
   python -m graphbuilder.cli export --ws loans --format ttl -o graph.ttl
+  python -m graphbuilder.cli structured introspect --ws loans --name core --source core [--llm]
+  python -m graphbuilder.cli structured introspect --ws loans --name core --om-schema mysql_prod.bank.core --source core
+  python -m graphbuilder.cli structured export <id> --ws loans -o out/       # mapping.ttl (R2RML) + ontology.ttl
+  python -m graphbuilder.cli structured apply <id> --ws loans                 # add new classes to the ontology
+  python -m graphbuilder.cli structured load <id> --ws loans [--nt data.nt]   # rows -> graph (or N-Triples file)
 
 In Docker:  docker compose exec api python -m graphbuilder.cli autobuild /data/inbox/loans --ws loans --seed bfsi
 The command only queues work; workers (`docker compose up --scale worker=3`) do the extraction.
@@ -195,6 +200,94 @@ def cmd_rebuild(a) -> None:
     print(f"rebuilt graph for {a.ws}: {res['nodes']} nodes, {res['edges']} edges ({res['skipped']} skipped)")
 
 
+def cmd_structured(a) -> None:  # noqa: C901 - small dispatcher
+    from rdflib import Graph
+
+    from .db import MappingProject
+    from .llm import get_llm
+    from .ontology.export import owl_turtle
+    from .structured.mapping import Mapping, apply_to_ontology, suggest_with_llm
+    from .structured.r2rml import to_r2rml
+    from .structured.service import StructuredError, introspect, resolve_connection, summary
+    from .structured.sources import SchemaSnapshot
+
+    def project(s):
+        p = s.get(MappingProject, a.id or "")
+        if p is None or p.workspace_id != a.ws:
+            sys.exit(f"mapping project '{a.id}' not found in {a.ws} (see: structured list --ws {a.ws})")
+        return p
+
+    try:
+        if a.action == "list":
+            with session_scope() as s:
+                for p in s.scalars(select(MappingProject).where(MappingProject.workspace_id == a.ws)):
+                    x = summary(p)
+                    print(f"{x['id']}  {x['name']:20s} {x['origin']:12s} {x['included']}/{x['tables']} tables  "
+                          f"{x['location']}")
+            return
+        if a.action == "introspect":
+            _ensure_ws(a.ws, None, True)
+            with session_scope() as s:
+                _, onto = onto_svc.get_active(s, a.ws)
+                p = introspect(s, a.ws, onto, name=a.name or "mapping", actor=ACTOR,
+                               origin="openmetadata" if (a.om_schema or a.om_database) else "database",
+                               connection=a.source or "", url=a.url or "", sql_schema=a.schema,
+                               tables=a.tables.split(",") if a.tables else None,
+                               om_database_schema=a.om_schema or "", om_database=a.om_database or "",
+                               base_iri=a.base_iri)
+                if a.llm:
+                    p.mapping = suggest_with_llm(Mapping(**p.mapping), SchemaSnapshot(**p.snapshot), onto,
+                                                 get_llm(), a.ws).model_dump()
+                audit(s, a.ws, ACTOR, "structured.introspect", "mapping", p.id, location=p.location)
+                print(f"mapping project {p.id}  ({p.location})")
+                for t in p.mapping["tables"]:
+                    cols = sum(1 for c in t["columns"] if c["include"])
+                    print(f"  {t['table']:30s} -> {t['class_name']:24s} [{t['matched_by']}] {cols} props, "
+                          f"{len(t['relations'])} relations")
+                if not p.connection:
+                    print("  note: no stored connection; set --source NAME (GB_SOURCES) to load rows")
+            return
+        with session_scope() as s:
+            p = project(s)
+            _, onto = onto_svc.get_active(s, a.ws)
+            m = Mapping(**p.mapping)
+            merged, added = apply_to_ontology(m, onto)
+            if a.action == "export":
+                out = Path(a.output or ".")
+                out.mkdir(parents=True, exist_ok=True)
+                (out / "mapping.ttl").write_text(to_r2rml(m, merged).serialize(format="turtle"))
+                (out / "ontology.ttl").write_text(owl_turtle(merged))
+                (out / "mapping.json").write_text(json.dumps(p.mapping, indent=2))
+                print(f"wrote {out}/mapping.ttl (R2RML), ontology.ttl (OWL), mapping.json")
+            elif a.action == "apply":
+                if any(added.values()):
+                    v = onto_svc.save_version(s, a.ws, merged, ACTOR, f"structured mapping: {p.name}")
+                    print(f"ontology v{v}: +{added['classes']} classes, +{added['properties']} properties, "
+                          f"+{added['relations']} relations")
+                else:
+                    print("ontology already covers this mapping")
+            elif a.action == "load":
+                if a.nt:
+                    from .structured.r2rml import materialize
+
+                    g = Graph()
+                    res = materialize(m, merged, resolve_connection(p.connection), None, a.ws,
+                                      limit_per_table=a.limit, ntriples=g)
+                    g.serialize(a.nt, format="nt", encoding="utf-8")
+                    print(f"wrote {len(g)} triples to {a.nt} (upload to S3 for the Neptune bulk loader)")
+                    for e in res["errors"]:
+                        print("  error:", e)
+                    return
+                pid = p.id
+        if a.action == "load":
+            res = _run_now(_job(a.ws, "materialize_mapping", {"project_id": pid, "limit_per_table": a.limit}))
+            print(f"loaded {res['nodes']} nodes, {res['edges']} edges  {res['tables']}")
+            for e in res["errors"]:
+                print("  error:", e)
+    except StructuredError as e:
+        sys.exit(str(e))
+
+
 def cmd_work(a) -> None:
     from .worker import main as worker_main
 
@@ -273,6 +366,24 @@ def main(argv: list[str] | None = None) -> None:
     ws_arg(p)
     p.add_argument("--clear", action="store_true", help="empty the workspace graph first")
     p.set_defaults(fn=cmd_rebuild)
+
+    p = sub.add_parser("structured", help="database / OpenMetadata -> ontology + R2RML mapping + graph")
+    p.add_argument("action", choices=["list", "introspect", "export", "apply", "load"])
+    p.add_argument("id", nargs="?", help="mapping project id (export/apply/load)")
+    ws_arg(p)
+    p.add_argument("--name")
+    p.add_argument("--source", help="named connection from GB_SOURCES (passwords stay out of the app DB)")
+    p.add_argument("--url", help="password-less SQLAlchemy URL (e.g. sqlite:///bank.db)")
+    p.add_argument("--schema", help="database schema to read")
+    p.add_argument("--tables", help="comma-separated subset")
+    p.add_argument("--om-schema", help="OpenMetadata databaseSchema FQN (uses GB_OPENMETADATA_URL/_TOKEN)")
+    p.add_argument("--om-database", help="OpenMetadata database FQN")
+    p.add_argument("--base-iri")
+    p.add_argument("--llm", action="store_true", help="let the LLM place tables with no matching class")
+    p.add_argument("-o", "--output")
+    p.add_argument("--limit", type=int, help="rows per table (testing)")
+    p.add_argument("--nt", help="write N-Triples to this file instead of loading the graph")
+    p.set_defaults(fn=cmd_structured)
 
     p = sub.add_parser("work", help="run a background worker in the foreground")
     p.set_defaults(fn=cmd_work)

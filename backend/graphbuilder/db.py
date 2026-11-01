@@ -176,6 +176,24 @@ class AuditEvent(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
+class MappingProject(Base):
+    """A structured source (database / OpenMetadata) mapped to the ontology; exported as R2RML."""
+
+    __tablename__ = "mapping_projects"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    origin: Mapped[str] = mapped_column(String(20))            # database | openmetadata
+    location: Mapped[str] = mapped_column(Text, default="")     # redacted URL / OpenMetadata scope (display only)
+    connection: Mapped[str] = mapped_column(Text, default="")   # named source, or a URL without a password
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    mapping: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    last_run: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_by: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class Alert(Base):
     """A problem the build monitor detected (deduplicated by fingerprint, auto-resolved when it clears)."""
 

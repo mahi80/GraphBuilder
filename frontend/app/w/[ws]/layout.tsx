@@ -8,7 +8,7 @@ import UserMenu from '@/components/UserMenu';
 import { api, Stats } from '@/lib/api';
 
 const TABS = [
-  ['ingest', 'Ingest'], ['review', 'Review'], ['ontology', 'Ontology'],
+  ['ingest', 'Ingest'], ['data', 'Data'], ['review', 'Review'], ['ontology', 'Ontology'],
   ['graph', 'Graph'], ['ask', 'Ask'], ['monitor', 'Monitor'], ['audit', 'Audit'],
 ] as const;
 

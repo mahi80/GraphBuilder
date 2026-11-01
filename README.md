@@ -26,13 +26,14 @@ Runs fully local with **Ollama** (llama / mistral / qwen), or with **Azure AI Fo
 2. [Install with Docker (recommended)](#2-install-with-docker-recommended)
 3. [Using the app](#3-using-the-app)
 4. [Build automatically from thousands of PDFs](#4-build-automatically-from-thousands-of-pdfs)
-5. [Run without Docker (developers)](#5-run-without-docker-developers)
-6. [Configuration](#6-configuration)
-7. [Open ontology library (FIBO, manufacturing …) & your own OWL](#7-open-ontology-library--your-own-owl)
-8. [Deploy to the cloud (Azure or AWS)](#8-deploy-to-the-cloud-azure-or-aws)
-9. [Troubleshooting](#9-troubleshooting)
-10. [Development & tests](#10-development--tests)
-11. [License](#11-license)
+5. [Structured databases & OpenMetadata → ontology + R2RML](#5-structured-databases--openmetadata--ontology--r2rml)
+6. [Run without Docker (developers)](#6-run-without-docker-developers)
+7. [Configuration](#7-configuration)
+8. [Open ontology library (FIBO, manufacturing …) & your own OWL](#8-open-ontology-library--your-own-owl)
+9. [Deploy to the cloud (Azure or AWS)](#9-deploy-to-the-cloud-azure-or-aws)
+10. [Troubleshooting](#10-troubleshooting)
+11. [Development & tests](#11-development--tests)
+12. [License](#12-license)
 
 ---
 
@@ -145,7 +146,7 @@ Everything except `/api/health` needs a login. Sign in with **demo / demo**, and
 | Update to the latest code | `git pull && docker compose up -d --build` |
 | Wipe all data | `docker compose down -v` |
 
-Data lives in Docker volumes: `pgdata` (Postgres) and `graphdata` (graph). The local Gremlin graph is saved to disk on a clean `docker compose down/stop`. For production durability use Amazon Neptune ([section 8](#8-deploy-to-the-cloud-azure-or-aws)).
+Data lives in Docker volumes: `pgdata` (Postgres) and `graphdata` (graph). The local Gremlin graph is saved to disk on a clean `docker compose down/stop`. For production durability use Amazon Neptune ([section 9](#9-deploy-to-the-cloud-azure-or-aws)).
 
 ---
 
@@ -314,7 +315,70 @@ Check with your security team before sending internal documentation to an extern
 
 ---
 
-## 5. Run without Docker (developers)
+## 5. Structured databases & OpenMetadata → ontology + R2RML
+
+Documents are only half of most knowledge graphs; the rest sits in databases. The **Data** tab (and the `structured` CLI) turns a database schema into ontology classes and a **W3C R2RML** mapping, so table rows become graph nodes next to the facts extracted from PDFs.
+
+```
+database / OpenMetadata ─▶ proposed mapping ─▶ you review ─┬─▶ R2RML mapping.ttl (Ontop, Morph-KGC, RMLMapper)
+ (schema, keys, glossary,   (classes, properties,          ├─▶ ontology.ttl (OWL additions)
+  PII tags)                  FK relations)                 ├─▶ rows → graph (Gremlin / Neptune) + provenance
+                                                           └─▶ data.nt (N-Triples for the Neptune bulk loader)
+```
+
+**How tables are mapped**
+
+| Source | Becomes | Rule |
+|---|---|---|
+| Table | Class | 1) a **glossary term** attached in OpenMetadata, 2) a class with a matching name/label, 3) a new class (`loans` → `Loan`). **🤖 Suggest classes** asks the LLM to place the new ones under existing classes (e.g. `Loan` under FIBO's `LoanContract`) |
+| Column | Data property | Reuses an existing (inherited) property of the class when the name matches; type from SQL (`NUMERIC(12,2)` → float, `DATE` → date) |
+| Primary key | Subject IRI | `{base_iri}/loans/{loan_id}`. Integer surrogate keys only appear in the IRI, not as properties |
+| Foreign key | Relation | `accounts.customer_id → customers` becomes `Account hasCustomer Customer` |
+| Column tagged `PII.*` / `Sensitive` / `Personal` in OpenMetadata | Excluded | Shown with 🔒; include it deliberately if you need it |
+| Name / title column | Node label | Chosen automatically; change it in the table header |
+
+Every column, class name, datatype and relation can be edited before anything is written. Edits are checked against the introspected schema, so a mapping can only reference real tables and columns.
+
+**Connections and secrets.** Database passwords and OpenMetadata tokens are **never stored** in GraphBuilder's database. Define named connections in `.env`:
+```env
+GB_SOURCES={"core-banking": "postgresql+psycopg://reader:secret@db.internal/bank", "plm": "mssql+pyodbc://…"}
+GB_OPENMETADATA_URL=http://openmetadata:8585
+GB_OPENMETADATA_TOKEN=<ingestion-bot JWT>      # OpenMetadata: Settings → Bots → ingestion-bot
+```
+Pick the connection by name in the UI. A password-less URL (SQLite, IAM / Kerberos auth) can be typed directly; a URL with a password is used once for introspection and is not saved. Use a **read-only** database user. Drivers: PostgreSQL is included; add `pymysql`, `pyodbc` or `oracledb` to the image for MySQL, SQL Server or Oracle.
+
+**Step by step (UI)**
+1. **Data** tab → *Database* (or *OpenMetadata* + the `databaseSchema` FQN, e.g. `mysql_prod.bank.core`) → **Read schema & propose mapping**.
+2. Expand each table; fix class names (autocomplete lists your ontology), properties and relations. Optionally **🤖 Suggest classes**. **Save mapping**.
+3. **⬇ R2RML mapping** and **⬇ Ontology** to use the files elsewhere, or
+4. **① Add to ontology** (creates a new ontology version) → **② Load rows into graph**. Re-running a load is idempotent: node ids are derived from the primary key.
+
+**CLI**
+```bash
+python -m graphbuilder.cli structured introspect --ws bank --name core --source core-banking [--schema public] [--llm]
+python -m graphbuilder.cli structured introspect --ws bank --name core --om-schema mysql_prod.bank.core --source core-banking
+python -m graphbuilder.cli structured list   --ws bank
+python -m graphbuilder.cli structured export <id> --ws bank -o out/     # out/mapping.ttl, ontology.ttl, mapping.json
+python -m graphbuilder.cli structured apply  <id> --ws bank
+python -m graphbuilder.cli structured load   <id> --ws bank              # rows -> graph
+python -m graphbuilder.cli structured load   <id> --ws bank --nt bank.nt # N-Triples for Neptune's bulk loader (S3)
+```
+
+**Using the R2RML file with other tools**
+```bash
+# Virtual knowledge graph: SPARQL over the live database, no copy
+ontop endpoint -m out/mapping.ttl -t out/ontology.ttl -p db.properties
+# Materialize to RDF
+printf '[CONFIGURATION]\noutput_format=N-TRIPLES\n[DB]\nmappings=out/mapping.ttl\ndb_url=postgresql://reader@db/bank\n' > morph.ini
+python -m morph_kgc morph.ini
+```
+The test suite runs the generated R2RML through **Morph-KGC** and checks it yields exactly the same triples as GraphBuilder's own loader.
+
+**Limits.** One subject per row (no row-splitting or SQL views in the mapping yet; create a database view and map that). Composite foreign keys are supported; many-to-many join tables become a class with two relations. OpenMetadata lineage and data-quality results are not imported.
+
+---
+
+## 6. Run without Docker (developers)
 
 Uses SQLite and an in-memory graph by default, so there's nothing else to install. The graph resets when the backend restarts; use Docker or `GB_GRAPH_BACKEND=gremlin` to keep it.
 
@@ -372,7 +436,7 @@ For the CLI (bulk auto-build, library imports), activate the same venv and run f
 
 ---
 
-## 6. Configuration
+## 7. Configuration
 
 All settings are environment variables named `GB_*`. Put them in `.env`; see `.env.example` for the full list.
 
@@ -398,6 +462,8 @@ All settings are environment variables named `GB_*`. Put them in `.env`; see `.e
 | `GB_AUTH_MODE` | `local` in `.env.example` | `local` = username/password login (`GB_LOCAL_USERS`, default `demo:demo:admin`); `oidc` = Cognito / Entra ID; `none` = no login (dev only). Roles: viewer < reviewer < editor < admin |
 | `GB_LOCAL_USERS` | `demo:demo:admin` | `user:password:role,…`. Use hashed passwords for real users (see `.env.example`) |
 | `GB_SECRET_KEY` | | Signs session cookies; set a long random value (`openssl rand -hex 32`) |
+| `GB_SOURCES` | `{}` | Named database connections for the Data tab, JSON: `{"core": "postgresql+psycopg://user:pass@host/db"}`. Passwords stay here, never in the app DB |
+| `GB_OPENMETADATA_URL` / `GB_OPENMETADATA_TOKEN` | | OpenMetadata server and bot JWT, used to read schemas with glossary terms and PII tags |
 
 ### Choosing local models
 
@@ -412,7 +478,7 @@ Qwen is the most reliable small model for JSON extraction. Measure quality with 
 
 ---
 
-## 7. Open ontology library & your own OWL
+## 8. Open ontology library & your own OWL
 
 ### One-click open ontologies
 
@@ -457,7 +523,7 @@ Options: merge or replace, namespace filter (e.g. keep only `https://spec.edmcou
 
 ---
 
-## 8. Deploy to the cloud (Azure or AWS)
+## 9. Deploy to the cloud (Azure or AWS)
 
 Both clouds deploy with **one config file and one command**. Postgres keeps every approved fact, so the graph can always be rebuilt from it (`rebuild-graph`). That makes migrating between the local Gremlin Server, Azure and Neptune safe.
 
@@ -474,7 +540,7 @@ Both clouds deploy with **one config file and one command**. Postgres keeps ever
 
 Both use the built-in login by default: user `admin` with a generated password (`terraform output -raw admin_password`). Set `oidc_*` to sign in with Entra ID or Cognito instead.
 
-### 8a. Azure: Container Apps + Gremlin + Microsoft Foundry
+### 9a. Azure: Container Apps + Gremlin + Microsoft Foundry
 
 **Prerequisites:** [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), [Terraform](https://developer.hashicorp.com/terraform/install) 1.6+, and Contributor + User Access Administrator (or Owner) on the target subscription, because the deployment assigns roles to the app's identity. A Microsoft Foundry (or Azure OpenAI) resource with at least one chat deployment.
 
@@ -528,7 +594,7 @@ Sign in as `admin`. On the Ingest page, the LLM box should show `foundry` with y
 - For production: put PostgreSQL on a private VNet (the template allows Azure services through its firewall for simplicity), restrict `allowed_cidrs`, and use `postgres_sku = "GP_Standard_D2ds_v5"`. For very large graphs, run Gremlin on JanusGraph/AKS, or keep the graph on Neptune.
 - Azure Cosmos DB's Gremlin API isn't supported: it doesn't accept the Gremlin bytecode GraphBuilder uses.
 
-### 8b. AWS: Amazon Neptune + ECS + Bedrock
+### 9b. AWS: Amazon Neptune + ECS + Bedrock
 
 **Prerequisites:** [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), [Terraform](https://developer.hashicorp.com/terraform/install) 1.6+, Docker, and an existing VPC with 2+ private subnets (NAT gateway or VPC endpoints for ECR, Secrets Manager, CloudWatch Logs and Bedrock) and 2+ public subnets. Enable access to your chosen models in the Bedrock console.
 
@@ -590,7 +656,7 @@ See [`config/README.md`](config/README.md) for what each profile does.
 
 ---
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 ### Setup
 
@@ -612,7 +678,7 @@ See [`config/README.md`](config/README.md) for what each profile does.
 |---|---|---|
 | UI shows **"Error: Not Found"** | The frontend is calling a different service (e.g. something else on port 8000) | Set `BACKEND_URL` in `frontend/.env.local` to your backend port and restart `npm run dev`. With Docker, check `docker compose ps` |
 | UI errors right after you pressed Ctrl+C | The backend stopped | Start uvicorn again and keep that terminal open |
-| `curl …/api/workspaces` returns **401** | A login is required | Sign in (see the curl example in [section 5](#5-run-without-docker-developers)) or use `/api/health`, which is public |
+| `curl …/api/workspaces` returns **401** | A login is required | Sign in (see the curl example in [section 6](#6-run-without-docker-developers)) or use `/api/health`, which is public |
 | Sent back to the login page | Session expired, or `GB_SECRET_KEY` changed | Sign in again |
 | Turbopack "waiting for the filesystem to settle" / slow reloads | Windows Node or a repo on `/mnt/c` | Use Node from inside WSL; optionally clone into `~/` |
 | Extraction is slow | Large model or chunks, or no GPU in use | qwen2.5:7b for `extract`, `GB_CHUNK_SIZE=1500`, check `nvidia-smi` while it runs |
@@ -624,14 +690,14 @@ See [`config/README.md`](config/README.md) for what each profile does.
 | Monitor shows "Auto-approve is paused" | It detected a hallucination spike | Fix the cause (model / chunk size), then **Resume auto-approve** on the Monitor tab |
 | Azure: app shows "Graph has 0 nodes but N entities are approved" | The Gremlin data on Azure Files was lost or recreated | The monitor queues a rebuild automatically; or **Graph → Rebuild** / `cli rebuild-graph --ws <ws>` |
 | Azure deploy: `AuthorizationFailed` on role assignment | Your account can't assign roles | You need Owner, or User Access Administrator + Contributor, on the subscription |
-| Azure deploy: `MissingSubscriptionRegistration` | Resource providers not registered | Run the `az provider register` commands in [8a](#8a-azure-container-apps--gremlin--microsoft-foundry) |
+| Azure deploy: `MissingSubscriptionRegistration` | Resource providers not registered | Run the `az provider register` commands in [9a](#9a-azure-container-apps--gremlin--microsoft-foundry) |
 | AWS deploy: ECS tasks stuck in PENDING / image pull errors | Private subnets can't reach ECR | Add a NAT gateway or VPC endpoints for ECR (api + dkr), S3, Secrets Manager and CloudWatch Logs |
 | AWS: Bedrock `AccessDeniedException` | Model access not enabled | Bedrock console → Model access → enable the model in `llm_model` |
 | Graph lost after restart (no Docker) | The default graph backend is in-memory | Use Docker, or `GB_GRAPH_BACKEND=gremlin` with a Gremlin Server |
 
 ---
 
-## 10. Development & tests
+## 11. Development & tests
 
 ```bash
 cd backend && pip install -e ".[dev]" && pytest      # unit + end-to-end API + import + Ollama + graph contract tests
@@ -650,8 +716,8 @@ CI (GitHub Actions) runs the backend tests (including graph-store contract tests
 
 ---
 
-## 11. License
+## 12. License
 
 GraphBuilder is licensed under the **[Apache License 2.0](LICENSE)**. You can use, modify and distribute it, including commercially, as long as you keep the licence and [NOTICE](NOTICE) file and state any significant changes.
 
-Ontologies in the [open ontology library](#7-open-ontology-library--your-own-owl) are **not bundled**. They are downloaded at runtime from their publishers and stay under their own licences (FIBO and IOF: MIT; GS1: Apache-2.0; schema.org: CC BY-SA 3.0; SOSA/SSN: W3C). See [NOTICE](NOTICE).
+Ontologies in the [open ontology library](#8-open-ontology-library--your-own-owl) are **not bundled**. They are downloaded at runtime from their publishers and stay under their own licences (FIBO and IOF: MIT; GS1: Apache-2.0; schema.org: CC BY-SA 3.0; SOSA/SSN: W3C). See [NOTICE](NOTICE).

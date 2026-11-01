@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 
 from . import __version__
 from .api import router
+from .api_structured import router as structured_router
 from .config import get_settings
 from .db import init_engine
 from .graph import get_graph_store
@@ -69,6 +70,7 @@ def create_app() -> FastAPI:
         return response
 
     app.include_router(router)
+    app.include_router(structured_router)
 
     return app
 
