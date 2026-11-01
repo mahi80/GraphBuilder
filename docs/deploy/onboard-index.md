@@ -56,7 +56,7 @@ Upload the file again:
 - Azure: `az storage file upload … --share-name inbox --source rag-sources.yaml --path rag-sources.yaml`
 - AWS: `aws s3 cp rag-sources.yaml s3://…`
 
-Check that the new index shows up in the **Sources** tab.
+Check that the new index shows up in the **AI Search** tab.
 
 ## 5. Pilot
 

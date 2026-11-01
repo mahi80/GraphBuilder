@@ -2,6 +2,7 @@
 
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { toast } from '@/components/Toast';
 import { api, Job, notifyChanged, post } from '@/lib/api';
 
@@ -17,10 +18,28 @@ type Fact = { id: string; text: string; relation: string; confidence: number; ap
 type Ctx = { entities: { name: string; class_name: string; score: number }[]; facts: Fact[]; chunks: Ref[]; prompt: string;
   stats: Record<string, any> };
 
+type Stats = { graph: { nodes: number; edges: number }; candidates: Record<string, number> };
+type Progress = { jobs: Record<string, number>; candidates: Record<string, number>; auto_approved: number };
+type StepState = 'done' | 'active' | 'todo';
+
+function Step({ n, title, state, summary, children }: { n: number; title: string; state: StepState; summary: React.ReactNode;
+  children: React.ReactNode }) {
+  return (
+    <section className={`card ai-step ${state}`}>
+      <div className="ai-step-head">
+        <span className="ai-step-num">{state === 'done' ? '✓' : n}</span>
+        <h3>{title}</h3>
+        <span className="ai-step-sum">{summary}</span>
+      </div>
+      {children}
+    </section>
+  );
+}
+
 const KIND: Record<string, string> = { azure: 'Azure AI Search', opensearch: 'Amazon OpenSearch', jsonl: 'JSONL export' };
 const fmt = (n: number) => n >= 1e9 ? `${(n / 1e9).toFixed(1)} B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)} k` : `${n}`;
 
-export default function SourcesPage() {
+export default function AiSearchPage() {
   const { ws } = useParams<{ ws: string }>();
   const [srcs, setSrcs] = useState<Src[] | null>(null);
   const [err, setErr] = useState('');
@@ -32,12 +51,25 @@ export default function SourcesPage() {
   const [indexSearch, setIndexSearch] = useState(true);
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [prog, setProg] = useState<Progress | null>(null);
 
   const load = useCallback(async () => {
     try { setSrcs(await api<Src[]>('/rag/sources')); setErr(''); } catch (e) { setErr(String(e).replace(/^Error: /, '')); setSrcs([]); }
+    refresh();
+  }, [ws]); // eslint-disable-line react-hooks/exhaustive-deps
+  const refresh = useCallback(() => {
     api<Est>(`/workspaces/${ws}/rag/estimate`).then(setEst).catch(() => {});
+    api<Stats>(`/workspaces/${ws}/stats`).then(setStats).catch(() => {});
+    api<Progress>(`/workspaces/${ws}/progress`).then(setProg).catch(() => {});
   }, [ws]);
   useEffect(() => { load(); api('/health').then(setHealth).catch(() => {}); }, [load]);
+  const running = (prog?.jobs.queued ?? 0) + (prog?.jobs.running ?? 0);
+  useEffect(() => {                       // live progress while extraction jobs are queued or running
+    if (!running) return;
+    const t = setInterval(refresh, 5000);
+    return () => clearInterval(t);
+  }, [running, refresh]);
 
   async function waitJob(id: string, jws: string) {
     for (let i = 0; i < 1200; i++) {
@@ -60,12 +92,25 @@ export default function SourcesPage() {
     } catch (e) { toast(String(e), 'err'); } finally { setBusy(''); }
   }
 
+  async function syncAll() {
+    for (const s of mine) await sync(s);    // one index at a time: each sync pages through the whole index
+  }
+
+  async function pushEntities() {
+    setBusy('push');
+    try {
+      const r = await post<{ job_id: string }>(`/workspaces/${ws}/rag/index-entities`, {});
+      const j = await waitJob(r.job_id, ws);
+      toast(`Pushed ${fmt(j.result?.pushed ?? j.result?.entities ?? 0)} entities to the Azure AI Search entity index`);
+    } catch (e) { toast(String(e), 'err'); } finally { setBusy(''); }
+  }
+
   async function extract(body: Record<string, unknown>, label: string) {
     setBusy(label);
     try {
       const r = await post(`/workspaces/${ws}/rag/extract`, body);
       toast(r.chunks ? `Queued extraction for ${fmt(r.chunks)} chunks (${r.jobs} jobs) · workers are running it` : 'Nothing left to extract for that scope', r.chunks ? 'ok' : 'info');
-      notifyChanged();
+      notifyChanged(); refresh();
     } catch (e) { toast(String(e), 'err'); } finally { setBusy(''); }
   }
 
@@ -83,59 +128,127 @@ export default function SourcesPage() {
   const mine = (srcs ?? []).filter((s) => s.workspace === ws);
   const others = (srcs ?? []).filter((s) => s.workspace !== ws);
 
+  const synced = mine.filter((x) => x.chunks > 0).length;
+  const extracted = est?.already_extracted ?? 0;
+  const unique = est?.unique_chunks ?? 0;
+  const pct = unique ? Math.min(100, Math.round((extracted / unique) * 100)) : 0;
+  const pending = stats?.candidates.pending ?? 0;
+  const approved = stats?.candidates.approved ?? 0;
+  const nodes = stats?.graph.nodes ?? 0;
+  const st1: StepState = mine.length ? 'done' : 'active';
+  const st2: StepState = !mine.length ? 'todo' : synced === mine.length ? 'done' : 'active';
+  const st3: StepState = !synced ? 'todo' : extracted >= unique && unique > 0 && !running && !pending ? 'done' : 'active';
+  const st4: StepState = nodes ? 'active' : 'todo';
+  const storeName = health?.graph_backend === 'cosmos' ? 'Azure Cosmos DB (Gremlin)' : health?.graph_backend === 'gremlin'
+    ? 'Gremlin / Neptune' : health?.graph_backend ?? '';
+
   return (
     <div className="sources-page">
-      <section className="card">
-        <div className="toolbar">
-          <h3 style={{ margin: 0 }}>🔌 Existing RAG indexes → governed graph</h3>
-          <div className="spacer" />
-          {health && health.graph_backend !== 'memory' && <span className="pill done">graph store: {health.graph_backend === 'cosmos' ? 'Azure Cosmos DB (Gremlin)' : health.graph_backend}</span>}
-        </div>
-        <p className="muted small">Indexes your chatbot already uses are read directly (chunk ids, URLs, breadcrumbs, product, version). Their
-          embeddings stay where they are. Identical text across versions is extracted once. Configure them in <code>rag-sources.yaml</code>.</p>
-        {err && <div className="banner warn-banner">{err}</div>}
+      <p className="muted small page-intro">Turn the Azure AI Search / OpenSearch indexes your chatbot already uses into a governed graph,
+        then hand the chatbot verified facts plus better chunks. Chunk ids, URLs, breadcrumbs, product and version come along;
+        the index&apos;s embeddings stay where they are.</p>
+      {err && <div className="banner warn-banner">{err}</div>}
+
+      <Step n={1} title="Connect indexes" state={st1}
+        summary={mine.length ? `${mine.length} index${mine.length > 1 ? 'es' : ''} → this graph` : 'none yet'}>
+        {srcs && srcs.length === 0 && !err && (
+          <div className="howto">
+            <p>No indexes configured. Add them to <code>rag-sources.yaml</code> (one entry per index, with its product and version)
+              and point <code>GB_RAG_SOURCES_FILE</code> at it; secrets go in Key Vault / Secrets Manager, never in the file.</p>
+            <pre>{`endpoint: https://<search-service>.search.windows.net
+order_by: chunk_id
+indexes:
+  - index: tc-2412
+    product: Teamcenter
+    version: "2412"
+    workspace: ${ws}`}</pre>
+            <p className="muted small">Full checklist: <code>docs/deploy/onboard-index.md</code></p>
+          </div>)}
         {srcs && srcs.length > 0 && (
           <table className="tbl">
-            <thead><tr><th>Index</th><th>Type</th><th>Product</th><th>Version</th><th>Graph (workspace)</th><th>Chunks</th><th>Vector search</th><th /></tr></thead>
+            <thead><tr><th>Index</th><th>Type</th><th>Product</th><th>Version</th><th>Graph (workspace)</th><th>Vector search</th></tr></thead>
             <tbody>
-              {[...mine, ...others].map((s) => (
-                <tr key={s.name} className={s.workspace === ws ? '' : 'muted'}>
-                  <td><b>{s.name}</b></td>
-                  <td>{KIND[s.kind] ?? s.kind}</td>
-                  <td>{s.product}</td><td>{s.version}</td>
-                  <td>{s.workspace === ws ? <b>{s.workspace}</b> : s.workspace}</td>
-                  <td>{fmt(s.chunks)}{s.gone ? <span className="muted small"> ({s.gone} gone)</span> : null}</td>
-                  <td>{s.vector_search ? '✓ reuses index vectors' : '—'}</td>
-                  <td><button className="secondary" disabled={!!busy} onClick={() => sync(s)}>{busy === `sync:${s.name}` ? 'Syncing…' : s.chunks ? 'Re-sync' : 'Sync'}</button></td>
+              {[...mine, ...others].map((x) => (
+                <tr key={x.name} className={x.workspace === ws ? '' : 'muted'}>
+                  <td><b>{x.name}</b></td><td>{KIND[x.kind] ?? x.kind}</td><td>{x.product}</td><td>{x.version}</td>
+                  <td>{x.workspace === ws ? <b>{x.workspace}</b> : x.workspace}</td>
+                  <td>{x.vector_search ? '✓ reuses index vectors' : '—'}</td>
                 </tr>))}
             </tbody>
           </table>)}
-      </section>
+        {others.length > 0 && mine.length > 0 && <p className="muted small">Greyed rows feed other workspaces (one graph per product line).</p>}
+        {srcs && srcs.length > 0 && mine.length === 0 && (
+          <p className="small">None of these indexes feed <b>{ws}</b> yet. Set <code>workspace: {ws}</code> on an index in <code>rag-sources.yaml</code>
+            (guide: <code>docs/deploy/onboard-index.md</code>).</p>)}
+      </Step>
 
-      {est && est.total_rows > 0 && (
-        <section className="card">
-          <div className="toolbar">
-            <h3 style={{ margin: 0 }}>📏 Size &amp; cost before any LLM call</h3>
-            <div className="spacer" />
-            <button className="secondary" disabled={!!busy} onClick={() => extract({ max_chunks: 200 }, 'pilot')}>Pilot: 200 chunks</button>
-            <button disabled={!!busy} onClick={() => extract({ latest_only: true }, 'latest')}>{busy === 'latest' ? 'Queuing…' : 'Extract latest versions'}</button>
-          </div>
-          <div className="est-grid">
-            <div><div className="big">{fmt(est.total_rows)}</div><div className="muted small">chunks in the indexes</div></div>
-            <div><div className="big">{fmt(est.unique_chunks)}</div><div className="muted small">unique after dedup</div></div>
-            <div><div className="big ok">{Math.round(est.dedup_saving * 100)}%</div><div className="muted small">saved by dedup</div></div>
-            <div><div className="big">{fmt(est.est_input_tokens + est.est_output_tokens)}</div><div className="muted small">tokens to extract</div></div>
-            <div><div className="big">{est.est_hours} h</div><div className="muted small">per worker at {fmt(est.assumed_tokens_per_s)} tok/s</div></div>
-            <div><div className="big">{fmt(est.already_extracted)}</div><div className="muted small">already extracted</div></div>
-          </div>
-          <table className="tbl" style={{ marginTop: 10 }}>
-            <thead><tr><th>Product</th><th>Version</th><th>Chunks</th><th>Text</th></tr></thead>
-            <tbody>{est.by_scope.map((r) => <tr key={r.product + r.version}><td>{r.product}</td><td>{r.version}</td><td>{fmt(r.chunks)}</td><td>{fmt(r.chars)} chars</td></tr>)}</tbody>
-          </table>
-        </section>)}
+      <Step n={2} title="Sync chunks" state={st2}
+        summary={mine.length ? `${synced} of ${mine.length} synced · ${fmt(est?.total_rows ?? 0)} chunks` : ''}>
+        {mine.length > 0 && (
+          <>
+            <div className="toolbar">
+              <p className="muted small" style={{ margin: 0 }}>Reads every chunk (paged, resumable). Re-sync picks up new, changed and deleted chunks; identical text across versions is stored once.</p>
+              <div className="spacer" />
+              <button disabled={!!busy} onClick={syncAll}>{busy.startsWith('sync:') ? `Syncing ${busy.slice(5)}…` : synced ? 'Re-sync all' : 'Sync all'}</button>
+            </div>
+            <table className="tbl">
+              <thead><tr><th>Index</th><th>Product · version</th><th>Chunks</th><th /></tr></thead>
+              <tbody>
+                {mine.map((x) => (
+                  <tr key={x.name}>
+                    <td><b>{x.name}</b></td><td>{x.product} {x.version}</td>
+                    <td>{x.chunks ? fmt(x.chunks) : <span className="muted">not synced</span>}{x.gone ? <span className="muted small"> ({x.gone} removed from index)</span> : null}</td>
+                    <td><button className="secondary" disabled={!!busy} onClick={() => sync(x)}>{busy === `sync:${x.name}` ? 'Syncing…' : x.chunks ? 'Re-sync' : 'Sync'}</button></td>
+                  </tr>))}
+              </tbody>
+            </table>
+          </>)}
+      </Step>
 
-      <section className="card">
-        <h3>🤖 Chatbot context tester <span className="muted small">POST /api/workspaces/{ws}/graph/context</span></h3>
+      <Step n={3} title="Build the graph" state={st3}
+        summary={unique ? `${pct}% extracted · ${fmt(pending)} to review · ${fmt(approved)} approved` : ''}>
+        {est && est.total_rows > 0 && (
+          <>
+            <div className="toolbar">
+              <p className="muted small" style={{ margin: 0 }}>The LLM reads each unique chunk once and proposes facts that fit the ontology. Start with a pilot to check quality and cost.</p>
+              <div className="spacer" />
+              <button className="secondary" disabled={!!busy} onClick={() => extract({ max_chunks: 200 }, 'pilot')}>Pilot: 200 chunks</button>
+              <button disabled={!!busy} onClick={() => extract({ latest_only: true }, 'latest')}>{busy === 'latest' ? 'Queuing…' : 'Extract latest versions'}</button>
+              <button className="secondary" disabled={!!busy} onClick={() => extract({ latest_only: false }, 'all')}>All versions</button>
+            </div>
+            <div className="progress"><div style={{ width: `${pct}%` }} /></div>
+            <p className="small">{fmt(extracted)} of {fmt(unique)} unique chunks extracted{running ? <> · <b>{running} job(s) running</b> (updates every 5 s)</> : ''}</p>
+            <div className="est-grid">
+              <div><div className="big">{fmt(est.total_rows)}</div><div className="muted small">chunks in the indexes</div></div>
+              <div><div className="big">{fmt(est.unique_chunks)}</div><div className="muted small">unique after dedup</div></div>
+              <div><div className="big ok">{Math.round(est.dedup_saving * 100)}%</div><div className="muted small">saved by dedup</div></div>
+              <div><div className="big">{fmt(est.est_input_tokens + est.est_output_tokens)}</div><div className="muted small">tokens to extract</div></div>
+              <div><div className="big">{est.est_hours} h</div><div className="muted small">per worker at {fmt(est.assumed_tokens_per_s)} tok/s</div></div>
+              <div><div className="big">{fmt(pending)}</div><div className="muted small">facts waiting for review{prog?.auto_approved ? ` · ${fmt(prog.auto_approved)} auto-approved` : ''}</div></div>
+            </div>
+            <div className="toolbar" style={{ marginTop: 10 }}>
+              <details><summary className="small">Chunks per product / version</summary>
+                <table className="tbl"><thead><tr><th>Product</th><th>Version</th><th>Chunks</th><th>Text</th></tr></thead>
+                  <tbody>{est.by_scope.map((r) => <tr key={r.product + r.version}><td>{r.product}</td><td>{r.version}</td><td>{fmt(r.chunks)}</td><td>{fmt(r.chars)} chars</td></tr>)}</tbody>
+                </table></details>
+              <div className="spacer" />
+              {pending > 0 && <Link className="button" href={`/w/${ws}/review`}>Review {fmt(pending)} facts →</Link>}
+            </div>
+          </>)}
+      </Step>
+
+      <Step n={4} title="Push & test retrieval" state={st4}
+        summary={nodes ? `${fmt(nodes)} entities · ${fmt(stats?.graph.edges ?? 0)} relations in ${storeName}` : 'approve facts first'}>
+        <div className="toolbar">
+          <p className="muted small" style={{ margin: 0 }}>Approved facts are written to the graph store as they&apos;re approved.
+            {health?.entity_search === 'azure_search' ? ' Entity search runs in Azure AI Search: push after big review rounds.' : ''}</p>
+          <div className="spacer" />
+          {storeName && <span className="pill done">graph store: {storeName}</span>}
+          {health?.entity_search === 'azure_search' && (
+            <button className="secondary" disabled={!!busy || !nodes} onClick={pushEntities}>{busy === 'push' ? 'Pushing…' : 'Push entities to AI Search'}</button>)}
+          <Link className="button ghost" href={`/w/${ws}/graph`}>Open graph</Link>
+        </div>
+        <h4>🤖 Chatbot context tester <span className="muted small">POST /api/workspaces/{ws}/graph/context</span></h4>
         <form onSubmit={ask} className="toolbar">
           <input style={{ flex: 1, minWidth: 320 }} placeholder="Ask what a user would ask your chatbot…" value={q} onChange={(e) => setQ(e.target.value)} />
           <select value={scope} onChange={(e) => setScope(e.target.value)}>
@@ -168,7 +281,7 @@ export default function SourcesPage() {
               {showPrompt && <pre className="prompt-pre">{ctx.prompt || '(empty)'}</pre>}
             </div>
           </div>)}
-      </section>
+      </Step>
     </div>
   );
 }

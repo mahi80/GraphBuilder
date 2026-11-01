@@ -72,7 +72,7 @@ def health(s: Session = Depends(get_session), store: GraphStore = Depends(store_
     graph_ok = store.ping()
     st = get_settings()
     return {"status": "ok" if graph_ok else "degraded", "graph_backend": st.graph_backend,
-            "graph": graph_ok, "llm_provider": st.llm_provider}
+            "graph": graph_ok, "llm_provider": st.llm_provider, "entity_search": st.entity_search}
 
 
 # ── auth ─────────────────────────────────────────────────────────────────────

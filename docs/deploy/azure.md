@@ -211,18 +211,18 @@ the YAML).
 
 ## 7. Build the graphs (batch)
 
-Everything can be done from the **Sources** tab of each workspace. The same steps from Cloud Shell are below;
+Everything can be done from the **AI Search** tab of each workspace. The same steps from Cloud Shell are below;
 prefix each with `az containerapp exec -g <rg> -n api --command "…"`.
 
-| Step | Sources tab | Command | What to expect |
+| Step | AI Search tab | Command | What to expect |
 |---|---|---|---|
-| Pilot import | *Sync* on one index | `python -m graphbuilder.cli rag sync tc-2412-docs --limit 2000` | "2000 chunks read · N new" |
-| Size & cost | *Size & cost* panel | `python -m graphbuilder.cli rag estimate --ws teamcenter --workers 4` | chunks, dedup %, tokens, hours |
-| Pilot extraction | *Pilot: 200 chunks* | `python -m graphbuilder.cli rag extract --ws teamcenter --max-chunks 200` | facts appear in **Review** |
+| Pilot import | Step 2: *Sync* on one index | `python -m graphbuilder.cli rag sync tc-2412-docs --limit 2000` | "2000 chunks read · N new" |
+| Size & cost | Step 3 numbers | `python -m graphbuilder.cli rag estimate --ws teamcenter --workers 4` | chunks, dedup %, tokens, hours |
+| Pilot extraction | Step 3: *Pilot: 200 chunks* | `python -m graphbuilder.cli rag extract --ws teamcenter --max-chunks 200` | facts appear in **Review** |
 | Check quality | **Review** tab | approve / fix a sample; set an auto-approve threshold you trust | |
-| Full import | *Sync* on every index | `python -m graphbuilder.cli rag sync --all` | no LLM cost, minutes per index |
-| Full extraction | *Extract latest versions* | `python -m graphbuilder.cli rag extract --ws teamcenter --latest --auto-approve 0.9` | runs on the workers |
-| Large-scale entity search | (none) | `python -m graphbuilder.cli rag index-entities --ws teamcenter` | entities pushed to `gb-entities` |
+| Full import | Step 2: *Sync all* | `python -m graphbuilder.cli rag sync --all` | no LLM cost, minutes per index |
+| Full extraction | Step 3: *Extract latest versions* | `python -m graphbuilder.cli rag extract --ws teamcenter --latest --auto-approve 0.9` | runs on the workers |
+| Large-scale entity search | Step 4: *Push entities to AI Search* (when `GB_ENTITY_SEARCH=azure_search`) | `python -m graphbuilder.cli rag index-entities --ws teamcenter` | entities pushed to `gb-entities` |
 
 **Going faster:** raise `worker_replicas` (and `GB_EXTRACT_CONCURRENCY`) in `terraform.tfvars` and re-run
 `./deploy/azure.sh`. Watch for HTTP 429 in the Foundry metrics (model quota) and in Cosmos DB → *Metrics* →
@@ -297,7 +297,7 @@ Response fields are explained in the main README (section *Connect an existing R
 | `403 Forbidden … vault` during deploy | role propagation delay | re-run `./deploy/azure.sh` |
 | `AuthorizationFailed … roleAssignments/write` | you lack User Access Administrator | ask an Owner to run the deploy or grant the role |
 | `/api/health` shows `graph: false` | Cosmos unreachable / wrong graph name | `cosmos-check` output; is the workspace in `cosmos_graphs`? Network rules on the Cosmos account |
-| Sources tab: "RAG sources file not found" | YAML not uploaded | step 6.3; the name must be exactly `rag-sources.yaml` |
+| AI Search tab: "RAG sources file not found" | YAML not uploaded | step 6.3; the name must be exactly `rag-sources.yaml` |
 | Sync: `access denied (403)` | AI Search RBAC off or role missing | checklist item 5; `az role assignment list --assignee <app_identity_client_id> --scope <search id>` |
 | Sync stops at 100,000 chunks | no `order_by` | set `order_by` to a sortable, filterable field (often the key) |
 | SSO: `AADSTS50011 redirect URI mismatch` | URI differs | copy `sso_redirect_uri` output exactly into the app registration (Web platform) |

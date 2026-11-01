@@ -404,7 +404,7 @@ Already have a RAG chatbot over chunked docs, with `chunk_id`, `parent_id`, URL,
 | 4. Fuse | Chunks found by the index and chunks that support graph facts are merged with RRF; chunks found by both rank highest |
 | 5. Return | Facts with the products/versions they're documented for, chunk refs (**your** index + chunk id + URL + breadcrumb), a ready-to-paste prompt block |
 
-**In the app:** the **Sources** tab lists the configured indexes (sync per index), shows size, dedup savings and estimated LLM hours before any model runs, queues extraction (pilot or latest versions), and has a **chatbot context tester** that shows the facts and the fused chunks your chatbot would receive.
+**In the app:** the **AI Search** tab walks through four steps, each with its own status: **1 Connect indexes** (what's configured in `rag-sources.yaml` and which graph each feeds), **2 Sync chunks** (per index or all; picks up new, changed and deleted chunks), **3 Build the graph** (size, dedup savings and estimated LLM hours before any model runs; pilot / latest / all versions; live extraction progress and review backlog), **4 Push & test retrieval** (graph store, push entities to AI Search when entity search runs there, and a **chatbot context tester** showing the facts and fused chunks your chatbot would receive).
 
 **Setup**
 1. Copy `config/rag-sources.example.yaml` to `config/rag-sources.yaml`. List your indexes: field names, product, version, which workspace (graph) each goes to, and `vector_field` to reuse your embeddings at query time. Azure AI Search, Amazon OpenSearch (managed or Serverless, SigV4) and JSONL exports from any other vector store are supported.

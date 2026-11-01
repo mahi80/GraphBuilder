@@ -207,3 +207,18 @@ a.button.disabled { opacity: .5; pointer-events: auto; cursor: not-allowed; }
 .graph-canvas.sigma { background: #fff; }
 .canvas-status { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--muted); background: #fffc; padding: 3px 8px; border-radius: 6px; }
 .chip.idle { background: #fff; color: var(--ink); border-color: var(--line); }
+.page-intro { margin: 0 0 12px; max-width: 900px; }
+.ai-step { margin-bottom: 14px; border-left: 4px solid var(--line); }
+.ai-step.active { border-left-color: var(--accent); }
+.ai-step.done { border-left-color: var(--ok); }
+.ai-step.todo { opacity: .7; }
+.ai-step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.ai-step-head h3 { margin: 0; }
+.ai-step-num { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 600; font-size: 13px; background: #e2e8f0; color: var(--ink); flex: none; }
+.ai-step.active .ai-step-num { background: var(--accent); color: var(--accent-ink); }
+.ai-step.done .ai-step-num { background: #dcfce7; color: var(--ok); }
+.ai-step-sum { margin-left: auto; color: var(--muted); font-size: 13px; }
+.progress { height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden; margin: 10px 0 4px; }
+.progress > div { height: 100%; background: var(--accent); transition: width .4s; }
+.howto pre { background: #f8fafc; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 12px; }

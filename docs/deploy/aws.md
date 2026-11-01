@@ -128,7 +128,7 @@ aws s3 cp rag-sources.yaml s3://<config-bucket>/graphbuilder/rag-sources.yaml
 The app reads it on every request, so there's nothing to restart.
 
 ## 7. Build the graphs
-Use the **Sources** tab, or the CLI inside the api container:
+Use the **AI Search** tab, or the CLI inside the api container:
 ```bash
 $(terraform -chdir=infra/aws output -raw cli)                       # = rag list
 # other commands: replace "rag list" with e.g. "rag sync <index> --limit 2000", "rag estimate --ws <ws>",
