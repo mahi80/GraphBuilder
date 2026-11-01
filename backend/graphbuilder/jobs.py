@@ -12,6 +12,7 @@ import socket
 import threading
 import time
 import traceback
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select, update
@@ -21,8 +22,11 @@ from .config import get_settings
 from .db import Chunk, Document, Job, audit, now, session_scope
 from .graph import get_graph_store
 from .llm import get_llm
-from .ontology.service import get_active
+from .ontology.model import Ontology
+from .ontology.service import get_active, save_version
 from .pipeline import extract as ex
+from .pipeline.documents import IngestError, ingest_bytes, iter_files
+from .pipeline.induce import induce_ontology
 from .pipeline.review import auto_approve
 
 log = logging.getLogger(__name__)
@@ -67,6 +71,7 @@ def _progress(job_id: str, p: float) -> None:
 
 def run_extract_document(job: Job) -> dict[str, Any]:
     settings = get_settings()
+    threshold = job.params.get("auto_approve_threshold", settings.auto_approve_threshold)
     ws, doc_id = job.workspace_id, job.params["document_id"]
     llm, store = get_llm(), get_graph_store()
     with session_scope() as s:
@@ -87,8 +92,7 @@ def run_extract_document(job: Job) -> dict[str, Any]:
                 cands = ex.candidates_from_extraction(
                     s, onto, version, ws, chunk, result, settings.resolution_similarity)
                 totals["candidates"] += len(cands)
-                totals["auto_approved"] += auto_approve(
-                    s, store, onto, ws, cands, settings.auto_approve_threshold, llm)
+                totals["auto_approved"] += auto_approve(s, store, onto, ws, cands, threshold, llm)
         except ValueError as e:
             if "no ontology" in str(e):
                 raise
@@ -121,7 +125,110 @@ def run_propose_schema(job: Job) -> dict[str, Any]:
     return {"proposal": proposal.model_dump(), "warnings": warnings}
 
 
-HANDLERS = {"extract_document": run_extract_document, "propose_schema": run_propose_schema}
+def inbox_path(sub: str = "") -> Path:
+    """Resolve a sub-folder of the inbox, refusing anything outside it (path traversal)."""
+    root = Path(get_settings().inbox_dir).resolve()
+    target = (root / (sub or "")).resolve()
+    if target != root and root not in target.parents:
+        raise ValueError("path must be inside the inbox folder")
+    if not target.is_dir():
+        raise ValueError(f"inbox folder not found: {target}")
+    return target
+
+
+def ingest_folder(ws: str, folder: Path, actor: str, *, recursive: bool = True, extract: bool = False,
+                  auto_approve_threshold: float | None = None, job_id: str | None = None) -> dict[str, Any]:
+    files = iter_files(folder, recursive)
+    out = {"files": len(files), "ingested": 0, "duplicates": 0, "failed": 0, "chunks": 0, "errors": []}
+    for i, f in enumerate(files):
+        try:
+            with session_scope() as s:
+                r = ingest_bytes(s, ws, str(f.relative_to(folder)), f.read_bytes(), actor, extract=extract,
+                                 auto_approve_threshold=auto_approve_threshold)
+            if r["duplicate"]:
+                out["duplicates"] += 1
+            else:
+                out["ingested"] += 1
+                out["chunks"] += r["chunks"]
+        except (IngestError, OSError) as e:
+            out["failed"] += 1
+            if len(out["errors"]) < 50:
+                out["errors"].append(f"{f.name}: {e}")
+        if job_id and (i % 10 == 0 or i == len(files) - 1):
+            _progress(job_id, (i + 1) / max(len(files), 1))
+    return out
+
+
+def run_ingest_folder(job: Job) -> dict[str, Any]:
+    p = job.params
+    return ingest_folder(job.workspace_id, inbox_path(p.get("path", "")), job.created_by or "system",
+                         recursive=p.get("recursive", True), extract=p.get("extract", True),
+                         auto_approve_threshold=p.get("auto_approve_threshold"), job_id=job.id)
+
+
+def run_induce_ontology(job: Job, apply: bool | None = None) -> dict[str, Any]:
+    ws, p = job.workspace_id, job.params
+    with session_scope() as s:
+        _, onto = get_active(s, ws)
+        res = induce_ontology(
+            s, get_llm(), onto, ws, rounds=p.get("rounds", 8), chunks_per_round=p.get("chunks_per_round", 6),
+            min_support=p.get("min_support", 2), document_ids=p.get("document_ids") or None, seed=p.get("seed"),
+        )
+    out: dict[str, Any] = {
+        "proposal": res.proposal.model_dump(), "warnings": res.warnings, "support": res.support,
+        "rejected_low_support": res.rejected_low_support, "merged": res.merged, "rounds": res.rounds,
+        "sampled_documents": res.sampled_documents,
+    }
+    if (p.get("auto_apply") if apply is None else apply) and (res.proposal.classes or res.proposal.relations):
+        with session_scope() as s:
+            _, cur = get_active(s, ws)
+            have_c, have_r = {c.name for c in cur.classes}, {r.name for r in cur.relations}
+            merged = Ontology(
+                name=cur.name, namespace=cur.namespace, description=cur.description,
+                classes=[*cur.classes, *[c for c in res.proposal.classes if c.name not in have_c]],
+                relations=[*cur.relations, *[r for r in res.proposal.relations if r.name not in have_r]],
+            )
+            out["applied_version"] = save_version(
+                s, ws, merged, job.created_by or "system",
+                f"auto-induced: +{len(res.proposal.classes)} classes, +{len(res.proposal.relations)} relations")
+    return out
+
+
+def enqueue_pending_extractions(ws: str, actor: str, auto_approve_threshold: float | None = None) -> int:
+    """Queue extraction for every document that was ingested but not yet extracted."""
+    with session_scope() as s:
+        docs = s.scalars(select(Document).where(Document.workspace_id == ws, Document.status == "ingested")).all()
+        for d in docs:
+            params: dict[str, Any] = {"document_id": d.id}
+            if auto_approve_threshold is not None:
+                params["auto_approve_threshold"] = auto_approve_threshold
+            enqueue(s, ws, "extract_document", params, actor)
+            d.status = "queued"
+        return len(docs)
+
+
+def run_autobuild(job: Job) -> dict[str, Any]:
+    """Folder -> ontology -> graph, unattended: ingest, induce + apply schema, queue extraction of everything."""
+    ws, p, actor = job.workspace_id, job.params, job.created_by or "system"
+    out: dict[str, Any] = {}
+    if p.get("path") is not None:
+        out["ingest"] = ingest_folder(ws, inbox_path(p["path"]), actor, recursive=p.get("recursive", True),
+                                      extract=False)
+    _progress(job.id, 0.3)
+    if p.get("induce", True):
+        out["induce"] = run_induce_ontology(job, apply=p.get("auto_apply_ontology", True))
+    _progress(job.id, 0.8)
+    out["extraction_jobs"] = enqueue_pending_extractions(ws, actor, p.get("auto_approve_threshold"))
+    with session_scope() as s:
+        audit(s, ws, actor, "autobuild", "workspace", ws, extraction_jobs=out["extraction_jobs"],
+              ontology_version=out.get("induce", {}).get("applied_version"))
+    return out
+
+
+HANDLERS = {
+    "extract_document": run_extract_document, "propose_schema": run_propose_schema,
+    "ingest_folder": run_ingest_folder, "induce_ontology": run_induce_ontology, "autobuild": run_autobuild,
+}
 
 
 def run_job(job_id: str) -> None:

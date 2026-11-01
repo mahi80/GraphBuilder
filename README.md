@@ -10,12 +10,13 @@ Runs fully local with **Ollama** (llama / mistral / qwen), or with Bedrock / Ope
 1. [How it works](#1-how-it-works)
 2. [Install with Docker (recommended)](#2-install-with-docker-recommended)
 3. [Using the app](#3-using-the-app)
-4. [Run without Docker (developers)](#4-run-without-docker-developers)
-5. [Configuration](#5-configuration)
-6. [Import FIBO or your own ontology](#6-import-fibo-or-your-own-ontology)
-7. [Deploy to AWS (Neptune)](#7-deploy-to-aws-neptune)
-8. [Troubleshooting](#8-troubleshooting)
-9. [Development & tests](#9-development--tests)
+4. [Build automatically from thousands of PDFs](#4-build-automatically-from-thousands-of-pdfs)
+5. [Run without Docker (developers)](#5-run-without-docker-developers)
+6. [Configuration](#6-configuration)
+7. [Import FIBO or your own ontology](#7-import-fibo-or-your-own-ontology)
+8. [Deploy to AWS (Neptune)](#8-deploy-to-aws-neptune)
+9. [Troubleshooting](#9-troubleshooting)
+10. [Development & tests](#10-development--tests)
 
 ---
 
@@ -116,7 +117,7 @@ Port already in use? Set different ones: `API_PORT=8010 WEB_PORT=3001 docker com
 | Update to the latest code | `git pull && docker compose up -d --build` |
 | Wipe all data | `docker compose down -v` |
 
-Data lives in Docker volumes: `pgdata` (Postgres) and `graphdata` (graph). The local Gremlin graph is saved to disk on a clean `docker compose down/stop`. For production durability use Amazon Neptune ([section 7](#7-deploy-to-aws-neptune)).
+Data lives in Docker volumes: `pgdata` (Postgres) and `graphdata` (graph). The local Gremlin graph is saved to disk on a clean `docker compose down/stop`. For production durability use Amazon Neptune ([section 8](#8-deploy-to-aws-neptune)).
 
 ---
 
@@ -140,7 +141,104 @@ Then Review → Select clean → Approve, and in Ask: *"Who regulates HDFC Bank?
 
 ---
 
-## 4. Run without Docker (developers)
+## 4. Build automatically from thousands of PDFs
+
+GraphBuilder can turn a large document collection into a FIBO-style ontology and a populated graph with no clicking per document. People only review the uncertain facts.
+
+```mermaid
+flowchart LR
+  F[Folder of PDFs] --> I[1 · Ingest<br/>parse · redact · chunk]
+  I --> L[2 · Learn ontology<br/>N rounds over stratified samples<br/>→ consensus classes & relations]
+  L --> X[3 · Extract<br/>all documents, parallel workers]
+  X --> A{4 · Verified evidence<br/>+ valid + conf ≥ threshold?}
+  A -->|yes| G[(Graph)]
+  A -->|no| R[Review queue] --> G
+```
+
+**How the ontology is learned (like FIBO, but from your own documents):**
+
+| Step | What happens |
+|---|---|
+| Stratified sampling | Chunks are picked from as many different documents as possible, not just the first few |
+| Independent rounds | Each round (default 10) shows the LLM a different sample plus the current ontology and asks for the *minimal* new classes and relations |
+| Consolidation | Near-duplicate names are merged ("CreditCard" / "CreditCardProduct") |
+| Consensus | Only classes and relations proposed in at least `min_support` rounds survive. Relation domain and range are decided by majority vote; one-off ideas are dropped |
+| Result | A new ontology version, applied automatically or kept for review. You can diff it against the previous version |
+
+Start from the `bfsi` seed (or an imported FIBO module) so the learned classes extend a solid base. Leave out the seed to learn from scratch.
+
+### Step by step (Docker)
+
+```bash
+# 1. put your documents in the inbox (sub-folders are fine)
+mkdir -p data/inbox/loans && cp /path/to/pdfs/*.pdf data/inbox/loans/
+
+# 2. start the stack with several workers
+docker compose up -d --build --scale worker=2
+
+# 3. pilot first: 50 documents, to tune the ontology and threshold
+mkdir -p data/inbox/pilot && ls data/inbox/loans/*.pdf | head -50 | xargs -I{} cp {} data/inbox/pilot/
+docker compose exec api python -m graphbuilder.cli autobuild /data/inbox/pilot --ws pilot --seed bfsi --rounds 10 --auto-approve 0.9
+docker compose exec api python -m graphbuilder.cli status --ws pilot --watch
+
+# 4. check the pilot in the UI: Ontology (learned classes), Review (what was NOT auto-approved),
+#    and spot-check auto-approved facts:
+#    GET /api/workspaces/pilot/candidates?status=approved&reviewer=system:auto&sample=true&limit=50
+
+# 5. full run (the ontology is learned again over the whole corpus; or use --no-induce to reuse it)
+docker compose exec api python -m graphbuilder.cli autobuild /data/inbox/loans --ws loans --seed bfsi --rounds 15 --min-support 3 --auto-approve 0.9
+
+# 6. follow progress, review the leftovers in the UI, then export
+docker compose exec api python -m graphbuilder.cli status --ws loans --watch
+docker compose exec -T api python -m graphbuilder.cli export --ws loans --format ttl > loans.ttl
+```
+
+You can do the same from the UI: **Ingest → Bulk auto-build**, pick the inbox folder, then **Start**. The panel shows progress, the review backlog and an ETA.
+
+Without Docker, use the same commands with a normal path: `python -m graphbuilder.cli autobuild ./pdfs --ws loans --seed bfsi`.
+
+### CLI reference
+
+| Command | Purpose |
+|---|---|
+| `autobuild <folder> --ws X [--seed bfsi] [--rounds 10] [--min-support 2] [--auto-approve 0.9] [--no-induce]` | Everything in one go |
+| `ingest <folder> --ws X [--extract]` | Parse and store only (duplicates are skipped by file hash; corrupt files are reported) |
+| `induce --ws X --rounds 12 --min-support 3 [--apply]` | Learn ontology additions; without `--apply` it prints them for review |
+| `extract --ws X [--auto-approve 0.9]` | Queue extraction for every ingested, not-yet-extracted document |
+| `status --ws X [--watch]` | Documents, review backlog, measured seconds per chunk, ETA |
+| `export --ws X --format ttl\|json -o file` | Export the graph with provenance |
+
+### Choosing the auto-approve threshold
+
+| Threshold | Effect |
+|---|---|
+| empty / off | A person reviews every fact. Safest; fine for under ~50 documents |
+| `0.95` | Only very clear, verified facts are committed. A good start for regulated data |
+| `0.9` | Most clean facts are committed automatically; a person handles the rest |
+| below `0.85` | Not recommended with 7–8B local models |
+
+Facts are never auto-approved if their evidence wasn't found word for word in the source or if they break the ontology. Spot-check a random sample of auto-approved facts (`sample=true`) for every batch.
+
+### How long will it take?
+
+These are rough figures; `status` reports the real measured speed. Assumes about 25 chunks per 20-page PDF at `GB_CHUNK_SIZE=1500`.
+
+| Setup | Time per chunk | 1,000 PDFs (~25k chunks) |
+|---|---|---|
+| RTX 4080 12 GB, qwen2.5:7b | ~8–12 s | ~2.5–3.5 days |
+| RTX 4080 12 GB, qwen2.5:14b | ~20–30 s | ~6–9 days |
+| Bedrock / OpenAI, 4–8 workers | ~4–8 s each, in parallel | ~4–10 hours |
+
+Ways to speed it up:
+- Use qwen2.5:7b for `extract`.
+- Raise `GB_CHUNK_SIZE` to 3000 (with `GB_OLLAMA_NUM_CTX=12288`), which halves the number of calls.
+- Set `OLLAMA_NUM_PARALLEL=2` with `--scale worker=2`.
+- Drop irrelevant documents before ingesting.
+- Use a cloud LLM for the big run and local models for day-to-day work.
+
+---
+
+## 5. Run without Docker (developers)
 
 Uses SQLite and an in-memory graph by default, so there's nothing else to install. The graph resets when the backend restarts.
 
@@ -161,7 +259,7 @@ On **WSL**, install Node inside WSL (`which npm` should not show `/mnt/c/...`). 
 
 ---
 
-## 5. Configuration
+## 6. Configuration
 
 All settings are environment variables named `GB_*`. Put them in `.env`; see `.env.example` for the full list.
 
@@ -193,7 +291,7 @@ Qwen is the most reliable small model for JSON extraction. Measure quality with 
 
 ---
 
-## 6. Import FIBO or your own ontology
+## 7. Import FIBO or your own ontology
 
 **Ontology → Import**, or `POST /api/workspaces/{ws}/ontology/import`. Accepts Turtle, RDF/XML (`.owl`, `.rdf`), JSON-LD, N-Triples and GraphBuilder JSON. Select several files to import FIBO modules together, and **Preview** before importing.
 
@@ -209,7 +307,7 @@ Options: merge or replace, namespace filter (e.g. keep only `https://spec.edmcou
 
 ---
 
-## 7. Deploy to AWS (Neptune)
+## 8. Deploy to AWS (Neptune)
 
 `infra/terraform` creates Neptune Serverless (IAM auth, encrypted), RDS PostgreSQL, ECR, ECS Fargate (api, worker, web), an ALB (`/api/*` → FastAPI, everything else → Next.js), Secrets Manager and least-privilege IAM.
 
@@ -224,7 +322,7 @@ Private subnets need a NAT gateway or VPC endpoints (ECR, Secrets Manager, Cloud
 
 ---
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 | Symptom | Fix |
 |---|---|
@@ -239,7 +337,7 @@ Private subnets need a NAT gateway or VPC endpoints (ECR, Secrets Manager, Cloud
 
 ---
 
-## 9. Development & tests
+## 10. Development & tests
 
 ```bash
 cd backend && pip install -e ".[dev]" && pytest      # unit + end-to-end API + import + Ollama + graph contract tests

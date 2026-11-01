@@ -2,6 +2,7 @@
 
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import BulkPanel from '@/components/BulkPanel';
 import { api, Job, post } from '@/lib/api';
 
 type Doc = { id: string; filename: string; status: string; error: string; chunks: number; created_at: string };
@@ -52,6 +53,8 @@ export default function IngestPage() {
 
   return (
     <div className="grid2">
+      <div>
+      <BulkPanel ws={ws} />
       <section className="card">
         <h3>Add documents</h3>
         <label className="drop">
@@ -74,6 +77,7 @@ export default function IngestPage() {
         )}
         <p className="hint">PII (PAN, Aadhaar, card, phone, email) is redacted before any LLM call. Every extracted fact goes to Review.</p>
       </section>
+      </div>
       <section className="card">
         <h3>Documents</h3>
         <table>
@@ -97,7 +101,9 @@ export default function IngestPage() {
                 <td><progress value={j.progress} max={1} /></td>
                 <td><span className={`pill ${j.status}`}>{j.status}</span></td>
                 <td className="muted">
-                  {j.kind === 'extract_document' && j.result?.candidates !== undefined
+                  {j.kind === 'autobuild' && j.result?.extraction_jobs !== undefined
+                    ? `ingested ${j.result.ingest?.ingested ?? 0}, ontology v${j.result.induce?.applied_version ?? '-'}, ${j.result.extraction_jobs} extraction jobs`
+                    : j.kind === 'extract_document' && j.result?.candidates !== undefined
                     ? `${j.result.candidates} candidates, ${j.result.auto_approved} auto-approved`
                     : j.error || ''}
                 </td>

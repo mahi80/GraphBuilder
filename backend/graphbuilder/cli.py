@@ -1,0 +1,233 @@
+"""GraphBuilder command line — bulk operations for large document collections.
+
+  python -m graphbuilder.cli autobuild ./pdfs --ws loans --seed bfsi --auto-approve 0.9
+  python -m graphbuilder.cli ingest ./pdfs --ws loans [--extract]
+  python -m graphbuilder.cli induce --ws loans --rounds 12 --min-support 3 --apply
+  python -m graphbuilder.cli extract --ws loans --auto-approve 0.9
+  python -m graphbuilder.cli work                       # run a worker in the foreground
+  python -m graphbuilder.cli status --ws loans [--watch]
+  python -m graphbuilder.cli export --ws loans --format ttl -o graph.ttl
+
+In Docker:  docker compose exec api python -m graphbuilder.cli autobuild /data/inbox/loans --ws loans --seed bfsi
+The command only queues work; workers (`docker compose up --scale worker=3`) do the extraction.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+from sqlalchemy import func, select
+
+from . import jobs
+from .db import Candidate, Document, Job, LlmCall, Workspace, audit, get_engine, session_scope
+from .ontology import service as onto_svc
+from .ontology.seeds import load_seed
+
+ACTOR = "cli"
+
+
+def _ensure_ws(ws: str, seed: str | None, create: bool) -> None:
+    with session_scope() as s:
+        if s.get(Workspace, ws):
+            return
+        if not create:
+            sys.exit(f"workspace '{ws}' does not exist (add --seed NAME or --create)")
+        s.add(Workspace(id=ws, name=ws, created_by=ACTOR))
+        s.flush()
+        audit(s, ws, ACTOR, "workspace.create", "workspace", ws)
+        if seed:
+            onto_svc.save_version(s, ws, load_seed(seed), ACTOR, f"seed:{seed}")
+        print(f"created workspace {ws}" + (f" with seed {seed}" if seed else ""))
+
+
+def _job(ws: str, kind: str, params: dict) -> str:
+    """Create a job already marked running by this CLI process, so no background worker can claim it."""
+    with session_scope() as s:
+        j = Job(workspace_id=ws, kind=kind, params=params, created_by=ACTOR, status="running",
+                worker="cli", attempts=jobs.MAX_ATTEMPTS)
+        s.add(j)
+        s.flush()
+        return j.id
+
+
+def _run_now(job_id: str) -> dict:
+    """Run a job synchronously in this process (used for induce so the CLI can report results)."""
+    jobs.run_job(job_id)
+    with session_scope() as s:
+        j = s.get(Job, job_id)
+        if j.status != "done":
+            sys.exit(f"job failed: {j.error.splitlines()[0] if j.error else j.status}")
+        return j.result
+
+
+def cmd_ingest(a) -> None:
+    _ensure_ws(a.ws, a.seed, a.create or bool(a.seed))
+    folder = Path(a.folder).resolve()
+    if not folder.is_dir():
+        sys.exit(f"not a folder: {folder}")
+    t0 = time.time()
+    r = jobs.ingest_folder(a.ws, folder, ACTOR, recursive=not a.no_recursive, extract=a.extract,
+                           auto_approve_threshold=a.auto_approve)
+    print(json.dumps({**r, "seconds": round(time.time() - t0, 1)}, indent=2))
+
+
+def cmd_induce(a) -> None:
+    jid = _job(a.ws, "induce_ontology", {"rounds": a.rounds, "chunks_per_round": a.chunks_per_round,
+                                         "min_support": a.min_support, "auto_apply": a.apply, "seed": a.seed_rng})
+    r = _run_now(jid)
+    p = r["proposal"]
+    print(f"rounds={r['rounds']} sampled_documents={r['sampled_documents']}")
+    print(f"classes  (+{len(p['classes'])}): " + ", ".join(
+        f"{c['name']}[{r['support'].get(c['name'], '?')}]" for c in p["classes"]))
+    print(f"relations(+{len(p['relations'])}): " + ", ".join(
+        f"{x['domain']}-{x['name']}->{x['range']}" for x in p["relations"]))
+    if r.get("rejected_low_support"):
+        print(f"rejected (low support): {', '.join(r['rejected_low_support'][:30])}")
+    print(f"applied as ontology v{r['applied_version']}" if r.get("applied_version")
+          else "not applied — review in the UI (Ontology) or rerun with --apply")
+
+
+def cmd_extract(a) -> None:
+    n = jobs.enqueue_pending_extractions(a.ws, ACTOR, a.auto_approve)
+    print(f"queued {n} documents for extraction (auto-approve >= {a.auto_approve})" if a.auto_approve is not None
+          else f"queued {n} documents for extraction (all facts go to Review)")
+
+
+def cmd_autobuild(a) -> None:
+    _ensure_ws(a.ws, a.seed, True)
+    print("1/3 ingesting …")
+    cmd_ingest(argparse.Namespace(ws=a.ws, seed=None, create=False, folder=a.folder, no_recursive=a.no_recursive,
+                                  extract=False, auto_approve=None))
+    if not a.no_induce:
+        print("2/3 learning the ontology from the corpus …")
+        cmd_induce(argparse.Namespace(ws=a.ws, rounds=a.rounds, chunks_per_round=a.chunks_per_round,
+                                      min_support=a.min_support, apply=True, seed_rng=None))
+    print("3/3 queueing extraction …")
+    cmd_extract(argparse.Namespace(ws=a.ws, auto_approve=a.auto_approve))
+    print("Workers are extracting now. Follow progress with:  python -m graphbuilder.cli status --ws "
+          f"{a.ws} --watch   (or the Ingest page)")
+
+
+def _status(ws: str) -> dict:
+    with session_scope() as s:
+        docs = dict(s.execute(select(Document.status, func.count()).where(Document.workspace_id == ws)
+                              .group_by(Document.status)).all())
+        cands = dict(s.execute(select(Candidate.status, func.count()).where(Candidate.workspace_id == ws)
+                               .group_by(Candidate.status)).all())
+        auto = s.scalar(select(func.count()).select_from(Candidate).where(
+            Candidate.workspace_id == ws, Candidate.reviewer == "system:auto"))
+        pending = s.scalar(select(func.coalesce(func.sum(Document.n_chunks), 0)).where(
+            Document.workspace_id == ws, Document.status.in_(["queued", "processing"]))) or 0
+        lat = s.scalars(select(LlmCall.latency_ms).where(LlmCall.workspace_id == ws, LlmCall.purpose == "extract")
+                        .order_by(LlmCall.created_at.desc()).limit(50)).all()
+        workers = s.scalar(select(func.count(func.distinct(Job.worker))).where(Job.status == "running")) or 1
+    avg = sum(lat) / len(lat) / 1000 if lat else None
+    return {"documents": docs, "candidates": cands, "auto_approved": auto, "pending_chunks": pending,
+            "avg_chunk_s": round(avg, 1) if avg else None, "workers": workers,
+            "eta_min": round(pending * avg / workers / 60, 1) if avg else None}
+
+
+def cmd_status(a) -> None:
+    while True:
+        st = _status(a.ws)
+        print(time.strftime("%H:%M:%S"), json.dumps(st))
+        if not a.watch or not st["pending_chunks"]:
+            break
+        time.sleep(a.interval)
+
+
+def cmd_export(a) -> None:
+    from .graph import get_graph_store
+    from .ontology.export import instances_to_rdf
+
+    sub = get_graph_store().export(a.ws, a.limit)
+    if a.format == "json":
+        data = sub.model_dump_json(indent=2)
+    else:
+        with session_scope() as s:
+            _, onto = onto_svc.get_active(s, a.ws)
+        data = instances_to_rdf(onto, [n.model_dump() for n in sub.nodes],
+                                [e.model_dump() for e in sub.edges]).serialize(format="turtle")
+    Path(a.output).write_text(data, encoding="utf-8") if a.output else sys.stdout.write(data)
+    if a.output:
+        print(f"wrote {len(sub.nodes)} nodes, {len(sub.edges)} edges to {a.output}")
+
+
+def cmd_work(a) -> None:
+    from .worker import main as worker_main
+
+    worker_main()
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(prog="graphbuilder", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def ws_arg(p):
+        p.add_argument("--ws", required=True, help="workspace id")
+
+    p = sub.add_parser("ingest", help="ingest a folder of documents")
+    p.add_argument("folder")
+    ws_arg(p)
+    p.add_argument("--seed", help="create the workspace with this seed ontology if missing")
+    p.add_argument("--create", action="store_true", help="create the workspace if missing (empty ontology)")
+    p.add_argument("--no-recursive", action="store_true")
+    p.add_argument("--extract", action="store_true", help="queue extraction immediately")
+    p.add_argument("--auto-approve", type=float, default=None)
+    p.set_defaults(fn=cmd_ingest)
+
+    p = sub.add_parser("induce", help="learn ontology classes/relations from the corpus (consensus)")
+    ws_arg(p)
+    p.add_argument("--rounds", type=int, default=10)
+    p.add_argument("--chunks-per-round", type=int, default=6)
+    p.add_argument("--min-support", type=int, default=2)
+    p.add_argument("--apply", action="store_true", help="save as a new ontology version")
+    p.add_argument("--seed-rng", type=int, default=None, help="random seed for reproducible sampling")
+    p.set_defaults(fn=cmd_induce)
+
+    p = sub.add_parser("extract", help="queue extraction for all ingested documents")
+    ws_arg(p)
+    p.add_argument("--auto-approve", type=float, default=None,
+                   help="auto-commit verified facts with confidence >= this (e.g. 0.9)")
+    p.set_defaults(fn=cmd_extract)
+
+    p = sub.add_parser("autobuild", help="folder -> ontology -> graph in one command")
+    p.add_argument("folder")
+    ws_arg(p)
+    p.add_argument("--seed", help="start from a seed ontology (e.g. bfsi); omit to learn from scratch")
+    p.add_argument("--rounds", type=int, default=10)
+    p.add_argument("--chunks-per-round", type=int, default=6)
+    p.add_argument("--min-support", type=int, default=2)
+    p.add_argument("--no-induce", action="store_true", help="skip ontology learning (use the existing one)")
+    p.add_argument("--no-recursive", action="store_true")
+    p.add_argument("--auto-approve", type=float, default=0.9)
+    p.set_defaults(fn=cmd_autobuild)
+
+    p = sub.add_parser("status", help="progress, review backlog and ETA")
+    ws_arg(p)
+    p.add_argument("--watch", action="store_true")
+    p.add_argument("--interval", type=int, default=30)
+    p.set_defaults(fn=cmd_status)
+
+    p = sub.add_parser("export", help="export the graph (json | ttl)")
+    ws_arg(p)
+    p.add_argument("--format", choices=["json", "ttl"], default="ttl")
+    p.add_argument("--limit", type=int, default=100000)
+    p.add_argument("-o", "--output")
+    p.set_defaults(fn=cmd_export)
+
+    p = sub.add_parser("work", help="run a background worker in the foreground")
+    p.set_defaults(fn=cmd_work)
+
+    a = ap.parse_args(argv)
+    get_engine()  # initialises from GB_DATABASE_URL (reuses an existing engine)
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()

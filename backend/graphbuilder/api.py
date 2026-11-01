@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 from typing import Any, Literal
 
@@ -35,7 +34,7 @@ from .ontology.export import instances_to_rdf, owl_turtle, shacl_turtle
 from .ontology.importer import OntologyImportError, import_files
 from .ontology.model import Ontology
 from .ontology.seeds import list_seeds, load_seed
-from .pipeline.ingest import UnsupportedDocument, chunk_pages, parse_document, redact_pii
+from .pipeline.documents import IngestError, ingest_bytes
 from .pipeline.review import ReviewError, apply_edits, approve, reject
 from .retrieval import (
     PlanError,
@@ -277,39 +276,10 @@ def apply_proposal(body: ApplyProposalIn, ws: str = Depends(workspace), s: Sessi
 # ── documents ────────────────────────────────────────────────────────────────
 def _ingest(s: Session, ws: str, filename: str, content_type: str, data: bytes, actor: str,
             extract: bool) -> dict[str, Any]:
-    st = get_settings()
-    if len(data) > st.max_upload_mb * 1024 * 1024:
-        raise HTTPException(413, f"file exceeds {st.max_upload_mb} MB")
-    sha = hashlib.sha256(data).hexdigest()
-    dup = s.scalars(select(Document).where(Document.workspace_id == ws, Document.sha256 == sha)).first()
-    if dup:
-        return {"document_id": dup.id, "duplicate": True, "job_id": None}
     try:
-        pages = parse_document(filename, data)
-    except UnsupportedDocument as e:
-        raise HTTPException(415, str(e)) from e
-    redactions: dict[str, int] = {}
-    if st.redact_pii:
-        for pg in pages:
-            pg.text, counts = redact_pii(pg.text)
-            for k, v in counts.items():
-                redactions[k] = redactions.get(k, 0) + v
-    specs = chunk_pages(pages, st.chunk_size, st.chunk_overlap)
-    if not specs:
-        raise HTTPException(422, "document contains no text")
-    doc = Document(workspace_id=ws, filename=filename[:500], content_type=content_type or "", sha256=sha,
-                   n_chunks=len(specs), created_by=actor, status="queued" if extract else "done")
-    s.add(doc)
-    s.flush()
-    for c in specs:
-        s.add(Chunk(document_id=doc.id, workspace_id=ws, seq=c.seq, page=c.page, start=c.start, text=c.text))
-    audit(s, ws, actor, "document.upload", "document", doc.id, filename=filename, chunks=len(specs),
-          redactions=redactions)
-    job_id = None
-    if extract:
-        job_id = jobs.enqueue(s, ws, "extract_document", {"document_id": doc.id}, actor).id
-    return {"document_id": doc.id, "duplicate": False, "job_id": job_id, "chunks": len(specs),
-            "redactions": redactions}
+        return ingest_bytes(s, ws, filename, data, actor, content_type=content_type, extract=extract)
+    except IngestError as e:
+        raise HTTPException(e.status, str(e)) from e
 
 
 @router.post("/workspaces/{ws}/documents", status_code=201)
@@ -351,6 +321,106 @@ def reextract(doc_id: str, ws: str = Depends(workspace), s: Session = Depends(ge
     return {"job_id": jobs.enqueue(s, ws, "extract_document", {"document_id": doc_id}, p.sub).id}
 
 
+# ── bulk / automatic building ───────────────────────────────────────────────
+class InboxIn(BaseModel):
+    path: str = ""
+    recursive: bool = True
+    extract: bool = True
+    auto_approve_threshold: float | None = Field(default=None, ge=0, le=1)
+
+
+@router.get("/inbox")
+def list_inbox(_: Principal = Depends(require("editor"))):
+    """Folders available for bulk ingestion (the server-side inbox, e.g. ./data/inbox mounted in Docker)."""
+    from .pipeline.documents import iter_files
+
+    try:
+        root = jobs.inbox_path("")
+    except ValueError as e:
+        return {"inbox": get_settings().inbox_dir, "exists": False, "error": str(e), "folders": []}
+    folders = [{"path": "", "files": len(iter_files(root))}]
+    for d in sorted(p for p in root.rglob("*") if p.is_dir())[:200]:
+        folders.append({"path": str(d.relative_to(root)), "files": len(iter_files(d))})
+    return {"inbox": str(root), "exists": True, "folders": folders}
+
+
+@router.post("/workspaces/{ws}/documents/inbox", status_code=202)
+def ingest_inbox(body: InboxIn, ws: str = Depends(workspace), s: Session = Depends(get_session),
+                 p: Principal = Depends(require("editor"))):
+    try:
+        jobs.inbox_path(body.path)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    return {"job_id": jobs.enqueue(s, ws, "ingest_folder", body.model_dump(), p.sub).id}
+
+
+class InduceIn(BaseModel):
+    rounds: int = Field(8, ge=1, le=50)
+    chunks_per_round: int = Field(6, ge=1, le=20)
+    min_support: int = Field(2, ge=1, le=50)
+    document_ids: list[str] = Field(default_factory=list)
+    auto_apply: bool = False
+    seed: int | None = None
+
+
+@router.post("/workspaces/{ws}/ontology/induce", status_code=202)
+def induce(body: InduceIn, ws: str = Depends(workspace), s: Session = Depends(get_session),
+           p: Principal = Depends(require("editor"))):
+    """Learn an ontology from the whole corpus (multi-round consensus). Review the result or auto-apply."""
+    return {"job_id": jobs.enqueue(s, ws, "induce_ontology", body.model_dump(), p.sub).id}
+
+
+class AutobuildIn(BaseModel):
+    path: str | None = Field(None, description="Inbox sub-folder to ingest first; null = use documents already uploaded")
+    recursive: bool = True
+    induce: bool = True
+    rounds: int = Field(10, ge=1, le=50)
+    chunks_per_round: int = Field(6, ge=1, le=20)
+    min_support: int = Field(2, ge=1, le=50)
+    auto_apply_ontology: bool = True
+    auto_approve_threshold: float | None = Field(0.9, ge=0, le=1)
+
+
+@router.post("/workspaces/{ws}/autobuild", status_code=202)
+def autobuild(body: AutobuildIn, ws: str = Depends(workspace), s: Session = Depends(get_session),
+              p: Principal = Depends(require("editor"))):
+    """Unattended: ingest folder -> induce + apply ontology -> extract everything -> auto-approve high-confidence,
+    verified facts (the rest wait in Review)."""
+    if body.path is not None:
+        try:
+            jobs.inbox_path(body.path)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+    return {"job_id": jobs.enqueue(s, ws, "autobuild", body.model_dump(), p.sub).id}
+
+
+@router.get("/workspaces/{ws}/progress")
+def progress(ws: str = Depends(workspace), s: Session = Depends(get_session),
+             _: Principal = Depends(require("viewer"))):
+    """Bulk-run dashboard: documents/jobs by status, review backlog and an ETA from measured LLM latency."""
+    docs = dict(s.execute(select(Document.status, func.count()).where(Document.workspace_id == ws)
+                          .group_by(Document.status)).all())
+    job_counts = dict(s.execute(select(Job.status, func.count()).where(Job.workspace_id == ws)
+                                .group_by(Job.status)).all())
+    cands = dict(s.execute(select(Candidate.status, func.count()).where(Candidate.workspace_id == ws)
+                           .group_by(Candidate.status)).all())
+    auto = s.scalar(select(func.count()).select_from(Candidate).where(
+        Candidate.workspace_id == ws, Candidate.reviewer == "system:auto"))
+    pending_chunks = s.scalar(select(func.coalesce(func.sum(Document.n_chunks), 0)).where(
+        Document.workspace_id == ws, Document.status.in_(["queued", "processing"]))) or 0
+    lat = s.scalars(select(LlmCall.latency_ms).where(LlmCall.workspace_id == ws, LlmCall.purpose == "extract",
+                                                     LlmCall.ok.is_(True))
+                    .order_by(LlmCall.created_at.desc()).limit(50)).all()
+    workers = s.scalar(select(func.count(func.distinct(Job.worker))).where(Job.status == "running")) or 1
+    avg_ms = sum(lat) / len(lat) if lat else None
+    return {
+        "documents": docs, "jobs": job_counts, "candidates": cands, "auto_approved": auto,
+        "pending_chunks": pending_chunks, "avg_chunk_seconds": round(avg_ms / 1000, 1) if avg_ms else None,
+        "active_workers": workers,
+        "eta_minutes": round(pending_chunks * avg_ms / 1000 / workers / 60, 1) if avg_ms else None,
+    }
+
+
 @router.get("/workspaces/{ws}/jobs")
 def list_jobs(ws: str = Depends(workspace), s: Session = Depends(get_session),
               _: Principal = Depends(require("viewer"))):
@@ -388,6 +458,7 @@ def _cand(c: Candidate, chunk: Chunk | None = None) -> dict[str, Any]:
 def list_candidates(
     ws: str = Depends(workspace), status: str | None = "pending", kind: str | None = None,
     document_id: str | None = None, min_confidence: float = 0.0, has_errors: bool | None = None,
+    reviewer: str | None = None, sample: bool = False,
     limit: int = Query(100, le=500), offset: int = 0,
     s: Session = Depends(get_session), _: Principal = Depends(require("viewer")),
 ):
@@ -398,8 +469,13 @@ def list_candidates(
         q = q.where(Candidate.kind == kind)
     if document_id:
         q = q.where(Candidate.document_id == document_id)
+    if reviewer:
+        q = q.where(Candidate.reviewer == reviewer)
     total = s.scalar(select(func.count()).select_from(q.subquery()))
-    rows = s.scalars(q.order_by(Candidate.kind, Candidate.confidence.desc()).limit(limit).offset(offset)).all()
+    # sample=true returns a random sample, e.g. for QA spot-checks of auto-approved facts
+    order = func.random() if sample else None
+    q = q.order_by(order) if order is not None else q.order_by(Candidate.kind, Candidate.confidence.desc())
+    rows = s.scalars(q.limit(limit).offset(offset)).all()
     items = [_cand(c) for c in rows]
     if has_errors is not None:
         items = [i for i in items if bool(i["errors"]) == has_errors]
