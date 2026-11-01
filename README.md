@@ -748,7 +748,6 @@ CI (GitHub Actions) runs the backend tests (including graph-store contract tests
 | Scanned PDFs | Add OCR (Textract / Tesseract) |
 | PLM ontologies | Starter core PLM ontology + per-product extensions; importers for the Teamcenter BMIDE data model and OSLC (Polarion) |
 | Very large views | Server-side precomputed layouts for whole-graph views beyond 100k nodes (the WebGL view lays out in the browser) |
-| Preview GIF | `docs/demo/preview.gif` predates the AI Search tab and the big-graph views |
 
 ---
 

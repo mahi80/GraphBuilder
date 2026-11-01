@@ -4,7 +4,7 @@
 |---|---|
 | `graphbuilder-walkthrough.mp4` | 5:55 narrated walkthrough (1080p, voice-over, 9.5 MB); chapters below |
 | `poster.jpg` | Play-button thumbnail (fallback if the inline player is removed) |
-| `preview.gif` | Silent 20-second autoplay preview |
+| `preview.gif` | Silent 20-second autoplay preview: review, AI Search tab, query, chatbot context, OKF export, big-graph views, cited answer |
 | `narration.json` | Scene-by-scene voice-over script |
 
 ## Chapters
