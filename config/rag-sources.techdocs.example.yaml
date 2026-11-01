@@ -7,7 +7,7 @@ endpoint: https://<search-service>.search.windows.net
 api_key_env: GB_AZURE_SEARCH_KEY       # unset/empty -> managed identity (role: Search Index Data Reader)
 
 fields:
-  id: chunk_id                         # the index KEY field (check the index's key column in the portal)
+  id: chunk_id                         # the index key field
   text: content
   parent: parents                      # parent topic id: all chunks of one topic share it
   url: url
@@ -15,7 +15,7 @@ fields:
   breadcrumb: [book_title, chapter_title, title]   # joined as "Book > Chapter > Topic" for citations
   product: product
   version: version
-order_by: chunk_id                     # sortable + filterable: pages past Azure's 100,000 $skip limit
+order_by: chunk_id                     # must be sortable + filterable in the index: pages past the 100,000 $skip limit
 
 # Metadata -> graph, no LLM. Each mapped field's values become entities; fields on the same chunk become
 # relations; every topic (parents) becomes one node shared by its chunks. Missing classes and relations are
