@@ -15,6 +15,7 @@
   python -m graphbuilder.cli rag extract --ws teamcenter --latest [--max-chunks 2000]
   python -m graphbuilder.cli rag context --ws teamcenter -q "How do I load IGX graphics in Teamcenter?"
   python -m graphbuilder.cli rag cosmos-check --ws teamcenter                # live write/read/traverse test
+  python -m graphbuilder.cli rag eval --ws teamcenter --file eval.jsonl --k 8  # index vs graph vs fused, best weight
   python -m graphbuilder.cli structured introspect --ws loans --name core --source core [--llm]
   python -m graphbuilder.cli structured introspect --ws loans --name core --om-schema mysql_prod.bank.core --source core
   python -m graphbuilder.cli structured export <id> --ws loans -o out/       # mapping.ttl (R2RML) + ontology.ttl
@@ -355,6 +356,23 @@ def cmd_rag(a) -> None:  # noqa: C901 - small dispatcher
         for c in r.chunks:
             print(f"  chunk {c.index}:{c.chunk_id}  {'+'.join(c.reasons)}  {c.breadcrumb or c.title}  {c.url}")
         return
+    if a.action == "eval":
+        from .graph import get_graph_store
+        from .llm import get_llm
+        from .rag.evaluate import EvalItem, run_eval
+
+        if not a.file:
+            sys.exit("usage: rag eval --ws WS --file eval.jsonl [--k 8]")
+        items = [EvalItem(**json.loads(ln)) for ln in Path(a.file).read_text().splitlines() if ln.strip()]
+        with session_scope() as s:
+            res = run_eval(s, get_graph_store(), get_llm(), a.ws, items, k=a.k)
+        print(f"{res['questions']} questions, k={res['k']}")
+        print(f"  {'mode':16s} {'recall@k':>9s} {'MRR':>7s} {'nDCG@k':>8s}")
+        for name, m in res["results"].items():
+            mark = "  <- best" if name == res["best"] else ""
+            print(f"  {name:16s} {m['recall']:9.3f} {m['mrr']:7.3f} {m['ndcg']:8.3f}{mark}")
+        print("set GB_FUSION_GRAPH_WEIGHT to the best g= value (fused = g 1.0)")
+        return
     if a.action == "index-entities":
         from .rag.entity_index import ensure_index, push_entities
 
@@ -486,7 +504,10 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=cmd_structured)
 
     p = sub.add_parser("rag", help="existing RAG indexes (Azure AI Search / OpenSearch) -> graph; graph context")
-    p.add_argument("action", choices=["list", "sync", "estimate", "extract", "context", "index-entities", "cosmos-check"])
+    p.add_argument("action", choices=["list", "sync", "estimate", "extract", "context", "index-entities", "cosmos-check",
+                                      "eval"])
+    p.add_argument("--file")
+    p.add_argument("--k", type=int, default=8)
     p.add_argument("source", nargs="?")
     p.add_argument("--ws")
     p.add_argument("--all", action="store_true")

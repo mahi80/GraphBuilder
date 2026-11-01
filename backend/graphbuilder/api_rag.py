@@ -139,6 +139,22 @@ def multi_context(body: MultiContextIn, s: Session = Depends(get_session), store
     return out
 
 
+class EvalIn(BaseModel):
+    items: list[dict[str, Any]] = Field(min_length=1, max_length=1000)
+    k: int = Field(8, ge=1, le=50)
+    sweep: list[float] | None = None
+
+
+@router.post("/workspaces/{ws}/rag/eval")
+def rag_eval(body: EvalIn, ws: str = Depends(workspace), s: Session = Depends(get_session),
+             store: GraphStore = Depends(store_dep), _: Principal = Depends(require("editor"))):
+    """Recall@k / MRR / nDCG@k for index-only, graph-only, fused (+ rerank) and a graph-weight sweep."""
+    from .rag.evaluate import EvalItem, run_eval
+
+    items = [EvalItem(**x) for x in body.items]
+    return run_eval(s, store, get_llm(), ws, items, k=body.k, sweep=body.sweep)
+
+
 @router.post("/workspaces/{ws}/rag/index-entities", status_code=202)
 def index_entities(ws: str = Depends(workspace), s: Session = Depends(get_session),
                    p: Principal = Depends(require("admin"))):

@@ -323,3 +323,81 @@ def test_cosmos_retries_throttling():
 
     st = CosmosGremlinGraphStore("h", "k", "db", submit=submit)
     assert st.get_nodes("ws", ["n_1"]) == [] and calls["n"] == 3
+
+
+# ── fusion weights, reranker, evaluation ────────────────────────────────────
+
+def _ctx(req_kw, searcher, monkeypatch=None):
+    from graphbuilder.graph import get_graph_store
+    from graphbuilder.llm import get_llm
+    from graphbuilder.rag.context import ContextRequest, graph_context
+
+    with session_scope() as s:
+        return graph_context(s, get_graph_store(), get_llm(), "bank", ContextRequest(**req_kw), searcher=searcher)
+
+
+def only_index(s, ws, llm, req):
+    return [("bank-2406", "2406-2", 2.0)]          # Master Direction chunk: an index-only hit for this question
+
+
+def regalia_hit(s, ws, llm, req):
+    return [("bank-2412", "2412-1", 2.0)]          # supports only one graph fact -> low in the graph's own order
+
+
+def test_fusion_weights_change_the_order(client, tmp_path):
+    _build(client, tmp_path)
+    q = {"question": "Who regulates HDFC Bank?", "max_chunks": 10}
+    idx_heavy = _ctx({**q, "index_weight": 5.0, "graph_weight": 0.1}, regalia_hit)
+    graph_heavy = _ctx({**q, "index_weight": 0.1, "graph_weight": 5.0}, regalia_hit)
+    assert idx_heavy.chunks[0].chunk_id == "2412-1"
+    assert graph_heavy.chunks[0].chunk_id != "2412-1"
+    no_graph = _ctx({**q, "use_graph_chunks": False}, regalia_hit)
+    assert [c.chunk_id for c in no_graph.chunks] == ["2412-1"]
+
+
+def test_reranker_reorders_and_falls_back(client, tmp_path, monkeypatch):
+    from graphbuilder.config import get_settings
+    from graphbuilder.rag import rerank as rr
+
+    _build(client, tmp_path)
+    st = get_settings()
+    monkeypatch.setattr(st, "rerank_url", "http://reranker/v1")
+    monkeypatch.setattr(st, "rerank_model", "bge-reranker-v2-m3")
+    seen = {}
+
+    def handler(req):
+        body = json.loads(req.content)
+        seen.update(body)
+        # prefer the document that mentions Regalia
+        scores = [0.9 if "Regalia" in d else 0.1 for d in body["documents"]]
+        return httpx.Response(200, json={"results": [{"index": i, "relevance_score": sc} for i, sc in enumerate(scores)]})
+
+    real = rr.rerank
+    monkeypatch.setattr(rr, "rerank", lambda q, docs, **kw: real(q, docs, client=httpx.Client(
+        transport=httpx.MockTransport(handler)), **kw))
+    r = _ctx({"question": "premium card", "max_chunks": 10}, only_index)
+    assert seen["model"] == "bge-reranker-v2-m3" and seen["query"] == "premium card"
+    assert "reranked" in r.chunks[0].reasons and r.chunks[0].chunk_id.endswith("-1")   # the Regalia chunk
+    monkeypatch.setattr(rr, "rerank", lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("down")))
+    r2 = _ctx({"question": "premium card", "max_chunks": 10}, only_index)
+    assert r2.chunks and all("reranked" not in c.reasons for c in r2.chunks)
+
+
+def test_eval_scores_modes_and_picks_best(client, tmp_path):
+    from graphbuilder.graph import get_graph_store
+    from graphbuilder.llm import get_llm
+    from graphbuilder.rag.evaluate import EvalItem, run_eval, score
+
+    assert score([("a:1", "1"), ("a:2", "2")], {"a:2"}, 2) == {"recall": 1.0, "mrr": 0.5, "ndcg": pytest.approx(0.6309, 1e-3)}
+    _build(client, tmp_path)
+    items = [EvalItem(question="Who regulates HDFC Bank?", relevant=["bank-2406:2406-0"]),
+             EvalItem(question="Which card does HDFC Bank offer?", relevant=["2406-1", "2412-1"])]
+    with session_scope() as s:
+        res = run_eval(s, get_graph_store(), get_llm(), "bank", items, k=5, searcher=only_index, sweep=[0.5, 2.0])
+    r = res["results"]
+    assert set(r) >= {"index", "graph", "fused", "fused g=0.5", "fused g=2.0"}
+    assert r["index"]["recall"] == 0.0                      # the index stand-in only ever returns the wrong chunk
+    assert r["graph"]["recall"] > 0 and r["fused"]["recall"] >= r["index"]["recall"]
+    assert res["best"].startswith("fused")
+    cli_res = client.post("/api/workspaces/bank/rag/eval", json={"items": [i.model_dump() for i in items], "k": 5})
+    assert cli_res.status_code == 200 and "results" in cli_res.json()

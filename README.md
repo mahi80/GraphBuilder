@@ -9,9 +9,9 @@ Runs fully local with **Ollama** (llama / mistral / qwen), or with **Azure AI Fo
 
 <p align="center">
   <a href="https://github.com/mahi80/GraphBuilder/blob/main/docs/demo/graphbuilder-walkthrough.mp4" title="Play the walkthrough">
-    <img src="docs/demo/poster.jpg" alt="▶ Play the 2½-minute GraphBuilder walkthrough (with voice-over)" width="820">
+    <img src="docs/demo/poster.jpg" alt="▶ Play the 4-minute GraphBuilder walkthrough (with voice-over)" width="820">
   </a>
-  <br><sub>▶ Click to play the 2½-minute walkthrough with voice-over · sign in with <b>demo / demo</b></sub>
+  <br><sub>▶ Click to play the 4-minute walkthrough with voice-over · sign in with <b>demo / demo</b></sub>
 </p>
 
 <details>
@@ -404,6 +404,8 @@ Already have a RAG chatbot over chunked docs, with `chunk_id`, `parent_id`, URL,
 | 4. Fuse | Chunks found by the index and chunks that support graph facts are merged with RRF; chunks found by both rank highest |
 | 5. Return | Facts with the products/versions they're documented for, chunk refs (**your** index + chunk id + URL + breadcrumb), a ready-to-paste prompt block |
 
+**In the app:** the **Sources** tab lists the configured indexes (sync per index), shows size, dedup savings and estimated LLM hours before any model runs, queues extraction (pilot or latest versions), and has a **chatbot context tester** that shows the facts and the fused chunks your chatbot would receive.
+
 **Setup**
 1. Copy `config/rag-sources.example.yaml` to `config/rag-sources.yaml`. List your indexes: field names, product, version, which workspace (graph) each goes to, and `vector_field` to reuse your embeddings at query time. Azure AI Search, Amazon OpenSearch (managed or Serverless, SigV4) and JSONL exports from any other vector store are supported.
 2. Pick a profile, e.g. `./scripts/use-profile.sh azure-cosmos-enterprise`.
@@ -435,6 +437,14 @@ ctx = gb.post("/workspaces/teamcenter/graph/context", json={
 extra = fetch_chunks_by_id([c["chunk_id"] for c in ctx["chunks"]])       # graph found these too
 prompt = f"{ctx['prompt']}\n\nDocumentation:\n{render(hits + extra)}\n\nQuestion: {question}"
 ```
+**Tuning the chunk ranking.** Index hits and graph-supporting chunks are fused with weighted RRF (`GB_FUSION_INDEX_WEIGHT`, `GB_FUSION_GRAPH_WEIGHT`, or `index_weight` / `graph_weight` per request). Optionally a cross-encoder reranks the fused top 30: set `GB_RERANK_URL` + `GB_RERANK_MODEL` to any `/rerank` endpoint (vLLM serving e.g. `BAAI/bge-reranker-v2-m3` on your GPUs, Cohere, or a rerank model in Microsoft Foundry); if it is down, the fused order is used. Measure instead of guessing: put 100–200 real questions with the chunks a correct answer needs in a JSONL file and run
+```bash
+python -m graphbuilder.cli rag eval --ws teamcenter --file eval.jsonl --k 8
+# mode            recall@k     MRR   nDCG@k
+# index / graph / fused / fused+rerank / fused g=0.3 … g=2.0      <- best
+```
+then set `GB_FUSION_GRAPH_WEIGHT` to the best value (`POST /api/workspaces/{ws}/rag/eval` does the same).
+
 Cross-product questions (NX ↔ Teamcenter): `POST /api/rag/context {"workspaces": ["nx", "teamcenter"], "question": ...}` fans out over both graphs and merges the results.
 
 **Sizing a big build (e.g. 50 indexes × 10 GB)**
@@ -542,6 +552,8 @@ All settings are environment variables named `GB_*`. Put them in `.env`; see `.e
 | `GB_EXTRACT_CONCURRENCY` | `1` | Parallel LLM calls per extraction job: 16–64 for vLLM on a GPU, 1–4 for Ollama, within quota for Azure OpenAI / Bedrock |
 | `GB_GRAPH_BACKEND=cosmos` + `GB_COSMOS_*` | | Azure Cosmos DB for Apache Gremlin: `GB_COSMOS_GREMLIN_HOST`, `GB_COSMOS_KEY`, `GB_COSMOS_DATABASE`, `GB_COSMOS_GRAPHS` (workspace → graph container) |
 | `GB_RAG_SOURCES_FILE` | `config/rag-sources.yaml` | Existing Azure AI Search / OpenSearch indexes to import (section 6) |
+| `GB_FUSION_INDEX_WEIGHT` / `GB_FUSION_GRAPH_WEIGHT` | `1.0` / `1.0` | RRF weights of index hits vs graph-supporting chunks in `/graph/context` (tune with `rag eval`) |
+| `GB_RERANK_URL` / `GB_RERANK_MODEL` / `GB_RERANK_API_KEY` | | Optional cross-encoder rerank of the fused chunks (`/rerank` API: vLLM, Cohere, Foundry) |
 | `GB_ENTITY_SEARCH` | `db` | `azure_search` moves entity search (BM25 + vector + RRF) to an Azure AI Search index (`GB_ENTITY_SEARCH_ENDPOINT`) for millions of entities |
 | `GB_SOURCES` | `{}` | Named database connections for the Data tab, JSON: `{"core": "postgresql+psycopg://user:pass@host/db"}`. Passwords stay here, never in the app DB |
 | `GB_OPENMETADATA_URL` / `GB_OPENMETADATA_TOKEN` | | OpenMetadata server and bot JWT, used to read schemas with glossary terms and PII tags |

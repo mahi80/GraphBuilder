@@ -183,3 +183,14 @@ button.secondary { background: #fff; color: var(--accent); border-color: var(--l
 .tbl td { border-bottom: 1px solid #f1f5f9; padding: 3px 6px; vertical-align: middle; }
 .tbl td input, .tbl td select { width: 100%; }
 @media (max-width: 800px) { .form-grid { grid-template-columns: 1fr; } .form-grid .span2 { grid-column: auto; } }
+
+/* RAG sources page */
+.est-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+.est-grid .big { font-size: 26px; font-weight: 600; } .est-grid .big.ok { color: var(--ok); }
+.fact-row { padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 14px; }
+.chip-sm { display: inline-block; font-size: 11px; background: #eef2ff; color: #3730a3; border-radius: 999px; padding: 1px 8px; margin: 3px 4px 0 0; }
+.chunk-row { padding: 8px 0; border-bottom: 1px solid #f1f5f9; font-size: 14px; }
+.reason { display: inline-block; font-size: 11px; border-radius: 4px; padding: 1px 6px; margin: 3px 4px 0 0; background: #f1f5f9; }
+.reason.index { background: #e0f2fe; color: #075985; } .reason.graph { background: #dcfce7; color: #166534; } .reason.reranked { background: #fef3c7; color: #92400e; }
+.prompt-pre { white-space: pre-wrap; font-size: 12px; background: #0f172a; color: #e2e8f0; padding: 10px; border-radius: 8px; max-height: 260px; overflow: auto; }
+@media (max-width: 900px) { .est-grid { grid-template-columns: repeat(2, 1fr); } }

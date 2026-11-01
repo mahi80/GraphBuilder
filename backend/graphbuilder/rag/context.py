@@ -61,6 +61,10 @@ class ContextRequest(BaseModel):
     strict_scope: bool = Field(False, description="drop facts with no source in the requested product/version")
     index_search: bool = Field(True, description="also run hybrid search on the source index's own embeddings")
     k_index: int = Field(20, ge=1, le=100)
+    use_graph_chunks: bool = Field(True, description="add chunks that support graph facts to the chunk list")
+    index_weight: float | None = Field(None, ge=0, le=10, description="RRF weight of index hits (default: env)")
+    graph_weight: float | None = Field(None, ge=0, le=10, description="RRF weight of graph chunks (default: env)")
+    rerank: bool | None = Field(None, description="cross-encoder rerank of the fused list (default: on if configured)")
 
 
 class ContextResponse(BaseModel):
@@ -241,22 +245,7 @@ def graph_context(s: Session, store: GraphStore, llm: LLM | None, ws: str, req: 
             relation=e.relation, source=a.name, target=b.name, confidence=round(e.confidence, 3),
             applies_to=applies, chunks=crefs[:5]))
 
-    # final chunk list: RRF of (index hits in their order) and (graph-supporting chunks by #facts supported)
-    graph_order = sorted(chunk_votes.items(), key=lambda kv: -len(kv[1][1]))
-    from ..retrieval import rrf
-
-    fused = rrf([[(r.index, r.chunk_id) for r in index_refs], [k for k, _ in graph_order]])
-    by_key: dict[tuple[str, str], ChunkRef] = {}
-    for r in index_refs:
-        by_key[(r.index, r.chunk_id)] = r
-    for key, (x, fids) in graph_order:
-        ref = by_key.get(key) or _ref(x)
-        ref.facts = fids
-        ref.reasons = sorted(set(ref.reasons) | {"graph"})
-        by_key[key] = ref
-    for key, sc in fused.items():
-        by_key[key].score = round(sc, 5)
-    chunks = sorted(by_key.values(), key=lambda r: -r.score)[: req.max_chunks]
+    chunks = fuse_chunks(s, ws, req, index_refs, chunk_votes)
     lines = []
     for f in facts:
         scope = f"  [{'; '.join(f.applies_to)}]" if f.applies_to else ""
@@ -266,6 +255,52 @@ def graph_context(s: Session, store: GraphStore, llm: LLM | None, ws: str, req: 
     return ContextResponse(entities=entities, facts=facts, chunks=chunks, prompt=prompt, stats={
         "seeds": len(seed_nodes), "input_chunks": len(given), "subgraph_nodes": len(nodes),
         "subgraph_edges": len(edges), "facts": len(facts), "related_chunks": len(chunks), "index_hits": len(hits)})
+
+
+def fuse_chunks(s: Session, ws: str, req: ContextRequest, index_refs: list[ChunkRef],
+                chunk_votes: dict) -> list[ChunkRef]:
+    """Weighted RRF of (index hits, in the index's order) and (graph-supporting chunks, by #facts supported),
+    then an optional cross-encoder rerank of the top candidates."""
+    from ..config import get_settings
+    from ..retrieval import rrf
+    from . import rerank as rr
+
+    st = get_settings()
+    wi = st.fusion_index_weight if req.index_weight is None else req.index_weight
+    wg = st.fusion_graph_weight if req.graph_weight is None else req.graph_weight
+    graph_order = sorted(chunk_votes.items(), key=lambda kv: -len(kv[1][1])) if req.use_graph_chunks else []
+    fused = rrf([[(r.index, r.chunk_id) for r in index_refs], [k for k, _ in graph_order]], weights=[wi, wg])
+    by_key: dict[tuple[str, str], ChunkRef] = {(r.index, r.chunk_id): r for r in index_refs}
+    for key, (x, fids) in graph_order:
+        ref = by_key.get(key) or _ref(x)
+        ref.facts = fids
+        ref.reasons = sorted(set(ref.reasons) | {"graph"})
+        by_key[key] = ref
+    for key, sc in fused.items():
+        by_key[key].score = round(sc, 5)
+    ranked = sorted((r for r in by_key.values() if (r.index, r.chunk_id) in fused), key=lambda r: -r.score)
+    do_rerank = rr.enabled() if req.rerank is None else (req.rerank and rr.enabled())
+    if do_rerank and req.question and ranked:
+        cand = ranked[: max(st.rerank_candidates, req.max_chunks)]
+        texts = _chunk_texts(s, ws, cand)
+        try:
+            order = rr.rerank(req.question, texts)
+            cand = [cand[i].model_copy(update={"score": round(sc, 5),
+                                                "reasons": sorted(set(cand[i].reasons) | {"reranked"})})
+                    for i, sc in order]
+            ranked = cand + [r for r in ranked if r not in cand]
+        except Exception:                       # reranker down: keep the fused order
+            pass
+    return ranked[: req.max_chunks]
+
+
+def _chunk_texts(s: Session, ws: str, refs: list[ChunkRef]) -> list[str]:
+    from ..db import Chunk
+
+    rows = _resolve_refs(s, ws, [f"{r.index}:{r.chunk_id}" for r in refs])
+    cid = {(e.source, e.external_id): e.chunk_id for e in rows}
+    texts = {c.id: c.text for c in s.scalars(select(Chunk).where(Chunk.id.in_([v for v in cid.values() if v])))}
+    return [texts.get(cid.get((r.index, r.chunk_id), ""), r.breadcrumb or r.title) for r in refs]
 
 
 def _ref(x: ExternalChunk, *, score: float = 0.0, reasons: list[str] | None = None) -> ChunkRef:

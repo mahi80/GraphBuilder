@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     est_tokens_per_s: float = 1500.0          # extraction throughput per worker, for `rag estimate`
     est_prompt_overhead_tokens: int = 1800    # ontology + instructions sent with every chunk
     est_output_cost_factor: float = 20.0      # one output token costs ~N input tokens of time on local GPUs
+    # Chunk fusion for /graph/context: weights of the two ranked lists in RRF, and an optional reranker
+    fusion_index_weight: float = 1.0          # chunks found by the source index's own hybrid search
+    fusion_graph_weight: float = 1.0          # chunks that support graph facts
+    rerank_url: str = ""                      # /rerank endpoint: vLLM (bge-reranker), Cohere, Foundry rerank deployment
+    rerank_model: str = ""                    # e.g. BAAI/bge-reranker-v2-m3 or rerank-v3.5
+    rerank_api_key: str = ""
+    rerank_candidates: int = 30               # how many fused chunks the reranker sees
     # Entity search: db (Postgres full-text + BM25/vector/RRF in the app) or azure_search (a small Azure AI Search
     # index of graph entities; hybrid BM25 + vector + RRF run by the service). Needed at large scale.
     entity_search: Literal["db", "azure_search"] = "db"
