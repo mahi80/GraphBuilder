@@ -117,7 +117,7 @@ class Settings(BaseSettings):
     #   none  — no login (local dev only; refused when env=prod)
     #   local — username/password login against GB_LOCAL_USERS, session cookie (signed JWT)
     #   oidc  — bearer tokens from Cognito / Entra ID
-    auth_mode: Literal["none", "local", "oidc"] = "none"
+    auth_mode: Literal["none", "local", "oidc", "saml"] = "none"
     # "user:password:role,user2:password2:role2" — passwords may be plain (demo) or pbkdf2$<iter>$<salt>$<hex>
     local_users: str = "demo:demo:admin"
     secret_key: str = "change-me-in-production-use-a-long-random-value"
@@ -126,6 +126,20 @@ class Settings(BaseSettings):
     oidc_issuer: str = ""
     oidc_audience: str = ""
     oidc_roles_claim: str = "cognito:groups"
+    # Browser SSO (authorization code + PKCE). Register a web app in your IdP with redirect URI
+    # https://<your-host>/api/auth/oidc/callback
+    oidc_client_id: str = ""
+    oidc_client_secret: str = ""            # confidential client (Entra web app / Okta web app); empty = public + PKCE
+    oidc_scopes: str = "openid profile email"
+    oidc_redirect_url: str = ""             # default: <public url>/api/auth/oidc/callback
+    oidc_role_map: dict[str, str] = {}      # group id or name -> role, e.g. {"5f1c...": "admin", "PLM-Editors": "editor"}
+    oidc_default_role: str = ""             # role for signed-in users with no mapped group ("" = deny)
+    public_url: str = ""                    # https://graphbuilder.contoso.com (used for redirects behind proxies)
+    # Native SAML 2.0 (GB_AUTH_MODE=saml). Role mapping uses GB_OIDC_ROLE_MAP / GB_OIDC_DEFAULT_ROLE too.
+    saml_idp_metadata: str = ""             # IdP metadata URL, file path, or the XML itself
+    saml_sp_entity_id: str = ""             # default: <public url>/api/auth/saml/metadata
+    saml_role_attribute: str = ""           # attribute with groups/roles (common names are tried automatically)
+    saml_allow_idp_initiated: bool = False  # accept unsolicited responses (IdP portal tiles); off = SP-initiated only
 
     cors_origins: str = "http://localhost:5173"
 

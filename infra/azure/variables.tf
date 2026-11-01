@@ -116,6 +116,37 @@ variable "oidc_audience" {
   default = ""
 }
 
+variable "oidc_client_id" {
+  type        = string
+  default     = ""
+  description = "Application (client) ID of the GraphBuilder app registration (browser SSO)"
+}
+
+variable "oidc_client_secret" {
+  type        = string
+  default     = ""
+  sensitive   = true
+  description = "Client secret of that app registration (Certificates & secrets)"
+}
+
+variable "oidc_role_map" {
+  type        = map(string)
+  default     = {}
+  description = "Entra group object id (or app role value) -> GraphBuilder role (viewer | reviewer | editor | admin)"
+}
+
+variable "oidc_default_role" {
+  type        = string
+  default     = ""
+  description = "Role for signed-in users without a mapped group/app role (empty = deny)"
+}
+
+variable "public_url" {
+  type        = string
+  default     = ""
+  description = "Custom domain, e.g. https://graphbuilder.contoso.com (default: the Container Apps URL)"
+}
+
 variable "alert_webhook_url" {
   type        = string
   default     = ""
@@ -177,6 +208,16 @@ variable "cosmos_graphs" {
   description = "Graph containers to create (one per workspace/product), e.g. [\"teamcenter\", \"nx\", \"polarion\"]"
 }
 
+variable "cosmos_throughput_mode" {
+  type        = string
+  default     = "per_graph"
+  description = "per_graph (each graph has its own autoscale RU/s) or shared (graphs share the database's RU/s; max 25 graphs per database)"
+  validation {
+    condition     = contains(["per_graph", "shared"], var.cosmos_throughput_mode)
+    error_message = "cosmos_throughput_mode must be per_graph or shared"
+  }
+}
+
 variable "cosmos_max_throughput" {
   type        = number
   default     = 4000
@@ -195,4 +236,29 @@ variable "vllm_api_key" {
   default     = ""
   sensitive   = true
   description = "API key of a self-hosted vLLM server (infra/azure/gpu)"
+}
+
+# ── existing Azure AI Search service (your RAG indexes) ─────────────────────
+variable "ai_search_service_id" {
+  type        = string
+  default     = ""
+  description = "Resource ID of the Azure AI Search service that holds your RAG indexes (grants the app read access)"
+}
+
+variable "ai_search_entity_index" {
+  type        = bool
+  default     = false
+  description = "Also let GraphBuilder create and write its own 'gb-entities' index on that service (large-scale entity search)"
+}
+
+variable "saml_idp_metadata_url" {
+  type        = string
+  default     = ""
+  description = "SAML 2.0 sign-in: your IdP's federation metadata URL (switches the app to SAML; see docs/deploy/sso.md)"
+}
+
+variable "saml_role_attribute" {
+  type        = string
+  default     = ""
+  description = "SAML attribute that carries groups/roles (common names such as 'groups' and the Microsoft group claim are tried automatically)"
 }

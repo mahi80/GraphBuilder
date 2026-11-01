@@ -86,7 +86,10 @@ def auth_config():
     st = get_settings()
     demo = st.auth_mode == "local" and any(
         u == "demo" and pw == "demo" for u, (pw, _) in auth_mod.local_users().items())
-    return {"mode": st.auth_mode, "demo_hint": "demo / demo" if demo else None}
+    return {"mode": st.auth_mode, "demo_hint": "demo / demo" if demo else None,
+            "sso": (st.auth_mode == "oidc" and bool(st.oidc_issuer and st.oidc_client_id))
+            or (st.auth_mode == "saml" and bool(st.saml_idp_metadata)),
+            "sso_login": "/api/auth/saml/login" if st.auth_mode == "saml" else "/api/auth/oidc/login"}
 
 
 @router.post("/auth/login")

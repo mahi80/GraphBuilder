@@ -13,13 +13,30 @@ function LoginForm() {
   const [hint, setHint] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sso, setSso] = useState(false);
+  const [ssoUrl, setSsoUrl] = useState("/api/auth/oidc/login");
+  const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/';
 
   useEffect(() => {
-    api<{ mode: string; demo_hint: string | null }>('/auth/config').then((c) => {
+    api<{ mode: string; demo_hint: string | null; sso?: boolean; sso_login?: string }>('/auth/config').then((c) => {
+      if ((c.mode === "oidc" || c.mode === "saml") && c.sso) { setSso(true); setSsoUrl(c.sso_login || "/api/auth/oidc/login"); return; }
       if (c.mode !== 'local') router.replace(next);   // no login needed in this mode
       setHint(c.demo_hint);
     }).catch(() => {});
   }, [router, next]);
+
+  if (sso) {
+    return (
+      <div className="login-wrap">
+        <div className="card login">
+          <div className="login-brand">⬢ GraphBuilder</div>
+          <p className="muted">Sign in with your organization account.</p>
+          <a className="button sso-btn" href={`${ssoUrl}?next=${encodeURIComponent(safeNext)}`}>Sign in with SSO</a>
+          <p className="muted small">You will be sent to your company sign-in page (Entra ID, Okta, ADFS …) and back.</p>
+        </div>
+      </div>
+    );
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

@@ -16,7 +16,7 @@ def local_auth(client, monkeypatch):
 
 def test_login_flow_with_demo_user(local_auth):
     c = local_auth
-    assert c.get("/api/auth/config").json() == {"mode": "local", "demo_hint": "demo / demo"}
+    assert c.get("/api/auth/config").json() == {"mode": "local", "demo_hint": "demo / demo", "sso": False, "sso_login": "/api/auth/oidc/login"}
     assert c.get("/api/health").status_code == 200                      # health stays public
     assert c.get("/api/workspaces").status_code == 401                  # everything else needs a session
     assert c.post("/api/auth/login", json={"username": "demo", "password": "nope"}).status_code == 401

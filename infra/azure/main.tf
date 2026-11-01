@@ -1,5 +1,7 @@
 # GraphBuilder on Azure: Container Apps (web, api, worker, gremlin) + PostgreSQL Flexible Server + Azure Files
-# + Container Registry, with a user-assigned managed identity for keyless Microsoft Foundry access.
+# + Container Registry + Key Vault. One user-assigned managed identity reads Key Vault secrets and calls Microsoft
+# Foundry, Azure AI Search and ACR without keys. (Cosmos DB for Apache Gremlin only accepts keys: its key is
+# generated into Key Vault, never into tfvars or app settings.)
 #
 #   web     public HTTPS ingress (Next.js; proxies /api to the api app inside the environment)
 #   api     internal only (FastAPI)
@@ -11,6 +13,7 @@ terraform {
   required_providers {
     azurerm = { source = "hashicorp/azurerm", version = "~> 4.10" }
     random  = { source = "hashicorp/random", version = "~> 3.6" }
+    time    = { source = "hashicorp/time", version = "~> 0.11" }
   }
 }
 
@@ -78,6 +81,61 @@ resource "azurerm_role_assignment" "foundry" {
 }
 
 # ── PostgreSQL ───────────────────────────────────────────────────────────────
+# ── Key Vault: every app secret lives here; Container Apps read them with the managed identity ──
+data "azurerm_client_config" "current" {}
+
+resource "azurerm_key_vault" "this" {
+  name                       = "kv-gb-${local.suffix}"
+  location                   = azurerm_resource_group.this.location
+  resource_group_name        = azurerm_resource_group.this.name
+  tenant_id                  = data.azurerm_client_config.current.tenant_id
+  sku_name                   = "standard"
+  rbac_authorization_enabled = true # access by Azure RBAC roles, no access policies
+  purge_protection_enabled   = var.env == "prod"
+  soft_delete_retention_days = 7
+  tags                       = local.tags
+}
+
+resource "azurerm_role_assignment" "kv_app_reader" {
+  scope                = azurerm_key_vault.this.id
+  role_definition_name = "Key Vault Secrets User" # the app can read secret values, nothing else
+  principal_id         = azurerm_user_assigned_identity.app.principal_id
+}
+
+resource "azurerm_role_assignment" "kv_deployer" {
+  scope                = azurerm_key_vault.this.id
+  role_definition_name = "Key Vault Secrets Officer" # whoever runs Terraform writes the secrets
+  principal_id         = data.azurerm_client_config.current.object_id
+}
+
+resource "time_sleep" "kv_rbac" { # Azure RBAC takes a moment to propagate
+  depends_on      = [azurerm_role_assignment.kv_app_reader, azurerm_role_assignment.kv_deployer]
+  create_duration = "60s"
+}
+
+resource "azurerm_key_vault_secret" "app" {
+  for_each     = local.secret_names
+  name         = each.value
+  value        = local.secrets[each.value]
+  key_vault_id = azurerm_key_vault.this.id
+  depends_on   = [time_sleep.kv_rbac]
+}
+
+# ── read access to your existing Azure AI Search indexes (managed identity, no keys) ──
+resource "azurerm_role_assignment" "search_reader" {
+  count                = var.ai_search_service_id != "" ? 1 : 0
+  scope                = var.ai_search_service_id
+  role_definition_name = "Search Index Data Reader"
+  principal_id         = azurerm_user_assigned_identity.app.principal_id
+}
+
+resource "azurerm_role_assignment" "search_entity_writer" {
+  for_each             = var.ai_search_service_id != "" && var.ai_search_entity_index ? toset(["Search Index Data Contributor", "Search Service Contributor"]) : toset([])
+  scope                = var.ai_search_service_id
+  role_definition_name = each.value
+  principal_id         = azurerm_user_assigned_identity.app.principal_id
+}
+
 resource "random_password" "db" {
   length  = 32
   special = false
@@ -180,11 +238,19 @@ locals {
     GB_EMBEDDING_MODEL        = var.embedding_model
     GB_LLM_MODEL_ROUTES       = var.llm_model_routes
     GB_FOUNDRY_BASE_URL       = var.foundry_base_url
-    GB_AUTH_MODE              = var.oidc_issuer == "" ? "local" : "oidc"
+    GB_AUTH_MODE              = var.saml_idp_metadata_url != "" ? "saml" : (var.oidc_issuer == "" ? "local" : "oidc")
+    GB_SAML_IDP_METADATA      = var.saml_idp_metadata_url
+    GB_SAML_ROLE_ATTRIBUTE    = var.saml_role_attribute
     GB_OIDC_ISSUER            = var.oidc_issuer
     GB_OIDC_JWKS_URL          = var.oidc_jwks_url
     GB_OIDC_AUDIENCE          = var.oidc_audience
     GB_OIDC_ROLES_CLAIM       = "roles" # Entra ID app roles: viewer | reviewer | editor | admin
+    GB_OIDC_CLIENT_ID         = var.oidc_client_id
+    GB_OIDC_ROLE_MAP          = length(var.oidc_role_map) > 0 ? jsonencode(var.oidc_role_map) : ""
+    GB_OIDC_DEFAULT_ROLE      = var.oidc_default_role
+    GB_PUBLIC_URL             = var.public_url != "" ? var.public_url : "https://web.${azurerm_container_app_environment.this.default_domain}"
+    GB_ENTITY_SEARCH          = var.ai_search_entity_index ? "azure_search" : ""
+    GB_ENTITY_SEARCH_ENDPOINT = var.ai_search_entity_index && var.ai_search_service_id != "" ? "https://${element(split("/", var.ai_search_service_id), 8)}.search.windows.net" : ""
     GB_REDACT_PII             = "true"
     GB_AUTO_APPROVE_THRESHOLD = var.auto_approve_threshold
     GB_INBOX_DIR              = "/data/inbox"
@@ -206,6 +272,7 @@ locals {
     var.graph_store == "cosmos" ? { "cosmos-key" = azurerm_cosmosdb_account.graph[0].primary_key } : {},
     var.azure_search_key != "" ? { "azure-search-key" = var.azure_search_key } : {},
     var.vllm_api_key != "" ? { "vllm-api-key" = var.vllm_api_key } : {},
+    var.oidc_client_secret != "" ? { "oidc-client-secret" = var.oidc_client_secret } : {},
   )
   secret_env = merge(
     { GB_DATABASE_URL = "database-url", GB_SECRET_KEY = "secret-key", GB_LOCAL_USERS = "local-users" },
@@ -216,6 +283,7 @@ locals {
     var.graph_store == "cosmos" ? { GB_COSMOS_KEY = "cosmos-key" } : {},
     var.azure_search_key != "" ? { GB_AZURE_SEARCH_KEY = "azure-search-key" } : {},
     var.vllm_api_key != "" ? { GB_VLLM_API_KEY = "vllm-api-key" } : {},
+    var.oidc_client_secret != "" ? { GB_OIDC_CLIENT_SECRET = "oidc-client-secret" } : {},
   )
   secret_names = nonsensitive(toset(keys(local.secrets)))
 }
@@ -246,6 +314,12 @@ resource "azurerm_cosmosdb_gremlin_database" "graph" {
   name                = "graphbuilder"
   resource_group_name = azurerm_resource_group.this.name
   account_name        = azurerm_cosmosdb_account.graph[0].name
+  dynamic "autoscale_settings" {
+    for_each = var.cosmos_throughput_mode == "shared" ? [1] : []
+    content {
+      max_throughput = var.cosmos_max_throughput
+    }
+  }
 }
 
 resource "azurerm_cosmosdb_gremlin_graph" "graph" {
@@ -256,8 +330,11 @@ resource "azurerm_cosmosdb_gremlin_graph" "graph" {
   database_name         = azurerm_cosmosdb_gremlin_database.graph[0].name
   partition_key_path    = "/pk" # GraphBuilder writes a hash bucket of the id here
   partition_key_version = 2
-  autoscale_settings {
-    max_throughput = var.cosmos_max_throughput
+  dynamic "autoscale_settings" {
+    for_each = var.cosmos_throughput_mode == "per_graph" ? [1] : []
+    content {
+      max_throughput = var.cosmos_max_throughput
+    }
   }
 }
 
@@ -329,8 +406,9 @@ resource "azurerm_container_app" "api" {
   dynamic "secret" {
     for_each = local.secret_names
     content {
-      name  = secret.value
-      value = local.secrets[secret.value]
+      name                = secret.value
+      key_vault_secret_id = azurerm_key_vault_secret.app[secret.value].versionless_id
+      identity            = azurerm_user_assigned_identity.app.id
     }
   }
   ingress {
@@ -389,7 +467,7 @@ resource "azurerm_container_app" "api" {
       storage_name = azurerm_container_app_environment_storage.share["ontocache"].name
     }
   }
-  depends_on = [azurerm_role_assignment.acr_pull, azurerm_container_app.gremlin, azurerm_cosmosdb_gremlin_graph.graph]
+  depends_on = [azurerm_role_assignment.acr_pull, azurerm_container_app.gremlin, azurerm_cosmosdb_gremlin_graph.graph, time_sleep.kv_rbac]
 }
 
 # ── worker ───────────────────────────────────────────────────────────────────
@@ -411,8 +489,9 @@ resource "azurerm_container_app" "worker" {
   dynamic "secret" {
     for_each = local.secret_names
     content {
-      name  = secret.value
-      value = local.secrets[secret.value]
+      name                = secret.value
+      key_vault_secret_id = azurerm_key_vault_secret.app[secret.value].versionless_id
+      identity            = azurerm_user_assigned_identity.app.id
     }
   }
   template {
@@ -458,7 +537,7 @@ resource "azurerm_container_app" "worker" {
       storage_name = azurerm_container_app_environment_storage.share["ontocache"].name
     }
   }
-  depends_on = [azurerm_role_assignment.acr_pull, azurerm_container_app.gremlin, azurerm_cosmosdb_gremlin_graph.graph]
+  depends_on = [azurerm_role_assignment.acr_pull, azurerm_container_app.gremlin, azurerm_cosmosdb_gremlin_graph.graph, time_sleep.kv_rbac]
 }
 
 # ── web (public) ─────────────────────────────────────────────────────────────

@@ -204,6 +204,14 @@ class ExternalChunk(Base):
     synced_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class SamlReplay(Base):
+    """SAML assertion IDs already used (replay protection across API replicas)."""
+
+    __tablename__ = "saml_replay"
+    assertion_id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    used_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
 class ChunkRun(Base):
     """A chunk that has been through extraction (lets big imports resume and skip finished work)."""
 

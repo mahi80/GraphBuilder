@@ -1,4 +1,4 @@
-"""Authentication (OIDC JWT, e.g. Amazon Cognito / Entra ID) and role-based authorization.
+"""Authentication (OIDC JWT / SSO session from OIDC or SAML, e.g. Entra ID, Okta, ADFS, Cognito) and role-based authorization.
 
 Roles (hierarchical): viewer < reviewer < editor < admin
   viewer   — read graph, ontology, chat
@@ -114,8 +114,10 @@ def get_principal(request: Request) -> Principal:
     if s.auth_mode == "local":
         return _local_principal(request)
     header = request.headers.get("authorization", "")
-    if not header.lower().startswith("bearer "):
-        raise HTTPException(401, "missing bearer token", headers={"WWW-Authenticate": "Bearer"})
+    if not header.lower().startswith("bearer ") or (s.auth_mode == "saml" and not s.oidc_issuer):
+        if request.cookies.get(SESSION_COOKIE):   # browser signed in through SSO (OIDC or SAML)
+            return _local_principal(request)
+        raise HTTPException(401, "not signed in", headers={"WWW-Authenticate": "Bearer"})
     token = header.split(" ", 1)[1]
     try:
         key = _jwks().get_signing_key_from_jwt(token).key

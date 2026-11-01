@@ -119,6 +119,43 @@ variable "oidc_audience" {
   default = ""
 }
 
+variable "oidc_client_id" {
+  type        = string
+  default     = ""
+  description = "App client id (Cognito app client / Entra / Okta web app) for browser SSO"
+}
+
+variable "oidc_client_secret" {
+  type        = string
+  default     = ""
+  sensitive   = true
+  description = "Client secret of that app client (stored in Secrets Manager)"
+}
+
+variable "oidc_roles_claim" {
+  type        = string
+  default     = "cognito:groups"
+  description = "Claim holding groups/roles (cognito:groups for Cognito, groups or roles for Entra/Okta)"
+}
+
+variable "oidc_role_map" {
+  type        = map(string)
+  default     = {}
+  description = "Group name/id -> GraphBuilder role (viewer | reviewer | editor | admin)"
+}
+
+variable "oidc_default_role" {
+  type        = string
+  default     = ""
+  description = "Role for signed-in users without a mapped group (empty = deny)"
+}
+
+variable "public_url" {
+  type        = string
+  default     = ""
+  description = "Custom domain, e.g. https://graphbuilder.example.com (default: the load balancer URL)"
+}
+
 variable "api_count" {
   type    = number
   default = 2
@@ -132,4 +169,16 @@ variable "worker_count" {
 variable "web_count" {
   type    = number
   default = 2
+}
+
+variable "saml_idp_metadata_url" {
+  type        = string
+  default     = ""
+  description = "SAML 2.0 sign-in: your IdP's federation metadata URL (switches the app to SAML; see docs/deploy/sso.md)"
+}
+
+variable "saml_role_attribute" {
+  type        = string
+  default     = ""
+  description = "SAML attribute that carries groups/roles (common names such as 'groups' and the Microsoft group claim are tried automatically)"
 }

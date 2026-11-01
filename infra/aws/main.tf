@@ -169,8 +169,9 @@ resource "aws_secretsmanager_secret" "app" {
 resource "aws_secretsmanager_secret_version" "app" {
   secret_id = aws_secretsmanager_secret.app.id
   secret_string = jsonencode({
-    secret_key  = random_password.session.result
-    local_users = "admin:${random_password.admin.result}:admin"
+    secret_key         = random_password.session.result
+    local_users        = "admin:${random_password.admin.result}:admin"
+    oidc_client_secret = var.oidc_client_secret
   })
 }
 
@@ -343,10 +344,17 @@ locals {
     GB_EMBEDDING_MODEL        = var.embedding_model
     GB_LLM_MODEL_ROUTES       = var.llm_model_routes
     GB_INLINE_WORKER          = "false"
-    GB_AUTH_MODE              = var.oidc_issuer == "" ? "local" : "oidc"
+    GB_AUTH_MODE              = var.saml_idp_metadata_url != "" ? "saml" : (var.oidc_issuer == "" ? "local" : "oidc")
+    GB_SAML_IDP_METADATA      = var.saml_idp_metadata_url
+    GB_SAML_ROLE_ATTRIBUTE    = var.saml_role_attribute
     GB_OIDC_ISSUER            = var.oidc_issuer
     GB_OIDC_JWKS_URL          = var.oidc_issuer == "" ? "" : "${var.oidc_issuer}/.well-known/jwks.json"
     GB_OIDC_AUDIENCE          = var.oidc_audience
+    GB_OIDC_CLIENT_ID         = var.oidc_client_id
+    GB_OIDC_ROLES_CLAIM       = var.oidc_roles_claim
+    GB_OIDC_ROLE_MAP          = length(var.oidc_role_map) > 0 ? jsonencode(var.oidc_role_map) : ""
+    GB_OIDC_DEFAULT_ROLE      = var.oidc_default_role
+    GB_PUBLIC_URL             = var.public_url != "" ? var.public_url : "${var.certificate_arn == "" ? "http" : "https"}://${aws_lb.this.dns_name}"
     GB_REDACT_PII             = "true"
     GB_AUTO_APPROVE_THRESHOLD = var.auto_approve_threshold
   }
@@ -356,6 +364,7 @@ locals {
     { name = "GB_DATABASE_URL", valueFrom = aws_secretsmanager_secret.db_url.arn },
     { name = "GB_SECRET_KEY", valueFrom = "${aws_secretsmanager_secret.app.arn}:secret_key::" },
     { name = "GB_LOCAL_USERS", valueFrom = "${aws_secretsmanager_secret.app.arn}:local_users::" },
+    { name = "GB_OIDC_CLIENT_SECRET", valueFrom = "${aws_secretsmanager_secret.app.arn}:oidc_client_secret::" },
   ]
   log_cfg = {
     logDriver = "awslogs"

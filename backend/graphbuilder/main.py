@@ -19,6 +19,8 @@ from .api_structured import router as structured_router
 from .config import get_settings
 from .db import init_engine
 from .graph import get_graph_store
+from .oidc_login import router as oidc_router
+from .saml_login import router as saml_router
 
 log = logging.getLogger("graphbuilder")
 
@@ -73,6 +75,8 @@ def create_app() -> FastAPI:
     app.include_router(router)
     app.include_router(structured_router)
     app.include_router(rag_router)
+    app.include_router(oidc_router)
+    app.include_router(saml_router)
 
     return app
 

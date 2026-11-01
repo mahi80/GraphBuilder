@@ -194,3 +194,4 @@ button.secondary { background: #fff; color: var(--accent); border-color: var(--l
 .reason.index { background: #e0f2fe; color: #075985; } .reason.graph { background: #dcfce7; color: #166534; } .reason.reranked { background: #fef3c7; color: #92400e; }
 .prompt-pre { white-space: pre-wrap; font-size: 12px; background: #0f172a; color: #e2e8f0; padding: 10px; border-radius: 8px; max-height: 260px; overflow: auto; }
 @media (max-width: 900px) { .est-grid { grid-template-columns: repeat(2, 1fr); } }
+.sso-btn { text-align: center; padding: 10px; border-radius: 8px; text-decoration: none; margin: 8px 0; }
