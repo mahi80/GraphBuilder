@@ -12,6 +12,9 @@ const TABS = [
   ['graph', 'Graph'], ['ask', 'Ask'], ['monitor', 'Monitor'], ['audit', 'Audit'],
 ] as const;
 
+/** 1,234 / 51.2k / 1.2M: header counts must stay short at any graph size */
+const n = (v: number) => v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e4 ? `${(v / 1e3).toFixed(1)}k` : v.toLocaleString('en-US');
+
 export default function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   const { ws } = useParams<{ ws: string }>();
   const path = usePathname();
@@ -45,9 +48,9 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
   // guided flow: each step lights up as the workspace progresses
   const steps = stats ? [
     { slug: 'ontology', label: 'Ontology', done: stats.ontology.classes > 0, hint: `${stats.ontology.classes} classes` },
-    { slug: 'ingest', label: 'Add documents', done: stats.documents > 0, hint: `${stats.documents} docs` },
+    { slug: 'ingest', label: 'Add documents', done: stats.documents > 0, hint: `${n(stats.documents)} docs` },
     { slug: 'review', label: 'Review facts', done: (stats.candidates.approved ?? 0) > 0, hint: `${stats.candidates.pending ?? 0} pending` },
-    { slug: 'graph', label: 'Explore graph', done: stats.graph.nodes > 0, hint: `${stats.graph.nodes} nodes` },
+    { slug: 'graph', label: 'Explore graph', done: stats.graph.nodes > 0, hint: `${n(stats.graph.nodes)} nodes` },
     { slug: 'ask', label: 'Ask questions', done: false, hint: 'cited answers' },
   ] : [];
   const next = steps.find((s) => !s.done);
@@ -69,8 +72,8 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
         <div className="spacer" />
         {stats && (
           <div className="stats">
-            <span>{stats.graph.nodes} nodes</span><span>{stats.graph.edges} edges</span>
-            <span>{stats.documents} docs</span><span>ontology v{stats.ontology.version}</span>
+            <span>{n(stats.graph.nodes)} nodes</span><span>{n(stats.graph.edges)} edges</span>
+            <span>{n(stats.documents)} docs</span><span>ontology v{stats.ontology.version}</span>
           </div>
         )}
         <UserMenu />

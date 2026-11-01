@@ -7,11 +7,13 @@ Turn documents into a **governed knowledge graph**. An LLM proposes facts that f
 
 Runs fully local with **Ollama** (llama / mistral / qwen), or with **Azure AI Foundry**, **Claude**, **Gemini**, Bedrock or OpenAI, and can mix them per task. Ingests PDF, HTML, text and **DITA** (maps, topics, conref/keyref). A **build monitor agent** watches every build and flags or fixes problems.
 
+Already running a RAG chatbot? GraphBuilder reads its **Azure AI Search / OpenSearch indexes** directly (chunk ids, URLs, breadcrumbs, product and version), builds one governed graph per product line (**Azure Cosmos DB for Gremlin** in production), and hands the chatbot verified facts plus better chunks. Graphs export as **OWL / SHACL / RDF** or as an **[OKF bundle](#export-as-an-okf-bundle-open-knowledge-format)** of Markdown pages, and big graphs get a class overview and a **WebGL view for up to 100k nodes**.
+
 <p align="center">
   <a href="https://github.com/mahi80/GraphBuilder/blob/main/docs/demo/graphbuilder-walkthrough.mp4" title="Play the walkthrough">
-    <img src="docs/demo/poster.jpg" alt="▶ Play the 5-minute GraphBuilder walkthrough (with voice-over)" width="820">
+    <img src="docs/demo/poster.jpg" alt="▶ Play the 6-minute GraphBuilder walkthrough (with voice-over)" width="820">
   </a>
-  <br><sub>▶ Click to play the 5-minute walkthrough with voice-over · sign in with <b>demo / demo</b></sub>
+  <br><sub>▶ Click to play the 6-minute walkthrough with voice-over · sign in with <b>demo / demo</b> · <a href="docs/demo/README.md#chapters">chapters</a></sub>
 </p>
 
 <details>

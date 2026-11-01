@@ -150,9 +150,12 @@ def _provenance(prov: _Prov, element_id: str, sources: list[Any]) -> tuple[list[
         cand = prov.cands.get(x.candidate_id)
         who = (cand.reviewer if cand and cand.reviewer else x.approved_by) or ""
         if who:
-            actor = who if ":" in who or "/" in who else f"human:{who}"
-            if who in ("auto", "auto-approve", "system"):
-                actor = "process:auto-approve"
+            if who in ("auto", "auto-approve", "system") or who.startswith("system:"):
+                actor = "process:auto-approve"            # OKF §7: automated actors use process:<id>
+            elif who.startswith(("human:", "process:")) or "/" in who:
+                actor = who
+            else:
+                actor = f"human:{who.removeprefix('user:')}"
             verified.setdefault(actor, {"by": actor, "at": _iso(cand.reviewed_at) if cand else None})
     return list(srcs.values()), notes, [{k: v for k, v in x.items() if v} for x in verified.values()]
 

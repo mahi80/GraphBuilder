@@ -95,14 +95,14 @@
   "vo": "Here is the build, for one example chunk from the twenty-four twelve index. GraphBuilder stores its text once, extracts facts using the product ontology, checks every quote against the chunk, and after review writes them into the Teamcenter graph in Cosmos DB, with your chunk id attached."
  },
  {
-  "img": "r1_sources",
-  "cap": "Import keeps your chunk ids \u00b7 identical text stored once",
-  "vo": "Sync reads each index directly, and keeps your chunk ids, URLs and breadcrumbs. Text that is identical across versions is stored only once."
+  "img": "r1_aisearch",
+  "cap": "AI Search tab \u00b7 connect \u2192 sync \u2192 build \u2192 test",
+  "vo": "The AI Search tab walks through four steps. Connect the indexes, then sync their chunks, with live progress, speed and time left, even for a ten gigabyte index. Chunk ids, URLs and breadcrumbs are kept, and identical text is stored once."
  },
  {
-  "img": "r2_estimate",
-  "cap": "See size, dedup savings and LLM hours first",
-  "vo": "Before any model runs, you see the real size: chunks, savings from deduplication, tokens and hours. Then extract the latest versions first."
+  "img": "r2_build",
+  "cap": "Size, dedup savings and LLM hours, before any model runs",
+  "vo": "Before any model runs, you see the real size: chunks, savings from deduplication, tokens and hours. Start with a pilot, then extract the latest versions, and watch the progress and the review backlog."
  },
  {
   "img": "r3_graph",
@@ -125,9 +125,34 @@
   "vo": "Your chatbot sends the question. It gets back verified facts, with the versions they apply to, and the best chunks, found by vector search and by the graph, fused together."
  },
  {
+  "img": "r7_okf",
+  "cap": "Export an OKF bundle \u00b7 whole graph or one product version",
+  "vo": "Any graph, or one product version of it, can be exported as an Open Knowledge Format bundle: a folder of Markdown pages that any agent can read, with no graph database needed."
+ },
+ {
+  "img": "r8_okf_page",
+  "cap": "One page per entity \u00b7 typed relations, sources, versions",
+  "vo": "Each entity gets its own page. The frontmatter keeps the relation types, the source chunk URLs, the versions it applies to, and who approved it. The body links to the related pages."
+ },
+ {
   "img": "11_graph",
   "cap": "Explore the graph  \u00b7  search, filter, expand",
   "vo": "Explore the graph. Search, filter by class, expand neighbours, and inspect where every node came from."
+ },
+ {
+  "img": "g1_overview",
+  "cap": "Big graph? Overview: one dot per class, with counts",
+  "vo": "For big graphs, the overview shows one dot per class and one line per relation type, with counts. This generated graph has fifty thousand entities, and the overview is instant."
+ },
+ {
+  "img": "g2_large",
+  "cap": "Large view \u00b7 WebGL, up to 100,000 nodes",
+  "vo": "The large view draws up to a hundred thousand nodes with WebGL. Here, twelve and a half thousand features and components, laid out right in the browser in a few seconds."
+ },
+ {
+  "img": "g3_find",
+  "cap": "Find a node \u00b7 details load only when you click",
+  "vo": "Find a node to highlight its neighbours. Its properties and provenance load only when you click it, so the page stays fast."
  },
  {
   "img": "12_ask_chips",

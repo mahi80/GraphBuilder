@@ -39,7 +39,8 @@ header nav { display: flex; gap: 2px; }
 .tab { color: #cbd5e1; padding: 6px 10px; border-radius: 6px; }
 .tab.active, .tab:hover { background: #1e293b; color: #fff; }
 .badge { background: #f59e0b; color: #000; border-radius: 10px; padding: 0 6px; margin-left: 6px; font-size: 11px; }
-.stats { display: flex; gap: 12px; font-size: 12px; color: #94a3b8; }
+.stats { display: flex; gap: 12px; font-size: 12px; color: #94a3b8; white-space: nowrap; }
+.brand, header nav .tab, .app header .ws-name { white-space: nowrap; }
 main { padding: 16px; }
 
 .home { max-width: 760px; margin: 40px auto; padding: 0 16px; }
