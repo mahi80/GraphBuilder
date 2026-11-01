@@ -9,6 +9,7 @@
   python -m graphbuilder.cli work                       # run a worker in the foreground
   python -m graphbuilder.cli status --ws loans [--watch]
   python -m graphbuilder.cli export --ws loans --format ttl -o graph.ttl
+  python -m graphbuilder.cli export --ws tc --format okf --product Teamcenter --version 2412 -o tc-okf/   # or .zip
   python -m graphbuilder.cli rag list                                        # indexes in config/rag-sources.yaml
   python -m graphbuilder.cli rag sync --all [--extract]                      # stream every index -> its workspace
   python -m graphbuilder.cli rag estimate --ws tc-2412 [--workers 8]         # chunks, dedup, tokens, hours
@@ -161,6 +162,23 @@ def cmd_export(a) -> None:
     from .graph import get_graph_store
     from .ontology.export import instances_to_rdf
 
+    if a.format == "okf":
+        from .ontology.okf import build_bundle, to_zip, validate, write_dir
+
+        with session_scope() as s:
+            v, onto = onto_svc.get_active(s, a.ws)
+            files = build_bundle(s, get_graph_store(), onto, a.ws, product=a.product, version=a.version,
+                                 limit=a.limit, ontology_version=v)
+        out = a.output or f"{a.ws}-okf"
+        if out.endswith(".zip"):
+            Path(out).write_bytes(to_zip(files, Path(out).stem))
+        else:
+            write_dir(files, out)
+        bad = validate(files)
+        print(f"wrote OKF bundle ({len(files)} files) to {out}" + (f"; {len(bad)} problems" if bad else "; conformant"))
+        for b in bad[:20]:
+            print("  " + b)
+        return
     sub = get_graph_store().export(a.ws, a.limit)
     if a.format == "json":
         data = sub.model_dump_json(indent=2)
@@ -465,9 +483,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--interval", type=int, default=30)
     p.set_defaults(fn=cmd_status)
 
-    p = sub.add_parser("export", help="export the graph (json | ttl)")
+    p = sub.add_parser("export", help="export the graph (json | ttl | okf bundle)")
     ws_arg(p)
-    p.add_argument("--format", choices=["json", "ttl"], default="ttl")
+    p.add_argument("--format", choices=["json", "ttl", "okf"], default="ttl")
+    p.add_argument("--product", help="okf: only facts found in this product's chunks")
+    p.add_argument("--version", help="okf: only facts found in this version's chunks")
     p.add_argument("--limit", type=int, default=100000)
     p.add_argument("-o", "--output")
     p.set_defaults(fn=cmd_export)

@@ -66,7 +66,7 @@ flowchart LR
 | 6 | **Resolve** | "HDFC Bank Ltd" = "HDFC Bank Limited" = "HDFC Bank"; "SBI" = "State Bank of India" | One node per real-world thing |
 | 7 | **Review** | You see each proposed fact next to its highlighted source text, then approve, edit or reject it. Bulk-approve the clean ones | A person stays in control |
 | 8 | **Graph** | Approved facts are written to Neptune / Gremlin with provenance (quote, document, approver) on every node and edge | Auditable knowledge |
-| 9 | **Use** | Explore the graph visually, ask questions (answers cite facts like `[F3]`), run structured queries, export OWL / SHACL / RDF | Answers you can check |
+| 9 | **Use** | Explore the graph visually, ask questions (answers cite facts like `[F3]`), run structured queries, export OWL / SHACL / RDF or an [OKF bundle](#export-as-an-okf-bundle-open-knowledge-format) | Answers you can check |
 
 Every action is written to an **audit log**, and LLM token usage is tracked per task. The **build monitor agent** ([section 3](#build-monitor-agent)) checks every build in the background.
 
@@ -160,7 +160,7 @@ Data lives in Docker volumes: `pgdata` (Postgres) and `graphdata` (graph). The l
 | **Home** | Create a workspace (for example `kyc-pilot`) and choose **seed: bfsi** or an empty ontology. Workspaces are isolated from each other |
 | **Ingest** | Drop files or paste text, then **Extract**. Watch the job progress. The LLM box shows which model handles each task and warns if one isn't pulled |
 | **Review** | Proposed facts with confidence bars. ✓ verified = the quote was found in the source. Click a row (or move with `j`/`k`) to see the highlighted source text. Approve with ✓ or `a`, reject with ✗ or `r`, select with `x`, edit with `e`. **Select clean** picks every verified, error-free fact for bulk approval. Notifications confirm each action |
-| **Ontology** | View classes and relations; **Import** FIBO / OWL / JSON-LD (preview first); **Learn from documents** to get suggested additions; edit the JSON; export OWL or SHACL; version history |
+| **Ontology** | View classes and relations; **Import** FIBO / OWL / JSON-LD (preview first); **Learn from documents** to get suggested additions; edit the JSON; export OWL, SHACL or an OKF bundle (optionally for one product/version); version history |
 | **Graph** | Opens with the whole graph when it's small. Search, toggle classes on and off, hover to highlight neighbours, double-click to expand, **Fit view**, click a node or edge to see its provenance; ask structured questions ("Which regulator regulates HDFC Bank?") |
 | **Ask** | Click a suggested question (built from your graph) or type your own. Every claim cites `[F#]`; hover a citation for the source quote. The subgraph used for the answer is drawn on the right |
 | **Monitor** | Problems the build monitor found, newest and most severe first: what went wrong, the likely cause (written by the LLM), the suggested fix, and any automatic fix already applied. One-click actions (restore ontology version, resume auto-approve). The tab shows a red badge, and new problems pop up wherever you are in the app |
@@ -573,6 +573,35 @@ All settings are environment variables named `GB_*`. Put them in `.env`; see `.e
 Qwen is the most reliable small model for JSON extraction. Measure quality with `python -m graphbuilder.evals backend/evals/gold_bfsi.jsonl`.
 
 ---
+
+### Export as an OKF bundle (Open Knowledge Format)
+
+[OKF v0.2](https://github.com/google/kc) is a plain-Markdown format agents can read with no graph database: a folder of
+`.md` files with YAML frontmatter. GraphBuilder writes one page per class, per relation type and per reviewed entity:
+
+```
+index.md                      okf_version: "0.2"
+log.md                        review history (audit trail), newest first
+ontology/classes/Part.md      type: Ontology Class   — parent, schema table, allowed relations, entity count
+ontology/relations/usedBy.md  type: Ontology Relation — domain, range, inverse
+entities/Part/igx-loader.md   type: Part — properties, relations, evidence quotes with footnotes
+```
+
+- **Typed relations.** OKF links carry no type, so each entity also lists
+  `relations: [{relation, direction, target, confidence}]` in its frontmatter. The edge type is kept, and the body
+  still has ordinary links for people and link-graph tools.
+- **Provenance.** `sources:` points at the chatbot's own chunk URL (title = breadcrumb). Each evidence quote has a
+  `[^source-id]` footnote. `verified:` shows who approved the fact (`human:<reviewer>`).
+- **Scope.** `applies_to:` lists every product/version the fact was found in. Pass a product and/or version to
+  export only that slice; sources outside it are left out.
+
+```bash
+# UI: Ontology → Export → OKF bundle (.zip), with optional product / version
+curl -o tc-2412-okf.zip "$GB/api/workspaces/tc/export/okf?product=Teamcenter&version=2412"
+python -m graphbuilder.cli export --ws tc --format okf --product Teamcenter --version 2412 -o tc-okf/   # or -o x.zip
+```
+
+The CLI checks the bundle against OKF §11 conformance (every page has a `type`) and reports any `/link` that doesn't resolve.
 
 ## 9. Open ontology library & your own OWL
 

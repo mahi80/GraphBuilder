@@ -19,6 +19,7 @@ export default function OntologyPage() {
   const [filter, setFilter] = useState('');
   const [msg, setMsg] = useState('');
   const [proposal, setProposal] = useState<{ job: Job; pick: Set<string> } | null>(null);
+  const [okf, setOkf] = useState({ product: '', version: '' });
   // import form
   const [files, setFiles] = useState<FileList | null>(null);
   const [impMode, setImpMode] = useState<'merge' | 'replace'>('merge');
@@ -221,6 +222,11 @@ export default function OntologyPage() {
           <a className="button ghost" href={`/api/workspaces/${ws}/ontology/export?format=owl`} target="_blank">OWL (Turtle)</a>
           <a className="button ghost" href={`/api/workspaces/${ws}/ontology/export?format=shacl`} target="_blank">SHACL shapes</a>
           <a className="button ghost" href={`/api/workspaces/${ws}/graph/export?format=ttl`} target="_blank">Graph as RDF</a>
+        </div>
+        <div className="row wrap" title="Open Knowledge Format v0.2: one Markdown page per class, relation and entity, with typed relations and chunk-URL provenance">
+          <input placeholder="product (optional)" value={okf.product} onChange={(e) => setOkf({ ...okf, product: e.target.value })} />
+          <input placeholder="version (optional)" value={okf.version} onChange={(e) => setOkf({ ...okf, version: e.target.value })} />
+          <a className="button ghost" href={`/api/workspaces/${ws}/export/okf?${new URLSearchParams(Object.entries(okf).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]))}`}>OKF bundle (.zip)</a>
         </div>
         <h3>Versions</h3>
         <table>

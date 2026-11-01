@@ -745,6 +745,22 @@ def graph_export(format: Literal["json", "ttl"] = "json", limit: int = Query(500
     return PlainTextResponse(g.serialize(format="turtle"), media_type="text/turtle")
 
 
+@router.get("/workspaces/{ws}/export/okf")
+def export_okf(product: str | None = None, version: str | None = None, limit: int = Query(50000, le=500000),
+               ws: str = Depends(workspace), s: Session = Depends(get_session),
+               store: GraphStore = Depends(store_dep), p: Principal = Depends(require("viewer"))):
+    """Open Knowledge Format (OKF v0.2) bundle as a zip: one Markdown page per class, relation and entity."""
+    from .ontology.okf import build_bundle, to_zip
+
+    v, onto = onto_svc.get_active(s, ws)
+    files = build_bundle(s, store, onto, ws, product=product, version=version, limit=limit, ontology_version=v)
+    scope = "-".join(x for x in (product, version) if x)
+    name = f"{ws}{'-' + scope if scope else ''}-okf"
+    audit(s, ws, p.sub, "export.okf", "", "", product=product or "", version=version or "", files=len(files))
+    return Response(to_zip(files, re.sub(r"[^A-Za-z0-9_.-]+", "-", name)), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{re.sub(r"[^A-Za-z0-9_.-]+", "-", name)}.zip"'})
+
+
 # ── chat & query ─────────────────────────────────────────────────────────────
 class QuestionIn(BaseModel):
     question: str = Field(min_length=2, max_length=2000)
