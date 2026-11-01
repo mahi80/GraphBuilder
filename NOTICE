@@ -1,0 +1,25 @@
+GraphBuilder
+Copyright 2026 Mahendra Bhandari
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party ontologies
+----------------------
+GraphBuilder does not bundle the third-party ontologies listed below. The open
+ontology library downloads them at runtime from their publishers' repositories,
+and each remains under its own licence:
+
+  FIBO (EDM Council)                    MIT        https://github.com/edmcouncil/fibo
+  IOF ontologies (Industrial
+    Ontologies Foundry), incl. cached
+    OMG Commons and BFO files           MIT        https://github.com/iofoundry/ontology
+  W3C SOSA / SSN                        W3C Software and Document License
+                                                   https://github.com/w3c/sdw-sosa-ssn
+  GS1 Web Vocabulary                    Apache-2.0 https://github.com/gs1/WebVoc
+  schema.org                            CC BY-SA 3.0 https://github.com/schemaorg/schemaorg
+
+The BFSI seed ontology in backend/graphbuilder/ontology/seeds/ is original work
+inspired by FIBO concepts and is covered by this project's licence.
+
+Third-party software dependencies are listed in backend/pyproject.toml and
+frontend/package.json and are used under their respective licences.

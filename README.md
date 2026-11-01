@@ -1,5 +1,8 @@
 # GraphBuilder
 
+[![CI](https://github.com/mahi80/GraphBuilder/actions/workflows/ci.yml/badge.svg)](https://github.com/mahi80/GraphBuilder/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 Turn documents into a **governed knowledge graph**. An LLM proposes facts that fit your ontology, a person reviews them with the source evidence alongside, and only approved facts reach the graph (Amazon Neptune in production, Gremlin Server locally). You can then explore the graph or ask it questions and get answers that cite their sources.
 
 Runs fully local with **Ollama** (llama / mistral / qwen), or with Bedrock / OpenAI / Azure.
@@ -29,6 +32,7 @@ Runs fully local with **Ollama** (llama / mistral / qwen), or with Bedrock / Ope
 8. [Deploy to AWS (Neptune)](#8-deploy-to-aws-neptune)
 9. [Troubleshooting](#9-troubleshooting)
 10. [Development & tests](#10-development--tests)
+11. [License](#11-license)
 
 ---
 
@@ -86,10 +90,19 @@ cp .env.example .env
 ### Step 2: choose your LLM
 
 **Option A: Ollama already on your machine or in WSL** (the default in `.env.example`)
+
+`ollama serve` keeps running in the foreground, so give it its own terminal and start it **before** any `ollama pull` or `ollama list`. Pasting all the commands at once fails with `could not connect to ollama server`.
+
 ```bash
-ollama pull qwen2.5:7b && ollama pull llama3.1:8b && ollama pull nomic-embed-text
+# terminal 1: leave this running
 OLLAMA_HOST=0.0.0.0 ollama serve        # 0.0.0.0 so Docker containers can reach it
+
+# terminal 2
+ollama list                             # what you already have
+ollama pull qwen2.5:7b && ollama pull llama3.1:8b && ollama pull nomic-embed-text
 ```
+If Ollama already runs as a systemd service (`systemctl status ollama`), don't start a second copy. Instead run `sudo systemctl edit ollama`, add `[Service]` and `Environment="OLLAMA_HOST=0.0.0.0"`, then `sudo systemctl restart ollama`.
+
 Keep `GB_OLLAMA_BASE_URL=http://host.docker.internal:11434` in `.env`.
 
 **Option B: Ollama inside Docker** (NVIDIA GPU + NVIDIA Container Toolkit)
@@ -101,7 +114,7 @@ docker compose --profile ollama up -d ollama
 
 **Option C: Cloud LLM.** In `.env`, comment out block A and fill in block C (Bedrock) or D (OpenAI / Azure).
 
-Already have different models? Change `GB_LLM_MODEL_ROUTES` to match `ollama list`, for example:
+**The model names in `.env` must match `ollama list` exactly.** A model in `GB_LLM_MODEL_ROUTES` that you haven't pulled (e.g. `llama3.1:8b`) shows up under `missing_models` at `/api/llm`. If you already have other models, use those, for example:
 ```env
 GB_LLM_MODEL_ROUTES=extract=qwen2.5:14b,schema=qwen2.5:14b,nlquery=qwen2.5:7b,chat=mistral:latest
 ```
@@ -116,9 +129,12 @@ docker compose ps                         # all services should be "running" / "
 |---|---|
 | App | http://localhost:3000 (sign in: **demo / demo**) |
 | API docs (Swagger) | http://localhost:8000/api/docs |
-| LLM status | http://localhost:8000/api/llm (`"reachable": true`, `"missing_models": []`) |
+| LLM status (after signing in) | http://localhost:3000/api/llm (`"reachable": true`, `"missing_models": []`) |
+| Health (no login needed) | http://localhost:3000/api/health |
 
-Port already in use? Set different ones: `API_PORT=8010 WEB_PORT=3001 docker compose up -d`.
+Port already in use (`address already in use`)? Pick other host ports: `API_PORT=8010 WEB_PORT=3001 docker compose up -d`, or put them in `.env`. The UI reaches the API inside Docker, so nothing else needs changing.
+
+Everything except `/api/health` needs a login. Sign in with **demo / demo**, and change it in `.env` (`GB_LOCAL_USERS`, `GB_SECRET_KEY`) before sharing the app with anyone.
 
 ### Everyday commands
 | Task | Command |
@@ -254,22 +270,59 @@ Ways to speed it up:
 
 ## 5. Run without Docker (developers)
 
-Uses SQLite and an in-memory graph by default, so there's nothing else to install. The graph resets when the backend restarts.
+Uses SQLite and an in-memory graph by default, so there's nothing else to install. The graph resets when the backend restarts; use Docker or `GB_GRAPH_BACKEND=gremlin` to keep it.
 
+### Prerequisites
+
+| Need | Check | Install (Ubuntu / WSL) |
+|---|---|---|
+| Python 3.11+ with venv | `python3 --version` | `sudo apt install python3-venv python3-pip` |
+| Node 20+ **inside WSL/Linux** | `which node npm` must show `/usr/bin/...`, not `/mnt/c/...` | `curl -fsSL https://deb.nodesource.com/setup_22.x \| sudo -E bash - && sudo apt install -y nodejs` |
+| An LLM | `ollama list` (with `ollama serve` running) | see [Option A](#step-2-choose-your-llm) |
+
+### Three terminals
+
+Run every command **from the repo folder** (on Windows + WSL that's e.g. `/mnt/c/Users/<you>/…/GraphBuilder`). Keep each terminal open; pressing Ctrl+C stops that service.
+
+**Terminal 1: Ollama** (skip if it already runs as a service)
 ```bash
-# backend (Python 3.11+), run from the repo root so it reads .env
-python3 -m venv ~/venvs/gb && source ~/venvs/gb/bin/activate
-pip install -e ./backend
-# in .env set GB_OLLAMA_BASE_URL=http://localhost:11434
-uvicorn graphbuilder.main:app --app-dir backend --port 8000 --reload --reload-dir backend/graphbuilder
-
-# frontend (Node 20+)
-cd frontend
-echo "BACKEND_URL=http://localhost:8000" > .env.local   # match the backend port
-npm install && npm run dev                              # http://localhost:3000
+ollama serve
 ```
 
-On **WSL**, install Node inside WSL (`which npm` should not show `/mnt/c/...`). Windows Node can't see WSL environment variables and installs Windows-only packages.
+**Terminal 2: backend**
+```bash
+cd /path/to/GraphBuilder
+cp .env.example .env
+# edit .env in a text editor (VS Code, nano …). Typing the KEY=value lines into the shell does nothing.
+#   GB_OLLAMA_BASE_URL=http://localhost:11434                  <- localhost when not using Docker
+#   GB_LLM_MODEL_ROUTES=extract=qwen2.5:7b,...                 <- models from `ollama list`
+python3 -m venv ~/venvs/gb && source ~/venvs/gb/bin/activate   # venv on the Linux disk (faster than /mnt/c)
+pip install -e ./backend                                       # note ./backend, run from the repo root
+uvicorn graphbuilder.main:app --app-dir backend --port 8000 --reload --reload-dir backend/graphbuilder
+```
+Port 8000 taken (`[Errno 98] Address already in use`)? Use `--port 8010`, and use the same port in the frontend step below.
+
+**Terminal 3: frontend**
+```bash
+cd /path/to/GraphBuilder/frontend
+echo "BACKEND_URL=http://localhost:8000" > .env.local   # must match the backend port (e.g. 8010)
+npm install
+npm run dev                                             # http://localhost:3000, sign in with demo / demo
+```
+
+**Check it**
+```bash
+curl -s localhost:8000/api/health                       # {"status":"ok",...}, no login needed
+curl -s -c /tmp/gb -X POST localhost:8000/api/auth/login -H 'content-type: application/json' \
+     -d '{"username":"demo","password":"demo"}'
+curl -s -b /tmp/gb localhost:8000/api/llm               # "reachable": true, "missing_models": []
+```
+
+For the CLI (bulk auto-build, library imports), activate the same venv and run from the repo root: `source ~/venvs/gb/bin/activate && python -m graphbuilder.cli --help`.
+
+**Windows + WSL notes**
+- Use the Node that's installed **inside WSL**. Windows Node (`/mnt/c/Program Files/nodejs`) can't see WSL environment variables, installs Windows-only packages, and causes "Not Found" errors and slow reloads. After installing Node in WSL, reinstall once: `rm -rf node_modules .next && npm install`.
+- Repos on `/mnt/c` work but file watching is slower. Cloning into your WSL home (`~/GraphBuilder`) is faster.
 
 ---
 
@@ -289,6 +342,9 @@ All settings are environment variables named `GB_*`. Put them in `.env`; see `.e
 | `GB_GRAPH_BACKEND` | `memory` | `gremlin` (Docker) or `neptune` (production) |
 | `GB_DATABASE_URL` | SQLite | PostgreSQL in Docker / production |
 | `GB_REDACT_PII` | `true` | |
+| `GB_INBOX_DIR` | `./data/inbox` | Server folder for bulk auto-build (`/data/inbox` in Docker = `./data/inbox` on your machine) |
+| `GB_ONTOLOGY_CACHE_DIR` | `./data/ontology-cache` | Download cache for the open ontology library |
+| `API_PORT` / `WEB_PORT` | `8000` / `3000` | Host ports for Docker Compose |
 | `GB_AUTO_APPROVE_THRESHOLD` | unset | e.g. `0.95`; unset means a person reviews every fact |
 | `GB_AUTH_MODE` | `local` in `.env.example` | `local` = username/password login (`GB_LOCAL_USERS`, default `demo:demo:admin`); `oidc` = Cognito / Entra ID; `none` = no login (dev only). Roles: viewer < reviewer < editor < admin |
 | `GB_LOCAL_USERS` | `demo:demo:admin` | `user:password:role,…`. Use hashed passwords for real users (see `.env.example`) |
@@ -369,17 +425,33 @@ Private subnets need a NAT gateway or VPC endpoints (ECR, Secrets Manager, Cloud
 
 ## 9. Troubleshooting
 
-| Symptom | Fix |
-|---|---|
-| Sent back to the login page | Session expired or `GB_SECRET_KEY` changed. Sign in again |
-| UI shows **"Error: Not Found"** | The frontend is calling the wrong backend. Docker: check `docker compose ps`. Without Docker: set `BACKEND_URL` in `frontend/.env.local` to the backend port and restart `npm run dev` |
-| `Address already in use` | Another app is using the port. Use `API_PORT=8010` / `WEB_PORT=3001` (Docker) or `--port 8010` (uvicorn) |
-| `/api/llm` shows `"reachable": false` | Ollama isn't running or can't be reached. Run `OLLAMA_HOST=0.0.0.0 ollama serve`; from Docker use `host.docker.internal:11434` |
-| `missing_models` isn't empty | Run `ollama pull <model>`, or change `GB_LLM_MODEL_ROUTES` to models from `ollama list` |
-| Extraction is slow | Use qwen2.5:7b for `extract`, lower `GB_CHUNK_SIZE`, and check the GPU is used (`nvidia-smi`) |
-| Few or no facts extracted | Make sure the ontology has classes that match your text (Ontology tab); try `qwen2.5:14b`; check the worker logs |
-| `pip install -e backend` fails | Run it from the repo root: `pip install -e ./backend` |
-| WSL: frontend ignores env vars | You're using Windows Node. Install Node in WSL and reinstall `node_modules` |
+### Setup
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `Error: could not connect to ollama server, run 'ollama serve'` | `ollama list` / `pull` ran before the server was up (e.g. several commands pasted at once) | Start `ollama serve` in its own terminal first, then run the other commands in a second one |
+| You typed `GB_LLM_PROVIDER=ollama` etc. into the shell and nothing changed | Those lines only set temporary shell variables | Put them in the `.env` file in the repo root, then restart the backend |
+| `ERROR: backend is not a valid editable requirement` | `pip install -e backend` ran outside the repo folder | `cd` into the repo, then `pip install -e ./backend` |
+| `uvicorn: command not found` | venv not active or install failed | `source ~/venvs/gb/bin/activate`, then rerun the pip install |
+| `python3 -m venv` fails | venv module missing | `sudo apt install python3-venv python3-pip` |
+| `[Errno 98] Address already in use` | Another app owns port 8000 (`ss -ltnp \| grep :8000`) | Use `--port 8010` and set `BACKEND_URL=http://localhost:8010` in `frontend/.env.local`; with Docker use `API_PORT=8010` |
+| `/api/llm` shows `"missing_models": ["llama3.1:8b"]` | Routed model isn't pulled | `ollama pull llama3.1:8b`, or change `GB_LLM_MODEL_ROUTES` to models from `ollama list` |
+| `/api/llm` shows `"reachable": false` | Ollama not running, or not reachable from Docker | Run `ollama serve`. From Docker, Ollama must listen on `0.0.0.0` (`OLLAMA_HOST=0.0.0.0`, or the systemd override in Option A) and `.env` must use `http://host.docker.internal:11434` |
+| Warning `NODE_TLS_REJECT_UNAUTHORIZED ... '0'` | Something in your environment turns off TLS checks for Node | Remove it (`unset NODE_TLS_REJECT_UNAUTHORIZED`, and check `~/.bashrc` / Windows environment variables) |
+
+### Using the app
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| UI shows **"Error: Not Found"** | The frontend is calling a different service (e.g. something else on port 8000) | Set `BACKEND_URL` in `frontend/.env.local` to your backend port and restart `npm run dev`. With Docker, check `docker compose ps` |
+| UI errors right after you pressed Ctrl+C | The backend stopped | Start uvicorn again and keep that terminal open |
+| `curl …/api/workspaces` returns **401** | A login is required | Sign in (see the curl example in [section 5](#5-run-without-docker-developers)) or use `/api/health`, which is public |
+| Sent back to the login page | Session expired, or `GB_SECRET_KEY` changed | Sign in again |
+| Turbopack "waiting for the filesystem to settle" / slow reloads | Windows Node or a repo on `/mnt/c` | Use Node from inside WSL; optionally clone into `~/` |
+| Extraction is slow | Large model or chunks, or no GPU in use | qwen2.5:7b for `extract`, `GB_CHUNK_SIZE=1500`, check `nvidia-smi` while it runs |
+| Few or no facts extracted | The ontology doesn't cover your text | Add a library pack or seed, run **Learn from documents**, or try `qwen2.5:14b`. Check the backend / worker logs |
+| Library import says "imports not reachable" | Some FIBO modules import OMG Commons from omg.org | Harmless; the import still succeeds. Allow access to `www.omg.org` to resolve them |
+| Graph lost after restart (no Docker) | The default graph backend is in-memory | Use Docker, or `GB_GRAPH_BACKEND=gremlin` with a Gremlin Server |
 
 ---
 
@@ -399,3 +471,11 @@ CI (GitHub Actions) runs the backend tests (including graph-store contract tests
 | Search at scale | pgvector + pg_trgm, or Neptune's OpenSearch full-text integration |
 | UI login | OIDC PKCE login (currently paste a token) |
 | Scanned PDFs | Add OCR (Textract / Tesseract) |
+
+---
+
+## 11. License
+
+GraphBuilder is licensed under the **[Apache License 2.0](LICENSE)**. You can use, modify and distribute it, including commercially, as long as you keep the licence and [NOTICE](NOTICE) file and state any significant changes.
+
+Ontologies in the [open ontology library](#7-open-ontology-library--your-own-owl) are **not bundled**. They are downloaded at runtime from their publishers and stay under their own licences (FIBO and IOF: MIT; GS1: Apache-2.0; schema.org: CC BY-SA 3.0; SOSA/SSN: W3C). See [NOTICE](NOTICE).
