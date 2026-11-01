@@ -1,0 +1,217 @@
+"""Retrieval over the governed graph.
+
+* search_entities  — hybrid lexical (+ optional embedding) search over the entity index
+* answer_question  — GraphRAG: seed entities -> view-routed graph expansion -> cited answer
+* natural_language_query — LLM writes a *structured* QueryPlan (validated, compiled to Gremlin),
+  never raw Gremlin, so it cannot mutate data or escape the workspace.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Literal
+
+from pydantic import BaseModel, Field
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from .db import EntityIndex
+from .graph.base import Filter, GraphStore, Hop, QueryPlan, Subgraph
+from .llm.base import LLM
+from .ontology.model import Ontology, RelationView
+from .pipeline.normalize import normalize_name, similarity
+
+STOP = set("the a an of to in on for and or is are was were be by with what which who whom whose how why when "
+           "where does do did can tell me about list show give all any from has have its their there this that".split())
+
+QUERY_VIEWS: list[tuple[RelationView, re.Pattern[str]]] = [
+    ("causal", re.compile(r"\b(why|because|cause[sd]?|led to|result(ed)? in|due to|effect|impact|mitigat\w*|reason)\b", re.I)),
+    ("temporal", re.compile(r"\b(when|before|after|during|since|until|timeline|sequence|supersed\w*|latest|earlier)\b", re.I)),
+    ("semantic", re.compile(r"\b(what is|what are|kind of|type of|types|category|subsidiar\w*|part of|is a)\b", re.I)),
+]
+
+
+def tokens(text: str) -> list[str]:
+    return [t for t in re.findall(r"[a-z0-9]+", text.lower()) if len(t) > 1 and t not in STOP]
+
+
+def classify_query_views(q: str) -> list[RelationView]:
+    views = [v for v, rx in QUERY_VIEWS if rx.search(q)]
+    return views or ["entity"]
+
+
+def _cos(a: list[float], b: list[float]) -> float:
+    num = sum(x * y for x, y in zip(a, b, strict=False))
+    den = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
+    return num / den if den else 0.0
+
+
+def search_entities(
+    s: Session, ws: str, query: str, k: int = 10, classes: list[str] | None = None, llm: LLM | None = None,
+) -> list[tuple[EntityIndex, float]]:
+    toks = tokens(query)
+    q = select(EntityIndex).where(EntityIndex.workspace_id == ws)
+    if classes:
+        q = q.where(EntityIndex.class_name.in_(classes))
+    if toks:
+        q = q.where(or_(*[EntityIndex.search_text.ilike(f"%{t}%") for t in toks[:12]]))
+    rows = s.scalars(q.limit(1000)).all()
+    qemb = None
+    if llm is not None and any(r.embedding for r in rows):
+        try:
+            got = llm.embed([query])
+            qemb = got[0] if got else None
+        except Exception:
+            qemb = None
+    nq = normalize_name(query)
+    scored = []
+    for r in rows:
+        st = set(tokens(r.search_text))
+        overlap = sum(1 for t in toks if t in st) / max(len(toks), 1)
+        name_hit = 1.0 if normalize_name(r.name) in nq or any(
+            normalize_name(a) and normalize_name(a) in nq for a in (r.aliases or [])) else 0.0
+        sim = max([similarity(query, r.name)] + [similarity(query, a) for a in (r.aliases or [])])
+        score = 0.45 * overlap + 0.35 * name_hit + 0.2 * sim
+        if qemb and r.embedding:
+            score = 0.6 * score + 0.4 * max(_cos(qemb, r.embedding), 0)
+        scored.append((r, round(score, 4)))
+    scored.sort(key=lambda x: -x[1])
+    return [x for x in scored if x[1] > 0.05][:k]
+
+
+# ── GraphRAG chat ───────────────────────────────────────────────────────────
+
+
+class Fact(BaseModel):
+    id: str
+    text: str
+    element_id: str
+    sources: list[dict] = Field(default_factory=list)
+
+
+class Answer(BaseModel):
+    answer: str
+    facts: list[Fact]
+    views: list[str]
+    seeds: list[str]
+    subgraph: Subgraph
+
+
+ANSWER_SYSTEM = """You answer questions using ONLY the numbered FACTS from a governed knowledge graph.
+Cite facts inline like [F3]. If the facts do not contain the answer, say so plainly and suggest what
+information is missing. Do not invent entities, numbers or dates. Be concise."""
+
+
+def build_facts(sub: Subgraph, max_facts: int = 60) -> list[Fact]:
+    by_id = {n.id: n for n in sub.nodes}
+    facts: list[Fact] = []
+    for e in sub.edges:
+        a, b = by_id.get(e.source), by_id.get(e.target)
+        if not a or not b:
+            continue
+        facts.append(Fact(id="", element_id=e.id,
+                          text=f"{a.name} ({a.class_name}) —{e.relation}→ {b.name} ({b.class_name})",
+                          sources=[x.model_dump() for x in e.sources[:3]]))
+    for n in sub.nodes:
+        if n.properties or n.aliases:
+            props = "; ".join(f"{k}={v}" for k, v in n.properties.items())
+            alias = f" (also known as: {', '.join(n.aliases[:5])})" if n.aliases else ""
+            facts.append(Fact(id="", element_id=n.id, text=f"{n.name} is a {n.class_name}{alias}. {props}".strip(),
+                              sources=[x.model_dump() for x in n.sources[:3]]))
+        else:
+            facts.append(Fact(id="", element_id=n.id, text=f"{n.name} is a {n.class_name}.",
+                              sources=[x.model_dump() for x in n.sources[:2]]))
+    facts = facts[:max_facts]
+    for i, f in enumerate(facts, 1):
+        f.id = f"F{i}"
+    return facts
+
+
+def answer_question(
+    s: Session, store: GraphStore, onto: Ontology, llm: LLM, ws: str, question: str, k_seeds: int = 5,
+) -> Answer:
+    views = classify_query_views(question)
+    seeds = [r.id for r, _ in search_entities(s, ws, question, k=k_seeds, llm=llm)]
+    if not seeds:
+        return Answer(answer="I couldn't find any entities in the graph matching this question.",
+                      facts=[], views=views, seeds=[], subgraph=Subgraph())
+    sub = store.neighborhood(ws, seeds, depth=1, limit=150)
+    preferred = {r.name for r in onto.relations if r.view in views and r.view != "entity"}
+    if preferred:  # MAGMA-style: follow the question's relation view one hop further
+        deep = store.neighborhood(ws, seeds, depth=3, relations=preferred, limit=150)
+        nodes = {n.id: n for n in [*sub.nodes, *deep.nodes]}
+        edges = {e.id: e for e in [*sub.edges, *deep.edges]}
+        sub = Subgraph(nodes=list(nodes.values()), edges=list(edges.values()), result_ids=seeds)
+    # rank: edges of preferred relations first so they survive the fact cap
+    sub.edges.sort(key=lambda e: 0 if e.relation in preferred else 1)
+    facts = build_facts(sub)
+    ctx = "\n".join(f"[{f.id}] {f.text}" for f in facts)
+    text = llm.text(ANSWER_SYSTEM, f"FACTS:\n{ctx}\n\nQUESTION: {question}", purpose="chat",
+                    workspace_id=ws, max_tokens=1200)
+    return Answer(answer=text, facts=facts, views=views, seeds=seeds, subgraph=sub)
+
+
+# ── NL -> structured query ──────────────────────────────────────────────────
+
+
+class HopDraft(BaseModel):
+    relation: str
+    direction: Literal["out", "in", "both"] = "out"
+    target_class: str | None = None
+
+
+class QueryPlanDraft(BaseModel):
+    start_class: str | None = Field(default=None, description="Ontology class of the starting entities")
+    start_names: list[str] = Field(default_factory=list, description="Names of specific starting entities")
+    filters: list[Filter] = Field(default_factory=list)
+    hops: list[HopDraft] = Field(default_factory=list, description="Relations to traverse in order (max 4)")
+    limit: int = 50
+
+
+PLAN_SYSTEM = """Translate the user's question into a graph traversal plan over the ontology.
+Start from a class and/or specific named entities, apply property filters, then traverse relations.
+direction 'out' follows domain->range as defined; 'in' goes range->domain. Use only ontology names."""
+
+
+class PlanError(ValueError):
+    pass
+
+
+def descendants(onto: Ontology, cls: str) -> list[str]:
+    return [c.name for c in onto.classes if onto.is_a(c.name, cls)]
+
+
+def compile_plan(onto: Ontology, d: QueryPlanDraft) -> QueryPlan:
+    if not d.start_class and not d.start_names:
+        raise PlanError("plan needs a start class or start entity names")
+    start_classes: list[str] = []
+    if d.start_class:
+        if not onto.cls(d.start_class):
+            raise PlanError(f"unknown class {d.start_class}")
+        start_classes = descendants(onto, d.start_class)
+    if len(d.hops) > 4:
+        raise PlanError("at most 4 hops")
+    hops = []
+    for h in d.hops:
+        if not onto.rel(h.relation):
+            raise PlanError(f"unknown relation {h.relation}")
+        tc: list[str] = []
+        if h.target_class:
+            if not onto.cls(h.target_class):
+                raise PlanError(f"unknown class {h.target_class}")
+            tc = descendants(onto, h.target_class)
+        hops.append(Hop(relation=h.relation, direction=h.direction, target_classes=tc))
+    allowed_props = {p for c in onto.classes for p in onto.all_properties(c.name)} | {"name"}
+    for f in d.filters:
+        if f.property not in allowed_props:
+            raise PlanError(f"unknown property {f.property}")
+    return QueryPlan(start_classes=start_classes, start_names=d.start_names, filters=d.filters,
+                     hops=hops, limit=min(max(d.limit, 1), 200))
+
+
+def natural_language_query(store: GraphStore, onto: Ontology, llm: LLM, ws: str, question: str):
+    draft = llm.structured(PLAN_SYSTEM, f"ONTOLOGY:\n{onto.subset_for(question).compact_prompt()}\n\nQUESTION: {question}",
+                           QueryPlanDraft, purpose="nlquery", workspace_id=ws, max_tokens=800)
+    plan = compile_plan(onto, draft)
+    return draft, plan, store.execute_plan(ws, plan)

@@ -1,0 +1,574 @@
+"""REST API (all routes under /api)."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from . import jobs
+from .auth import Principal, require
+from .config import get_settings
+from .db import (
+    AuditEvent,
+    Candidate,
+    Chunk,
+    Document,
+    EntityIndex,
+    Job,
+    LlmCall,
+    Workspace,
+    audit,
+    get_session,
+)
+from .graph import get_graph_store
+from .graph.base import GraphStore
+from .llm import get_llm
+from .ontology import service as onto_svc
+from .ontology.export import instances_to_rdf, owl_turtle, shacl_turtle
+from .ontology.importer import OntologyImportError, import_files
+from .ontology.model import Ontology
+from .ontology.seeds import list_seeds, load_seed
+from .pipeline.ingest import UnsupportedDocument, chunk_pages, parse_document, redact_pii
+from .pipeline.review import ReviewError, apply_edits, approve, reject
+from .retrieval import (
+    PlanError,
+    QueryPlanDraft,
+    answer_question,
+    compile_plan,
+    natural_language_query,
+    search_entities,
+)
+
+router = APIRouter(prefix="/api")
+WS_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
+
+
+def store_dep() -> GraphStore:
+    return get_graph_store()
+
+
+def workspace(ws: str, s: Session = Depends(get_session)) -> str:
+    if s.get(Workspace, ws) is None:
+        raise HTTPException(404, f"workspace '{ws}' not found")
+    return ws
+
+
+# ── health ───────────────────────────────────────────────────────────────────
+@router.get("/health")
+def health(s: Session = Depends(get_session), store: GraphStore = Depends(store_dep)):
+    s.execute(select(1))
+    graph_ok = store.ping()
+    st = get_settings()
+    return {"status": "ok" if graph_ok else "degraded", "graph_backend": st.graph_backend,
+            "graph": graph_ok, "llm_provider": st.llm_provider}
+
+
+@router.get("/seeds")
+def seeds(_: Principal = Depends(require("viewer"))):
+    return list_seeds()
+
+
+# ── workspaces ───────────────────────────────────────────────────────────────
+class WorkspaceIn(BaseModel):
+    id: str
+    name: str
+    seed: str | None = None
+
+
+@router.get("/workspaces")
+def list_workspaces(s: Session = Depends(get_session), _: Principal = Depends(require("viewer"))):
+    return [{"id": w.id, "name": w.name, "created_at": w.created_at} for w in
+            s.scalars(select(Workspace).order_by(Workspace.created_at)).all()]
+
+
+@router.post("/workspaces", status_code=201)
+def create_workspace(body: WorkspaceIn, s: Session = Depends(get_session),
+                     p: Principal = Depends(require("admin"))):
+    if not WS_RE.match(body.id):
+        raise HTTPException(422, "id must be lowercase letters, digits and dashes (2-63 chars)")
+    if s.get(Workspace, body.id):
+        raise HTTPException(409, "workspace exists")
+    s.add(Workspace(id=body.id, name=body.name, created_by=p.sub))
+    s.flush()
+    audit(s, body.id, p.sub, "workspace.create", "workspace", body.id)
+    if body.seed:
+        try:
+            onto_svc.save_version(s, body.id, load_seed(body.seed), p.sub, f"seed:{body.seed}")
+        except KeyError as e:
+            raise HTTPException(404, f"unknown seed {body.seed}") from e
+    return {"id": body.id, "name": body.name}
+
+
+@router.get("/workspaces/{ws}/stats")
+def ws_stats(ws: str = Depends(workspace), s: Session = Depends(get_session),
+             store: GraphStore = Depends(store_dep), _: Principal = Depends(require("viewer"))):
+    counts = dict(s.execute(select(Candidate.status, func.count()).where(Candidate.workspace_id == ws)
+                            .group_by(Candidate.status)).all())
+    docs = s.scalar(select(func.count()).select_from(Document).where(Document.workspace_id == ws))
+    version, onto = onto_svc.get_active(s, ws)
+    return {"graph": store.stats(ws), "candidates": counts, "documents": docs,
+            "ontology": {"version": version, "classes": len(onto.classes), "relations": len(onto.relations)}}
+
+
+# ── ontology ─────────────────────────────────────────────────────────────────
+class OntologyIn(BaseModel):
+    ontology: Ontology
+    note: str = ""
+
+
+@router.get("/workspaces/{ws}/ontology")
+def get_ontology(ws: str = Depends(workspace), s: Session = Depends(get_session),
+                 _: Principal = Depends(require("viewer"))):
+    v, onto = onto_svc.get_active(s, ws)
+    return {"version": v, "ontology": onto}
+
+
+@router.put("/workspaces/{ws}/ontology")
+def put_ontology(body: OntologyIn, ws: str = Depends(workspace), s: Session = Depends(get_session),
+                 p: Principal = Depends(require("editor"))):
+    v = onto_svc.save_version(s, ws, body.ontology, p.sub, body.note)
+    return {"version": v}
+
+
+@router.get("/workspaces/{ws}/ontology/versions")
+def ontology_versions(ws: str = Depends(workspace), s: Session = Depends(get_session),
+                      _: Principal = Depends(require("viewer"))):
+    return onto_svc.list_versions(s, ws)
+
+
+@router.get("/workspaces/{ws}/ontology/diff")
+def ontology_diff(a: int, b: int, ws: str = Depends(workspace), s: Session = Depends(get_session),
+                  _: Principal = Depends(require("viewer"))):
+    oa, ob = onto_svc.get_version(s, ws, a), onto_svc.get_version(s, ws, b)
+    if oa is None or ob is None:
+        raise HTTPException(404, "version not found")
+    return onto_svc.diff(oa, ob)
+
+
+@router.post("/workspaces/{ws}/ontology/seed/{name}")
+def merge_seed(name: str, ws: str = Depends(workspace), s: Session = Depends(get_session),
+               p: Principal = Depends(require("editor"))):
+    try:
+        seed = load_seed(name)
+    except KeyError as e:
+        raise HTTPException(404, f"unknown seed {name}") from e
+    _, cur = onto_svc.get_active(s, ws)
+    merged = cur.merge(seed) if cur.classes else seed
+    return {"version": onto_svc.save_version(s, ws, merged, p.sub, f"merge seed:{name}")}
+
+
+@router.get("/workspaces/{ws}/ontology/export", response_class=PlainTextResponse)
+def export_ontology(format: Literal["owl", "shacl"] = "owl", ws: str = Depends(workspace),
+                    s: Session = Depends(get_session), _: Principal = Depends(require("viewer"))):
+    _, onto = onto_svc.get_active(s, ws)
+    return PlainTextResponse(owl_turtle(onto) if format == "owl" else shacl_turtle(onto),
+                             media_type="text/turtle")
+
+
+@router.post("/workspaces/{ws}/ontology/import")
+async def import_ontology(
+    files: list[UploadFile] = File(..., description="OWL/RDF (ttl, owl, rdf, jsonld, nt) or GraphBuilder JSON"),
+    mode: Literal["replace", "merge"] = Form("merge"),
+    include_namespaces: str = Form("", description="Comma-separated IRI prefixes to keep (e.g. FIBO modules)"),
+    max_classes: int = Form(5000),
+    generic_relations: bool = Form(True),
+    dry_run: bool = Form(False),
+    ws: str = Depends(workspace), s: Session = Depends(get_session), p: Principal = Depends(require("editor")),
+):
+    """Import an existing ontology (FIBO, schema.org, your own OWL model...). `dry_run` previews the mapping."""
+    payload: list[tuple[str, bytes]] = []
+    total = 0
+    for f in files:
+        data = await f.read()
+        total += len(data)
+        if total > 100 * 1024 * 1024:
+            raise HTTPException(413, "ontology upload exceeds 100 MB")
+        payload.append((f.filename or "ontology.ttl", data))
+    try:
+        onto, rep = import_files(
+            payload, include_namespaces=[x.strip() for x in include_namespaces.split(",") if x.strip()],
+            max_classes=max(1, min(max_classes, 20000)), name=payload[0][0].rsplit(".", 1)[0],
+            generic_relations=generic_relations,
+        )
+        _, cur = onto_svc.get_active(s, ws)
+        result = cur.merge(onto) if (mode == "merge" and cur.classes) else onto
+    except (OntologyImportError, ValueError) as e:
+        raise HTTPException(422, str(e)) from e
+    report = {"classes": rep.classes, "relations": rep.relations, "datatype_properties": rep.datatype_properties,
+              "generic_relations": rep.generic_relations, "skipped": rep.skipped, "warnings": rep.warnings,
+              "namespaces": dict(sorted(rep.namespaces.items(), key=lambda kv: -kv[1])[:20]),
+              "resulting_classes": len(result.classes), "resulting_relations": len(result.relations)}
+    if dry_run:
+        return {"dry_run": True, "report": report,
+                "sample_classes": [c.model_dump() for c in onto.classes[:25]],
+                "sample_relations": [r.model_dump() for r in onto.relations[:25]]}
+    v = onto_svc.save_version(s, ws, result, p.sub, f"import ({mode}): {', '.join(n for n, _ in payload)}"[:500])
+    return {"dry_run": False, "version": v, "report": report}
+
+
+class ProposeIn(BaseModel):
+    document_ids: list[str] = Field(default_factory=list)
+
+
+@router.post("/workspaces/{ws}/ontology/propose", status_code=202)
+def propose(body: ProposeIn, ws: str = Depends(workspace), s: Session = Depends(get_session),
+            p: Principal = Depends(require("editor"))):
+    job = jobs.enqueue(s, ws, "propose_schema", {"document_ids": body.document_ids}, p.sub)
+    return {"job_id": job.id}
+
+
+class ApplyProposalIn(BaseModel):
+    job_id: str
+    classes: list[str] = Field(default_factory=list)
+    relations: list[str] = Field(default_factory=list)
+
+
+@router.post("/workspaces/{ws}/ontology/apply-proposal")
+def apply_proposal(body: ApplyProposalIn, ws: str = Depends(workspace), s: Session = Depends(get_session),
+                   p: Principal = Depends(require("editor"))):
+    job = s.get(Job, body.job_id)
+    if not job or job.workspace_id != ws or job.kind != "propose_schema" or job.status != "done":
+        raise HTTPException(404, "completed proposal job not found")
+    raw = job.result["proposal"]
+    _, cur = onto_svc.get_active(s, ws)
+    classes = [c for c in raw["classes"] if c["name"] in body.classes]
+    rels = [r for r in raw["relations"] if r["name"] in body.relations]
+    try:
+        prop = Ontology.model_validate({"classes": [*[c.model_dump() for c in cur.classes], *classes],
+                                        "relations": [*[r.model_dump() for r in cur.relations], *rels],
+                                        "name": cur.name, "namespace": cur.namespace,
+                                        "description": cur.description})
+    except ValueError as e:
+        raise HTTPException(422, f"selection does not form a valid ontology: {e}") from e
+    return {"version": onto_svc.save_version(s, ws, prop, p.sub, f"applied proposal {body.job_id}")}
+
+
+# ── documents ────────────────────────────────────────────────────────────────
+def _ingest(s: Session, ws: str, filename: str, content_type: str, data: bytes, actor: str,
+            extract: bool) -> dict[str, Any]:
+    st = get_settings()
+    if len(data) > st.max_upload_mb * 1024 * 1024:
+        raise HTTPException(413, f"file exceeds {st.max_upload_mb} MB")
+    sha = hashlib.sha256(data).hexdigest()
+    dup = s.scalars(select(Document).where(Document.workspace_id == ws, Document.sha256 == sha)).first()
+    if dup:
+        return {"document_id": dup.id, "duplicate": True, "job_id": None}
+    try:
+        pages = parse_document(filename, data)
+    except UnsupportedDocument as e:
+        raise HTTPException(415, str(e)) from e
+    redactions: dict[str, int] = {}
+    if st.redact_pii:
+        for pg in pages:
+            pg.text, counts = redact_pii(pg.text)
+            for k, v in counts.items():
+                redactions[k] = redactions.get(k, 0) + v
+    specs = chunk_pages(pages, st.chunk_size, st.chunk_overlap)
+    if not specs:
+        raise HTTPException(422, "document contains no text")
+    doc = Document(workspace_id=ws, filename=filename[:500], content_type=content_type or "", sha256=sha,
+                   n_chunks=len(specs), created_by=actor, status="queued" if extract else "done")
+    s.add(doc)
+    s.flush()
+    for c in specs:
+        s.add(Chunk(document_id=doc.id, workspace_id=ws, seq=c.seq, page=c.page, start=c.start, text=c.text))
+    audit(s, ws, actor, "document.upload", "document", doc.id, filename=filename, chunks=len(specs),
+          redactions=redactions)
+    job_id = None
+    if extract:
+        job_id = jobs.enqueue(s, ws, "extract_document", {"document_id": doc.id}, actor).id
+    return {"document_id": doc.id, "duplicate": False, "job_id": job_id, "chunks": len(specs),
+            "redactions": redactions}
+
+
+@router.post("/workspaces/{ws}/documents", status_code=201)
+async def upload_document(file: UploadFile = File(...), extract: bool = Form(True),
+                          ws: str = Depends(workspace), s: Session = Depends(get_session),
+                          p: Principal = Depends(require("editor"))):
+    data = await file.read()
+    return _ingest(s, ws, file.filename or "upload.txt", file.content_type or "", data, p.sub, extract)
+
+
+class TextDocIn(BaseModel):
+    title: str = "pasted.txt"
+    text: str
+    extract: bool = True
+
+
+@router.post("/workspaces/{ws}/documents/text", status_code=201)
+def upload_text(body: TextDocIn, ws: str = Depends(workspace), s: Session = Depends(get_session),
+                p: Principal = Depends(require("editor"))):
+    name = body.title if "." in body.title else body.title + ".txt"
+    return _ingest(s, ws, name, "text/plain", body.text.encode(), p.sub, body.extract)
+
+
+@router.get("/workspaces/{ws}/documents")
+def list_documents(ws: str = Depends(workspace), s: Session = Depends(get_session),
+                   _: Principal = Depends(require("viewer"))):
+    rows = s.scalars(select(Document).where(Document.workspace_id == ws).order_by(Document.created_at.desc())).all()
+    return [{"id": d.id, "filename": d.filename, "status": d.status, "error": d.error, "chunks": d.n_chunks,
+             "created_at": d.created_at, "created_by": d.created_by} for d in rows]
+
+
+@router.post("/workspaces/{ws}/documents/{doc_id}/extract", status_code=202)
+def reextract(doc_id: str, ws: str = Depends(workspace), s: Session = Depends(get_session),
+              p: Principal = Depends(require("editor"))):
+    doc = s.get(Document, doc_id)
+    if not doc or doc.workspace_id != ws:
+        raise HTTPException(404, "document not found")
+    doc.status = "queued"
+    return {"job_id": jobs.enqueue(s, ws, "extract_document", {"document_id": doc_id}, p.sub).id}
+
+
+@router.get("/workspaces/{ws}/jobs")
+def list_jobs(ws: str = Depends(workspace), s: Session = Depends(get_session),
+              _: Principal = Depends(require("viewer"))):
+    rows = s.scalars(select(Job).where(Job.workspace_id == ws).order_by(Job.created_at.desc()).limit(50)).all()
+    return [_job(j) for j in rows]
+
+
+def _job(j: Job) -> dict[str, Any]:
+    return {"id": j.id, "kind": j.kind, "status": j.status, "progress": j.progress, "params": j.params,
+            "result": j.result, "error": j.error.split("\n")[0] if j.error else "", "created_at": j.created_at}
+
+
+@router.get("/workspaces/{ws}/jobs/{job_id}")
+def get_job(job_id: str, ws: str = Depends(workspace), s: Session = Depends(get_session),
+            _: Principal = Depends(require("viewer"))):
+    j = s.get(Job, job_id)
+    if not j or j.workspace_id != ws:
+        raise HTTPException(404, "job not found")
+    return _job(j)
+
+
+# ── candidates / review ──────────────────────────────────────────────────────
+def _cand(c: Candidate, chunk: Chunk | None = None) -> dict[str, Any]:
+    out = {"id": c.id, "kind": c.kind, "status": c.status, "payload": c.payload, "errors": c.errors,
+           "confidence": c.confidence, "evidence": c.evidence, "evidence_verified": c.evidence_verified,
+           "document_id": c.document_id, "entity_id": c.entity_id, "resolved_existing": c.resolved_existing,
+           "reviewer": c.reviewer, "review_note": c.review_note, "reviewed_at": c.reviewed_at,
+           "created_at": c.created_at}
+    if chunk is not None:
+        out["context"] = {"text": chunk.text, "page": chunk.page, "chunk_id": chunk.id}
+    return out
+
+
+@router.get("/workspaces/{ws}/candidates")
+def list_candidates(
+    ws: str = Depends(workspace), status: str | None = "pending", kind: str | None = None,
+    document_id: str | None = None, min_confidence: float = 0.0, has_errors: bool | None = None,
+    limit: int = Query(100, le=500), offset: int = 0,
+    s: Session = Depends(get_session), _: Principal = Depends(require("viewer")),
+):
+    q = select(Candidate).where(Candidate.workspace_id == ws, Candidate.confidence >= min_confidence)
+    if status:
+        q = q.where(Candidate.status == status)
+    if kind:
+        q = q.where(Candidate.kind == kind)
+    if document_id:
+        q = q.where(Candidate.document_id == document_id)
+    total = s.scalar(select(func.count()).select_from(q.subquery()))
+    rows = s.scalars(q.order_by(Candidate.kind, Candidate.confidence.desc()).limit(limit).offset(offset)).all()
+    items = [_cand(c) for c in rows]
+    if has_errors is not None:
+        items = [i for i in items if bool(i["errors"]) == has_errors]
+    return {"total": total, "items": items}
+
+
+def _get_cand(s: Session, ws: str, cid: str) -> Candidate:
+    c = s.get(Candidate, cid)
+    if not c or c.workspace_id != ws:
+        raise HTTPException(404, "candidate not found")
+    return c
+
+
+@router.get("/workspaces/{ws}/candidates/{cid}")
+def get_candidate(cid: str, ws: str = Depends(workspace), s: Session = Depends(get_session),
+                  _: Principal = Depends(require("viewer"))):
+    c = _get_cand(s, ws, cid)
+    return _cand(c, s.get(Chunk, c.chunk_id) if c.chunk_id else None)
+
+
+@router.patch("/workspaces/{ws}/candidates/{cid}")
+def edit_candidate(cid: str, edits: dict[str, Any], ws: str = Depends(workspace),
+                   s: Session = Depends(get_session), p: Principal = Depends(require("reviewer"))):
+    c = _get_cand(s, ws, cid)
+    _, onto = onto_svc.get_active(s, ws)
+    try:
+        apply_edits(s, onto, ws, c, edits)
+    except ReviewError as e:
+        raise HTTPException(e.status, str(e)) from e
+    audit(s, ws, p.sub, "candidate.edit", c.kind, c.id, edits=edits)
+    return _cand(c)
+
+
+class ReviewIn(BaseModel):
+    note: str = ""
+    cascade: bool = False
+
+
+@router.post("/workspaces/{ws}/candidates/{cid}/approve")
+def approve_candidate(cid: str, body: ReviewIn | None = None, ws: str = Depends(workspace),
+                      s: Session = Depends(get_session), store: GraphStore = Depends(store_dep),
+                      p: Principal = Depends(require("reviewer"))):
+    body = body or ReviewIn()
+    c = _get_cand(s, ws, cid)
+    _, onto = onto_svc.get_active(s, ws)
+    try:
+        approve(s, store, onto, ws, c, p.sub, cascade=body.cascade, note=body.note, llm=get_llm())
+    except ReviewError as e:
+        raise HTTPException(e.status, str(e)) from e
+    return _cand(c)
+
+
+@router.post("/workspaces/{ws}/candidates/{cid}/reject")
+def reject_candidate(cid: str, body: ReviewIn | None = None, ws: str = Depends(workspace),
+                     s: Session = Depends(get_session), p: Principal = Depends(require("reviewer"))):
+    c = _get_cand(s, ws, cid)
+    try:
+        reject(s, ws, c, p.sub, (body or ReviewIn()).note)
+    except ReviewError as e:
+        raise HTTPException(e.status, str(e)) from e
+    return _cand(c)
+
+
+class BulkIn(BaseModel):
+    ids: list[str] = Field(max_length=500)
+    action: Literal["approve", "reject"]
+    cascade: bool = True
+    note: str = ""
+
+
+@router.post("/workspaces/{ws}/candidates/bulk")
+def bulk_review(body: BulkIn, ws: str = Depends(workspace), s: Session = Depends(get_session),
+                store: GraphStore = Depends(store_dep), p: Principal = Depends(require("reviewer"))):
+    _, onto = onto_svc.get_active(s, ws)
+    cands = [_get_cand(s, ws, i) for i in body.ids]
+    cands.sort(key=lambda c: 0 if c.kind == "entity" else 1)  # entities before relations
+    ok, failed = [], {}
+    llm = get_llm()
+    for c in cands:
+        try:
+            if body.action == "approve":
+                approve(s, store, onto, ws, c, p.sub, cascade=body.cascade, note=body.note, llm=llm)
+            else:
+                reject(s, ws, c, p.sub, body.note)
+            ok.append(c.id)
+        except ReviewError as e:
+            failed[c.id] = str(e)
+    return {"ok": ok, "failed": failed}
+
+
+# ── graph ────────────────────────────────────────────────────────────────────
+@router.get("/workspaces/{ws}/graph/search")
+def graph_search(q: str, k: int = Query(10, le=50), cls: str | None = None, ws: str = Depends(workspace),
+                 s: Session = Depends(get_session), _: Principal = Depends(require("viewer"))):
+    hits = search_entities(s, ws, q, k=k, classes=[cls] if cls else None, llm=get_llm())
+    return [{"id": r.id, "name": r.name, "class_name": r.class_name, "aliases": r.aliases, "score": sc}
+            for r, sc in hits]
+
+
+@router.get("/workspaces/{ws}/graph/nodes/{node_id}")
+def graph_node(node_id: str, ws: str = Depends(workspace), store: GraphStore = Depends(store_dep),
+               _: Principal = Depends(require("viewer"))):
+    n = store.get_node(ws, node_id)
+    if not n:
+        raise HTTPException(404, "node not found")
+    return n
+
+
+@router.get("/workspaces/{ws}/graph/neighborhood")
+def graph_neighborhood(ids: str, depth: int = Query(1, ge=0, le=3), limit: int = Query(200, le=1000),
+                       ws: str = Depends(workspace), store: GraphStore = Depends(store_dep),
+                       _: Principal = Depends(require("viewer"))):
+    return store.neighborhood(ws, [i for i in ids.split(",") if i], depth=depth, limit=limit)
+
+
+@router.delete("/workspaces/{ws}/graph/nodes/{node_id}")
+def graph_delete_node(node_id: str, ws: str = Depends(workspace), s: Session = Depends(get_session),
+                      store: GraphStore = Depends(store_dep), p: Principal = Depends(require("admin"))):
+    if not store.delete_node(ws, node_id):
+        raise HTTPException(404, "node not found")
+    row = s.get(EntityIndex, node_id)
+    if row:
+        s.delete(row)
+    audit(s, ws, p.sub, "graph.delete_node", "node", node_id)
+    return {"deleted": node_id}
+
+
+@router.get("/workspaces/{ws}/graph/export")
+def graph_export(format: Literal["json", "ttl"] = "json", limit: int = Query(5000, le=50000),
+                 ws: str = Depends(workspace), s: Session = Depends(get_session),
+                 store: GraphStore = Depends(store_dep), _: Principal = Depends(require("viewer"))):
+    sub = store.export(ws, limit)
+    if format == "json":
+        return sub
+    _, onto = onto_svc.get_active(s, ws)
+    g = instances_to_rdf(onto, [n.model_dump() for n in sub.nodes],
+                         [e.model_dump() for e in sub.edges])
+    return PlainTextResponse(g.serialize(format="turtle"), media_type="text/turtle")
+
+
+# ── chat & query ─────────────────────────────────────────────────────────────
+class QuestionIn(BaseModel):
+    question: str = Field(min_length=2, max_length=2000)
+
+
+@router.post("/workspaces/{ws}/chat")
+def chat(body: QuestionIn, ws: str = Depends(workspace), s: Session = Depends(get_session),
+         store: GraphStore = Depends(store_dep), p: Principal = Depends(require("viewer"))):
+    _, onto = onto_svc.get_active(s, ws)
+    ans = answer_question(s, store, onto, get_llm(), ws, body.question)
+    audit(s, ws, p.sub, "chat.ask", "", "", question=body.question[:500], facts=len(ans.facts))
+    return ans
+
+
+@router.post("/workspaces/{ws}/query")
+def nl_query(body: QuestionIn, ws: str = Depends(workspace), s: Session = Depends(get_session),
+             store: GraphStore = Depends(store_dep), _: Principal = Depends(require("viewer"))):
+    _, onto = onto_svc.get_active(s, ws)
+    try:
+        draft, plan, sub = natural_language_query(store, onto, get_llm(), ws, body.question)
+    except PlanError as e:
+        raise HTTPException(422, f"could not build a valid query: {e}") from e
+    return {"draft": draft, "plan": plan, "result": sub}
+
+
+@router.post("/workspaces/{ws}/query/plan")
+def plan_query(draft: QueryPlanDraft, ws: str = Depends(workspace), s: Session = Depends(get_session),
+               store: GraphStore = Depends(store_dep), _: Principal = Depends(require("viewer"))):
+    _, onto = onto_svc.get_active(s, ws)
+    try:
+        plan = compile_plan(onto, draft)
+    except PlanError as e:
+        raise HTTPException(422, str(e)) from e
+    return {"plan": plan, "result": store.execute_plan(ws, plan)}
+
+
+# ── audit & usage ────────────────────────────────────────────────────────────
+@router.get("/workspaces/{ws}/audit")
+def get_audit(limit: int = Query(100, le=1000), action: str | None = None, ws: str = Depends(workspace),
+              s: Session = Depends(get_session), _: Principal = Depends(require("admin"))):
+    q = select(AuditEvent).where(AuditEvent.workspace_id == ws)
+    if action:
+        q = q.where(AuditEvent.action == action)
+    rows = s.scalars(q.order_by(AuditEvent.id.desc()).limit(limit)).all()
+    return [{"id": r.id, "actor": r.actor, "action": r.action, "target_type": r.target_type,
+             "target_id": r.target_id, "details": r.details, "created_at": r.created_at} for r in rows]
+
+
+@router.get("/workspaces/{ws}/usage")
+def usage(ws: str = Depends(workspace), s: Session = Depends(get_session),
+          _: Principal = Depends(require("viewer"))):
+    rows = s.execute(select(LlmCall.purpose, func.count(), func.sum(LlmCall.input_tokens),
+                            func.sum(LlmCall.output_tokens), func.avg(LlmCall.latency_ms))
+                     .where(LlmCall.workspace_id == ws).group_by(LlmCall.purpose)).all()
+    return [{"purpose": r[0], "calls": r[1], "input_tokens": r[2] or 0, "output_tokens": r[3] or 0,
+             "avg_latency_ms": round(r[4] or 0)} for r in rows]

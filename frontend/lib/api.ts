@@ -1,0 +1,54 @@
+// Typed client for the GraphBuilder REST API (proxied through Next.js at /api).
+
+export type Source = { candidate_id: string; document_id: string; evidence: string; confidence: number; approved_by: string };
+export type GNode = { id: string; class_name: string; name: string; properties: Record<string, unknown>; aliases: string[]; sources: Source[] };
+export type GEdge = { id: string; source: string; target: string; relation: string; view: string; confidence: number; sources: Source[] };
+export type Subgraph = { nodes: GNode[]; edges: GEdge[]; result_ids: string[] };
+export type PropertyDef = { name: string; datatype: string; required: boolean; description: string; iri?: string | null };
+export type ClassDef = { name: string; description: string; parent: string | null; properties: PropertyDef[]; label?: string; iri?: string | null };
+export type RelationDef = { name: string; domain: string; range: string; description: string; view: string; label?: string; iri?: string | null };
+export type Ontology = { name: string; namespace: string; description: string; classes: ClassDef[]; relations: RelationDef[] };
+export type Candidate = {
+  id: string; kind: 'entity' | 'relation'; status: string; payload: any; errors: string[]; confidence: number;
+  evidence: string; evidence_verified: boolean; document_id: string | null; entity_id: string | null;
+  resolved_existing: boolean; reviewer: string; context?: { text: string; page: number | null };
+};
+export type Job = { id: string; kind: string; status: string; progress: number; result: any; error: string; created_at: string };
+export type Fact = { id: string; text: string; element_id: string; sources: Source[] };
+export type Stats = {
+  graph: { nodes: number; edges: number; by_class: Record<string, number> };
+  candidates: Record<string, number>; documents: number;
+  ontology: { version: number; classes: number; relations: number };
+};
+
+function token(): string | null {
+  try { return window.localStorage.getItem('gb_token'); } catch { return null; }
+}
+
+export function setToken(t: string) {
+  try { t ? window.localStorage.setItem('gb_token', t) : window.localStorage.removeItem('gb_token'); } catch { /* unavailable */ }
+}
+
+export async function api<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  const t = token();
+  if (t) headers.set('Authorization', `Bearer ${t}`);
+  if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json');
+  const r = await fetch(`/api${path}`, { ...init, headers, cache: 'no-store' });
+  const ct = r.headers.get('content-type') ?? '';
+  const body = ct.includes('json') ? await r.json() : await r.text();
+  if (!r.ok) {
+    const detail = typeof body === 'object' && body?.detail ? body.detail : body;
+    throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+  }
+  return body as T;
+}
+
+export const post = <T = any>(path: string, data?: unknown) =>
+  api<T>(path, { method: 'POST', body: data === undefined ? undefined : JSON.stringify(data) });
+export const put = <T = any>(path: string, data: unknown) => api<T>(path, { method: 'PUT', body: JSON.stringify(data) });
+export const patch = <T = any>(path: string, data: unknown) => api<T>(path, { method: 'PATCH', body: JSON.stringify(data) });
+
+export const VIEW_COLORS: Record<string, string> = {
+  semantic: '#7c3aed', temporal: '#0284c7', causal: '#dc2626', entity: '#64748b',
+};

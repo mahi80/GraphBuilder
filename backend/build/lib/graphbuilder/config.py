@@ -1,0 +1,62 @@
+from functools import lru_cache
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """All runtime configuration. Every field can be set via env var GB_<FIELD_NAME>."""
+
+    model_config = SettingsConfigDict(env_prefix="GB_", env_file=".env", extra="ignore")
+
+    env: Literal["dev", "test", "prod"] = "dev"
+    log_level: str = "INFO"
+
+    # Relational store: staging (candidates, review), jobs, audit, entity search index.
+    database_url: str = "sqlite:///./graphbuilder.db"
+
+    # Graph store
+    graph_backend: Literal["memory", "gremlin", "neptune"] = "memory"
+    gremlin_url: str = "ws://localhost:8182/gremlin"
+    neptune_endpoint: str = ""
+    neptune_port: int = 8182
+    neptune_iam_auth: bool = True
+    aws_region: str = "ap-south-1"
+
+    # LLM
+    llm_provider: Literal["bedrock", "openai", "fake"] = "fake"
+    llm_model: str = "anthropic.claude-3-5-sonnet-20240620-v1:0"
+    embedding_model: str = ""  # empty = lexical retrieval only
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_api_key: str = ""
+    azure_api_version: str = ""  # set to use Azure OpenAI (base_url = https://<res>.openai.azure.com/openai/deployments/<dep>)
+    llm_timeout_s: float = 120.0
+    llm_max_retries: int = 2
+
+    # Pipeline
+    chunk_size: int = 2500
+    chunk_overlap: int = 200
+    max_upload_mb: int = 25
+    redact_pii: bool = True
+    # If set (0..1), candidates with verified evidence, no validation errors and confidence >= threshold
+    # are committed automatically. None = every candidate needs human review.
+    auto_approve_threshold: float | None = None
+    resolution_similarity: float = 0.92
+
+    # Workers
+    inline_worker: bool = True
+    worker_poll_s: float = 1.0
+
+    # Auth
+    auth_mode: Literal["none", "oidc"] = "none"
+    oidc_jwks_url: str = ""
+    oidc_issuer: str = ""
+    oidc_audience: str = ""
+    oidc_roles_claim: str = "cognito:groups"
+
+    cors_origins: str = "http://localhost:5173"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

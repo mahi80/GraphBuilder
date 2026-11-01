@@ -1,0 +1,59 @@
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix fibo-be-le-lp: <https://spec.edmcouncil.org/fibo/ontology/BE/LegalEntities/LegalPersons/> .
+@prefix fibo-fbc-fct-fse: <https://spec.edmcouncil.org/fibo/ontology/FBC/FunctionalEntities/FinancialServicesEntities/> .
+@prefix fibo-fnd-agr-ctr: <https://spec.edmcouncil.org/fibo/ontology/FND/Agreements/Contracts/> .
+@prefix cmns-org: <https://www.omg.org/spec/Commons/Organizations/> .
+
+<https://spec.edmcouncil.org/fibo/ontology/mini/> a owl:Ontology ; rdfs:label "mini FIBO" .
+
+cmns-org:Organization a owl:Class ;
+    rdfs:label "organization"@en ;
+    skos:definition "framework of authority within which a person, or persons, act"@en .
+
+fibo-be-le-lp:LegalPerson a owl:Class ;
+    rdfs:label "legal person"@en ;
+    skos:definition "any agent that is recognized by law as having rights and responsibilities"@en .
+
+fibo-be-le-lp:BusinessEntity a owl:Class ;
+    rdfs:label "business entity"@en ;
+    rdfs:subClassOf fibo-be-le-lp:LegalPerson , cmns-org:Organization ;
+    rdfs:subClassOf [ a owl:Restriction ; owl:onProperty fibo-fnd-agr-ctr:isPartyTo ; owl:someValuesFrom fibo-fnd-agr-ctr:Contract ] .
+
+fibo-fbc-fct-fse:FinancialInstitution a owl:Class ;
+    rdfs:label "financial institution"@en ;
+    rdfs:subClassOf fibo-be-le-lp:BusinessEntity ;
+    skos:definition "financial service provider that provides services as an intermediary of financial markets"@en .
+
+fibo-fbc-fct-fse:Bank a owl:Class ;
+    rdfs:label "bank"@en ;
+    rdfs:subClassOf fibo-fbc-fct-fse:FinancialInstitution .
+
+fibo-fnd-agr-ctr:Contract a owl:Class ;
+    rdfs:label "contract"@en ;
+    skos:definition "voluntary, deliberate agreement between competent parties"@en .
+
+fibo-fnd-agr-ctr:hasEffectiveDate a owl:DatatypeProperty ;
+    rdfs:label "has effective date"@en ;
+    rdfs:domain fibo-fnd-agr-ctr:Contract ;
+    rdfs:range xsd:date .
+
+fibo-be-le-lp:hasLegalName a owl:DatatypeProperty ;
+    rdfs:domain fibo-be-le-lp:LegalPerson ;
+    rdfs:range xsd:string .
+
+fibo-fnd-agr-ctr:isPartyTo a owl:ObjectProperty ;
+    rdfs:label "is party to"@en ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( fibo-be-le-lp:LegalPerson cmns-org:Organization ) ] ;
+    rdfs:range fibo-fnd-agr-ctr:Contract .
+
+fibo-fnd-agr-ctr:hasParty a owl:ObjectProperty ;
+    rdfs:domain fibo-fnd-agr-ctr:Contract ;
+    owl:inverseOf fibo-fnd-agr-ctr:isPartyTo .
+
+fibo-fbc-fct-fse:isRegulatedBy a owl:ObjectProperty ;
+    rdfs:domain fibo-fbc-fct-fse:FinancialInstitution ;
+    rdfs:range cmns-org:Organization .
