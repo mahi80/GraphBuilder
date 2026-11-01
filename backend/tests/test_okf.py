@@ -52,3 +52,17 @@ def test_okf_scope_filters_to_one_version(client, tmp_path):
     for p, t in v12.items():
         if p.startswith("entities/") and not p.endswith("index.md"):
             assert all("/2412/" in s["resource"] for s in parse_frontmatter(t)[0].get("sources", []))
+
+
+def test_okf_summary_lists_scopes_and_matches_bundle(client, tmp_path):
+    _build(client, tmp_path)
+    full = client.get("/api/workspaces/bank/export/okf/summary").json()
+    assert {(x["product"], x["version"]) for x in full["scopes"]} == {("Bank", "2406"), ("Bank", "2412")}
+    files = _bundle(client)
+    assert full["pages"] == len(files)                                     # summary predicts the bundle exactly
+    assert full["entities"] == sum(1 for p in files if p.startswith("entities/") and p.count("/") == 2
+                                   and not p.endswith("index.md"))
+    v12 = client.get("/api/workspaces/bank/export/okf/summary", params={"product": "Bank", "version": "2412"}).json()
+    assert 0 < v12["entities"] < full["entities"] and v12["version"] == "2412"
+    none = client.get("/api/workspaces/bank/export/okf/summary", params={"version": "9999"}).json()
+    assert none["entities"] == 0

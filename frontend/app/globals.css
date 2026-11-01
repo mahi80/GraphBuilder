@@ -195,3 +195,7 @@ button.secondary { background: #fff; color: var(--accent); border-color: var(--l
 .prompt-pre { white-space: pre-wrap; font-size: 12px; background: #0f172a; color: #e2e8f0; padding: 10px; border-radius: 8px; max-height: 260px; overflow: auto; }
 @media (max-width: 900px) { .est-grid { grid-template-columns: repeat(2, 1fr); } }
 .sso-btn { text-align: center; padding: 10px; border-radius: 8px; text-decoration: none; margin: 8px 0; }
+.okf { margin: 10px 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.okf p { margin: 6px 0 0; font-size: 13px; }
+.okf select { max-width: 320px; }
+a.button.disabled { opacity: .5; pointer-events: auto; cursor: not-allowed; }

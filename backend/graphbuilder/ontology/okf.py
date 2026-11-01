@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import __version__
@@ -157,26 +157,55 @@ def _provenance(prov: _Prov, element_id: str, sources: list[Any]) -> tuple[list[
     return list(srcs.values()), notes, [{k: v for k, v in x.items() if v} for x in verified.values()]
 
 
+def own_chunks(el: GraphNode | GraphEdge) -> set[str]:
+    return {x.chunk_id for x in el.sources if x.chunk_id}
+
+
+def select_elements(s: Session, store: GraphStore, ws: str, *, product: str | None = None,
+                    version: str | None = None, limit: int = 50_000) -> tuple[list[GraphNode], list[GraphEdge], _Prov]:
+    """Graph elements in the export (all, or only those found in chunks of the given product/version)."""
+    sub = store.export(ws, limit)
+    nodes: list[GraphNode] = list(sub.nodes)
+    edges: list[GraphEdge] = list(sub.edges)
+    chunk_ids = {x.chunk_id for el in [*nodes, *edges] for x in el.sources if x.chunk_id}
+    cand_ids = [x.candidate_id for el in [*nodes, *edges] for x in el.sources if x.candidate_id]
+    prov = _Prov(s, ws, [n.id for n in nodes] + [e.id for e in edges], cand_ids, chunk_ids, product, version)
+    nodes = [n for n in nodes if prov.scoped(n.id, own_chunks(n))]
+    keep = {n.id for n in nodes}
+    edges = [e for e in edges if e.source in keep and e.target in keep and prov.scoped(e.id, own_chunks(e))]
+    return nodes, edges, prov
+
+
+def scopes(s: Session, ws: str) -> list[dict[str, Any]]:
+    """Product/version pairs present in imported chunks, with chunk counts (cheap GROUP BY, no text)."""
+    rows = s.execute(select(ExternalChunk.product, ExternalChunk.version, func.count())
+                     .where(ExternalChunk.workspace_id == ws, ExternalChunk.status == "active")
+                     .group_by(ExternalChunk.product, ExternalChunk.version)).all()
+    return [{"product": p, "version": v, "chunks": n} for p, v, n in sorted(rows) if p or v]
+
+
+def summary(s: Session, store: GraphStore, onto: Ontology, ws: str, *, product: str | None = None,
+            version: str | None = None, limit: int = 50_000) -> dict[str, Any]:
+    """What an export would contain, without rendering it."""
+    nodes, edges, _ = select_elements(s, store, ws, product=product, version=version, limit=limit)
+    by_class: dict[str, int] = defaultdict(int)
+    for n in nodes:
+        by_class[n.class_name] += 1
+    # entity + class + relation pages, per-class + entities index, 3 ontology indexes, root index, log
+    pages = len(nodes) + len(onto.classes) + len(onto.relations) + len(by_class) + 1 + 3 + 2
+    return {"product": product or "", "version": version or "", "entities": len(nodes), "relations": len(edges),
+            "classes": len(onto.classes), "relation_types": len(onto.relations), "pages": pages,
+            "by_class": dict(sorted(by_class.items(), key=lambda kv: -kv[1])), "truncated": len(nodes) >= limit,
+            "scopes": scopes(s, ws)}
+
+
 def build_bundle(s: Session, store: GraphStore, onto: Ontology, ws: str, *, product: str | None = None,
                  version: str | None = None, limit: int = 50_000, ontology_version: int | None = None,
                  log_limit: int = 500) -> dict[str, str]:
     """Return {bundle-relative path: file content} for the workspace (optionally one product/version)."""
     now = _iso(dt.datetime.now(dt.UTC))
     gen = {"by": PRODUCER, "at": now}
-    sub = store.export(ws, limit)
-    nodes: list[GraphNode] = list(sub.nodes)
-    edges: list[GraphEdge] = list(sub.edges)
-
-    chunk_ids = {x.chunk_id for el in [*nodes, *edges] for x in el.sources if x.chunk_id}
-    cand_ids = [x.candidate_id for el in [*nodes, *edges] for x in el.sources if x.candidate_id]
-    prov = _Prov(s, ws, [n.id for n in nodes] + [e.id for e in edges], cand_ids, chunk_ids, product, version)
-
-    def own_chunks(el) -> set[str]:
-        return {x.chunk_id for x in el.sources if x.chunk_id}
-
-    nodes = [n for n in nodes if prov.scoped(n.id, own_chunks(n))]
-    keep = {n.id for n in nodes}
-    edges = [e for e in edges if e.source in keep and e.target in keep and prov.scoped(e.id, own_chunks(e))]
+    nodes, edges, prov = select_elements(s, store, ws, product=product, version=version, limit=limit)
 
     # stable, unique paths
     path: dict[str, str] = {}

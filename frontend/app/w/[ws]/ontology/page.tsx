@@ -5,6 +5,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import OntologyLibrary from '@/components/OntologyLibrary';
 import { api, Job, Ontology, post, put, VIEW_COLORS } from '@/lib/api';
 
+type OkfScope = { product: string; version: string; chunks: number };
+type OkfSummary = { entities: number; relations: number; classes: number; pages: number; truncated: boolean;
+  by_class: Record<string, number>; scopes: OkfScope[] };
+
 type Version = { version: number; note: string; created_by: string; created_at: string; classes: number; relations: number };
 type ImportResult = { dry_run: boolean; version?: number; report: any; sample_classes?: any[]; sample_relations?: any[] };
 
@@ -19,7 +23,24 @@ export default function OntologyPage() {
   const [filter, setFilter] = useState('');
   const [msg, setMsg] = useState('');
   const [proposal, setProposal] = useState<{ job: Job; pick: Set<string> } | null>(null);
-  const [okf, setOkf] = useState({ product: '', version: '' });
+  const [okfScope, setOkfScope] = useState('');            // '' = everything, 'P|' = all versions of P, 'P|V'
+  const [okfSum, setOkfSum] = useState<OkfSummary | null>(null);
+  const okfQuery = useMemo(() => {
+    const [product = '', version = ''] = okfScope.split('|');
+    return new URLSearchParams(Object.entries({ product, version }).filter(([, v]) => v)).toString();
+  }, [okfScope]);
+  useEffect(() => {
+    let live = true;
+    setOkfSum(null);
+    api<OkfSummary>(`/workspaces/${ws}/export/okf/summary${okfQuery ? '?' + okfQuery : ''}`)
+      .then((r) => { if (live) setOkfSum(r); }).catch(() => {});
+    return () => { live = false; };
+  }, [ws, okfQuery, version]);
+  const okfProducts = useMemo(() => {
+    const m = new Map<string, OkfScope[]>();
+    (okfSum?.scopes ?? []).forEach((s) => m.set(s.product, [...(m.get(s.product) ?? []), s]));
+    return [...m.entries()];
+  }, [okfSum?.scopes]);
   // import form
   const [files, setFiles] = useState<FileList | null>(null);
   const [impMode, setImpMode] = useState<'merge' | 'replace'>('merge');
@@ -223,10 +244,32 @@ export default function OntologyPage() {
           <a className="button ghost" href={`/api/workspaces/${ws}/ontology/export?format=shacl`} target="_blank">SHACL shapes</a>
           <a className="button ghost" href={`/api/workspaces/${ws}/graph/export?format=ttl`} target="_blank">Graph as RDF</a>
         </div>
-        <div className="row wrap" title="Open Knowledge Format v0.2: one Markdown page per class, relation and entity, with typed relations and chunk-URL provenance">
-          <input placeholder="product (optional)" value={okf.product} onChange={(e) => setOkf({ ...okf, product: e.target.value })} />
-          <input placeholder="version (optional)" value={okf.version} onChange={(e) => setOkf({ ...okf, version: e.target.value })} />
-          <a className="button ghost" href={`/api/workspaces/${ws}/export/okf?${new URLSearchParams(Object.entries(okf).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]))}`}>OKF bundle (.zip)</a>
+        <div className="okf card-inner">
+          <div className="row wrap">
+            <b title="Open Knowledge Format v0.2: one Markdown page per class, relation and entity, with typed relations and links back to the source chunks">OKF bundle</b>
+            <select aria-label="OKF scope" value={okfScope} onChange={(e) => setOkfScope(e.target.value)}>
+              <option value="">All products &amp; versions</option>
+              {okfProducts.map(([prod, vs]) => (
+                <optgroup key={prod} label={prod || '(no product)'}>
+                  {vs.length > 1 && <option value={`${prod}|`}>{prod} — all versions</option>}
+                  {vs.map((s) => <option key={s.version} value={`${s.product}|${s.version}`}>{s.product} {s.version} · {s.chunks.toLocaleString()} chunks</option>)}
+                </optgroup>
+              ))}
+            </select>
+            <a className={`button ${okfSum && okfSum.entities === 0 ? 'ghost disabled' : ''}`}
+               aria-disabled={okfSum?.entities === 0}
+               href={`/api/workspaces/${ws}/export/okf${okfQuery ? '?' + okfQuery : ''}`}
+               onClick={(e) => { if (okfSum?.entities === 0) e.preventDefault(); }}>Download .zip</a>
+          </div>
+          {!okfSum && <p className="muted">Counting…</p>}
+          {okfSum && okfSum.entities > 0 && (
+            <p className="muted">
+              {okfSum.entities.toLocaleString()} entities · {okfSum.relations.toLocaleString()} relations · {okfSum.classes} classes · <b>{okfSum.pages.toLocaleString()} pages</b>
+              {Object.keys(okfSum.by_class).length > 0 && <> — {Object.entries(okfSum.by_class).slice(0, 4).map(([c, n]) => `${c} ${n}`).join(', ')}{Object.keys(okfSum.by_class).length > 4 ? ', …' : ''}</>}
+            </p>
+          )}
+          {okfSum && okfSum.entities === 0 && <p className="warn">No reviewed facts {okfScope ? 'in this scope' : 'yet'} — approve candidates on the Review tab first.</p>}
+          {okfSum?.truncated && <p className="warn">Graph is larger than the export limit; use the CLI with --limit for the full bundle.</p>}
         </div>
         <h3>Versions</h3>
         <table>

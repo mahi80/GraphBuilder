@@ -745,6 +745,18 @@ def graph_export(format: Literal["json", "ttl"] = "json", limit: int = Query(500
     return PlainTextResponse(g.serialize(format="turtle"), media_type="text/turtle")
 
 
+@router.get("/workspaces/{ws}/export/okf/summary")
+def export_okf_summary(product: str | None = None, version: str | None = None,
+                       limit: int = Query(50000, le=500000), ws: str = Depends(workspace),
+                       s: Session = Depends(get_session), store: GraphStore = Depends(store_dep),
+                       _: Principal = Depends(require("viewer"))):
+    """Counts for an OKF export (and the product/version scopes to pick from), without building it."""
+    from .ontology.okf import summary
+
+    _, onto = onto_svc.get_active(s, ws)
+    return summary(s, store, onto, ws, product=product or None, version=version or None, limit=limit)
+
+
 @router.get("/workspaces/{ws}/export/okf")
 def export_okf(product: str | None = None, version: str | None = None, limit: int = Query(50000, le=500000),
                ws: str = Depends(workspace), s: Session = Depends(get_session),
