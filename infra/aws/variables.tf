@@ -182,3 +182,22 @@ variable "saml_role_attribute" {
   default     = ""
   description = "SAML attribute that carries groups/roles (common names such as 'groups' and the Microsoft group claim are tried automatically)"
 }
+
+# ── existing Amazon OpenSearch indexes (your RAG indexes) ───────────────────
+variable "opensearch_domain_arns" {
+  type        = list(string)
+  default     = []
+  description = "ARNs of OpenSearch Service domains holding your RAG indexes (grants the app read access)"
+}
+
+variable "opensearch_collection_arns" {
+  type        = list(string)
+  default     = []
+  description = "ARNs of OpenSearch Serverless collections holding your RAG indexes"
+}
+
+variable "rag_sources_s3_uri" {
+  type        = string
+  default     = ""
+  description = "s3://bucket/path/rag-sources.yaml describing your RAG indexes (the app reads it with its task role)"
+}

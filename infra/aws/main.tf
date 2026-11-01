@@ -248,6 +248,58 @@ resource "aws_iam_role_policy" "app" {
   })
 }
 
+resource "aws_iam_role_policy" "ecs_exec" {
+  role = aws_iam_role.app.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid      = "EcsExec"
+      Effect   = "Allow"
+      Action   = ["ssmmessages:CreateControlChannel", "ssmmessages:CreateDataChannel", "ssmmessages:OpenControlChannel", "ssmmessages:OpenDataChannel"]
+      Resource = ["*"]
+    }]
+  })
+}
+
+# Read access to your existing OpenSearch indexes (managed domains and/or Serverless collections).
+# Domains with fine-grained access control also need the task role mapped to a read role (docs/deploy/aws.md);
+# Serverless collections also need a data access policy for this role.
+resource "aws_iam_role_policy" "opensearch" {
+  count = length(var.opensearch_domain_arns) + length(var.opensearch_collection_arns) > 0 ? 1 : 0
+  role  = aws_iam_role.app.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(
+      length(var.opensearch_domain_arns) > 0 ? [{
+        Sid      = "OpenSearchDomainsRead"
+        Effect   = "Allow"
+        Action   = ["es:ESHttpGet", "es:ESHttpPost", "es:ESHttpHead"]
+        Resource = flatten([for a in var.opensearch_domain_arns : [a, "${a}/*"]])
+      }] : [],
+      length(var.opensearch_collection_arns) > 0 ? [{
+        Sid      = "OpenSearchServerless"
+        Effect   = "Allow"
+        Action   = ["aoss:APIAccessAll"]
+        Resource = var.opensearch_collection_arns
+      }] : []
+    )
+  })
+}
+
+resource "aws_iam_role_policy" "rag_sources" {
+  count = var.rag_sources_s3_uri != "" ? 1 : 0
+  role  = aws_iam_role.app.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid      = "ReadRagSourcesFile"
+      Effect   = "Allow"
+      Action   = ["s3:GetObject"]
+      Resource = ["arn:aws:s3:::${trimprefix(var.rag_sources_s3_uri, "s3://")}"]
+    }]
+  })
+}
+
 # ── ECS / ALB ─────────────────────────────────────────────────────────────────
 resource "aws_ecs_cluster" "this" {
   name = local.name
@@ -357,6 +409,7 @@ locals {
     GB_PUBLIC_URL             = var.public_url != "" ? var.public_url : "${var.certificate_arn == "" ? "http" : "https"}://${aws_lb.this.dns_name}"
     GB_REDACT_PII             = "true"
     GB_AUTO_APPROVE_THRESHOLD = var.auto_approve_threshold
+    GB_RAG_SOURCES_FILE       = var.rag_sources_s3_uri
   }
   # extra_env lets you set any GB_* option without touching this file
   app_env = [for k, v in merge(local.base_env, var.extra_env) : { name = k, value = v } if v != ""]
@@ -427,9 +480,10 @@ resource "aws_ecs_task_definition" "web" {
 }
 
 resource "aws_ecs_service" "api" {
-  name            = "api"
-  cluster         = aws_ecs_cluster.this.id
-  task_definition = aws_ecs_task_definition.api.arn
+  name                   = "api"
+  cluster                = aws_ecs_cluster.this.id
+  task_definition        = aws_ecs_task_definition.api.arn
+  enable_execute_command = true # operators run the batch CLI: aws ecs execute-command (docs/deploy/aws.md)
   desired_count   = var.api_count
   launch_type     = "FARGATE"
   network_configuration {

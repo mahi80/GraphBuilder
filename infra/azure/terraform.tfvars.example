@@ -19,13 +19,39 @@ foundry_role        = "Azure AI User" # or "Cognitive Services OpenAI User" for 
 
 # ── Access ──────────────────────────────────────────────────────────────────
 allowed_cidrs = [] # e.g. ["203.0.113.0/24"] to limit who can open the app
-# Entra ID sign-in instead of the built-in admin login:
-# oidc_issuer   = "https://login.microsoftonline.com/<tenant-id>/v2.0"
-# oidc_jwks_url = "https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys"
-# oidc_audience = "<app-registration-client-id>"
+# Company sign-in (docs/deploy/sso.md). Entra ID (OIDC):
+# oidc_issuer        = "https://login.microsoftonline.com/<tenant-id>/v2.0"
+# oidc_jwks_url      = "https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys"
+# oidc_client_id     = "<application (client) ID>"
+# oidc_audience      = "<application (client) ID>"
+# oidc_client_secret = "<client secret value>"      # written to Key Vault
+# oidc_role_map      = {}                            # only when mapping groups instead of app roles
+# …or native SAML 2.0:
+# saml_idp_metadata_url = "<IdP federation metadata URL>"
+# public_url = "https://graphbuilder.contoso.com"    # custom domain
 
 # alert_webhook_url = "https://<teams-or-slack-incoming-webhook>"
 # auto_approve_threshold = "0.95"
+
+# ── Graph store: Azure Cosmos DB for Apache Gremlin (one graph per product) ──
+# graph_store            = "cosmos"
+# cosmos_graphs          = ["teamcenter", "nx", "polarion"]
+# cosmos_throughput_mode = "shared"      # or "per_graph"
+# cosmos_max_throughput  = 10000
+
+# ── Your existing Azure AI Search service (RAG indexes; read access by RBAC role) ──
+# ai_search_service_id   = "/subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.Search/searchServices/<name>"
+# ai_search_entity_index = true
+
+# ── Graph store: Azure Cosmos DB for Apache Gremlin (one graph per product) ──
+# graph_store            = "cosmos"
+# cosmos_graphs          = ["teamcenter", "nx", "polarion"]
+# cosmos_throughput_mode = "shared"      # or "per_graph"
+# cosmos_max_throughput  = 10000
+
+# ── Your existing Azure AI Search service (RAG indexes; read access by RBAC role) ──
+# ai_search_service_id   = "/subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.Search/searchServices/<name>"
+# ai_search_entity_index = true
 
 # ── Sizing ──────────────────────────────────────────────────────────────────
 postgres_sku    = "B_Standard_B1ms" # GP_Standard_D2ds_v5 for production

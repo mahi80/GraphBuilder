@@ -32,3 +32,17 @@ oidc_audience = ""
 extra_env = {
   # GB_CHUNK_SIZE = "2000"
 }
+
+# ── Company sign-in (docs/deploy/sso.md) ──
+# oidc_issuer        = "https://cognito-idp.<region>.amazonaws.com/<user-pool-id>"   # or Entra / Okta issuer
+# oidc_client_id     = "<app client id>"
+# oidc_client_secret = "<app client secret>"   # stored in Secrets Manager
+# oidc_roles_claim   = "cognito:groups"
+# oidc_role_map      = { "PLM-Admins" = "admin" }
+# saml_idp_metadata_url = "<IdP federation metadata URL>"   # native SAML instead
+# public_url = "https://graphbuilder.example.com"
+
+# ── Your existing OpenSearch indexes (docs/deploy/onboard-index.md) ──
+# opensearch_domain_arns     = ["arn:aws:es:<region>:<account>:domain/<name>"]
+# opensearch_collection_arns = []
+# rag_sources_s3_uri         = "s3://<bucket>/graphbuilder/rag-sources.yaml"

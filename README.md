@@ -546,6 +546,9 @@ All settings are environment variables named `GB_*`. Put them in `.env`; see `.e
 | `API_PORT` / `WEB_PORT` | `8000` / `3000` | Host ports for Docker Compose |
 | `GB_AUTO_APPROVE_THRESHOLD` | unset | e.g. `0.95`; unset means a person reviews every fact |
 | `GB_AUTH_MODE` | `local` in `.env.example` | `local` = username/password login (`GB_LOCAL_USERS`, default `demo:demo:admin`); `oidc` = Cognito / Entra ID; `none` = no login (dev only). Roles: viewer < reviewer < editor < admin |
+| `GB_AUTH_MODE=oidc` + `GB_OIDC_CLIENT_ID` / `GB_OIDC_CLIENT_SECRET` / `GB_OIDC_ROLE_MAP` | | Browser SSO with Entra ID, Okta, Ping, ADFS, Cognito (authorization code + PKCE); see [docs/deploy/sso.md](docs/deploy/sso.md) |
+| `GB_AUTH_MODE=saml` + `GB_SAML_IDP_METADATA` | | Native SAML 2.0 sign-in (IdP metadata URL, file or XML); roles from `GB_OIDC_ROLE_MAP` |
+| `GB_PUBLIC_URL` | | External URL (custom domain / reverse proxy), used for SSO redirect and SAML URLs |
 | `GB_LOCAL_USERS` | `demo:demo:admin` | `user:password:role,…`. Use hashed passwords for real users (see `.env.example`) |
 | `GB_SECRET_KEY` | | Signs session cookies; set a long random value (`openssl rand -hex 32`) |
 | `GB_VLLM_BASE_URL` / `GB_VLLM_API_KEY` / `GB_VLLM_EXTRA_BODY` | | Self-hosted OpenAI-compatible server (vLLM, SGLang, TGI, NIM), e.g. on AKS GPUs; extra body e.g. `{"reasoning_effort": "low"}` for gpt-oss |
@@ -618,131 +621,26 @@ Options: merge or replace, namespace filter (e.g. keep only `https://spec.edmcou
 
 ## 10. Deploy to the cloud (Azure or AWS)
 
-Both clouds deploy with **one config file and one command**. Postgres keeps every approved fact, so the graph can always be rebuilt from it (`rebuild-graph`). That makes migrating between the local Gremlin Server, Azure and Neptune safe.
+Step-by-step guides for the person doing the deployment live in **[docs/deploy](docs/deploy/README.md)**:
 
-| | **Azure** | **AWS** |
-|---|---|---|
-| Graph | Gremlin Server on Container Apps, persisted on Azure Files | **Amazon Neptune** Serverless (IAM auth, encrypted) |
-| App | Azure Container Apps: `web` (public), `api` + `gremlin` (internal), `worker` | ECS Fargate behind an Application Load Balancer |
-| Database | Azure Database for PostgreSQL Flexible Server | Amazon RDS PostgreSQL |
-| Models | **Microsoft Foundry**, keyless via a managed identity (or Claude / Gemini / OpenAI keys) | **Amazon Bedrock** via the task role (or any provider) |
-| Secrets | Container Apps secrets (generated DB password, session key, admin password) | AWS Secrets Manager |
-| Images | Built in the cloud with `az acr build` (no local Docker needed) | Built locally and pushed to ECR |
-| Config | `infra/azure/terraform.tfvars` | `infra/aws/terraform.tfvars` |
-| Deploy | `./deploy/azure.sh` | `./deploy/aws.sh` |
-
-Both use the built-in login by default: user `admin` with a generated password (`terraform output -raw admin_password`). Set `oidc_*` to sign in with Entra ID or Cognito instead.
-
-### 10a. Azure: Container Apps + Gremlin + Microsoft Foundry
-
-> **Large graphs:** set `graph_store = "cosmos"` and `cosmos_graphs = ["teamcenter", "nx", ...]` in `terraform.tfvars` to use Azure Cosmos DB for Apache Gremlin (one graph per product, partition key `/pk`, autoscale RU/s) in place of the single Gremlin Server container. Upload `rag-sources.yaml` to the `inbox` file share. For self-hosted open models on GPUs, see `infra/azure/gpu/README.md`.
-
-**Prerequisites:** [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), [Terraform](https://developer.hashicorp.com/terraform/install) 1.6+, and Contributor + User Access Administrator (or Owner) on the target subscription, because the deployment assigns roles to the app's identity. A Microsoft Foundry (or Azure OpenAI) resource with at least one chat deployment.
-
-**Step 1: sign in**
-```bash
-az login
-az account set --subscription "<subscription-id>"
-# first time in a subscription:
-az provider register --namespace Microsoft.App
-az provider register --namespace Microsoft.OperationalInsights
-az provider register --namespace Microsoft.DBforPostgreSQL
-az provider register --namespace Microsoft.ContainerRegistry
-```
-
-**Step 2: configure**
-```bash
-cp infra/azure/terraform.tfvars.example infra/azure/terraform.tfvars
-```
-Fill in at least:
-
-| Setting | Where to find it |
+| Guide | What it covers |
 |---|---|
-| `subscription_id` | `az account show --query id -o tsv` |
-| `foundry_base_url` | Foundry portal → your resource → endpoint, ending in `/openai/v1` |
-| `llm_model` | The **deployment** name of your chat model |
-| `foundry_resource_id` | `az cognitiveservices account show -n <resource> -g <rg> --query id -o tsv`. The app's managed identity gets the `foundry_role` on it, so no API key is needed |
-| `location` | e.g. `centralindia`, `westeurope`, `eastus2` |
+| **[Azure](docs/deploy/azure.md)** | Container Apps + PostgreSQL, **Cosmos DB for Apache Gremlin** (one graph per product), **Key Vault** for every secret, one **managed identity** for Microsoft Foundry, **Azure AI Search** and Key Vault, Entra ID sign-in, onboarding your indexes, operations, costs, security checklist |
+| **[AWS](docs/deploy/aws.md)** | ECS Fargate + ALB, RDS PostgreSQL, **Amazon Neptune**, Secrets Manager, task-role access to Bedrock and **OpenSearch**, `rag-sources.yaml` in S3, ECS Exec for the batch CLI |
+| **[SSO: OIDC or SAML](docs/deploy/sso.md)** | Entra ID, Okta, Ping, ADFS, Keycloak, Cognito; **native SAML 2.0** with full signature / audience / replay checks; group → role mapping |
+| **[Onboard a new RAG index](docs/deploy/onboard-index.md)** | 9-step checklist: index requirements, access, YAML entry, pilot, cost, full run, verification |
+| [GPU models on AKS](infra/azure/gpu/README.md) | gpt-oss-120b / DeepSeek-V3.2 on your own GPUs for bulk extraction |
 
-**Step 3: deploy**
-```bash
-./deploy/azure.sh            # asks for confirmation; AUTO_APPROVE=1 ./deploy/azure.sh to skip
-```
-What it does:
-1. Creates the container registry and the app's managed identity.
-2. Builds the `api`, `web` and `gremlin` images in Azure with `az acr build`.
-3. Creates PostgreSQL, Azure Files shares (`graphdata`, `inbox`, `ontocache`), the Container Apps environment and the four apps.
-
-**Step 4: open it**
-```bash
-terraform -chdir=infra/azure output url              # https://web.<random>.<region>.azurecontainerapps.io
-terraform -chdir=infra/azure output -raw admin_password
-```
-Sign in as `admin`. On the Ingest page, the LLM box should show `foundry` with your deployment name.
-
-**Step 5: bulk documents (optional).** Upload PDFs or DITA folders to the `inbox` Azure Files share (Portal → storage account → File shares → inbox, or `az storage file upload-batch`). They appear on **Ingest → Bulk auto-build**.
-
-**Updating:** `git pull && ./deploy/azure.sh`. New images are tagged with the git commit, and Container Apps rolls out a new revision with no downtime for `web` and `api`.
-
-**Notes**
-- `gremlin` runs as a single replica and saves the graph to Azure Files when it stops. If that file is ever lost or damaged, the monitor agent spots it ("graph out of sync") and queues a rebuild from Postgres automatically. You can also run `rebuild-graph` yourself.
-- For production: put PostgreSQL on a private VNet (the template allows Azure services through its firewall for simplicity), restrict `allowed_cidrs`, and use `postgres_sku = "GP_Standard_D2ds_v5"`. For very large graphs, run Gremlin on JanusGraph/AKS, or keep the graph on Neptune.
-- Azure Cosmos DB's Gremlin API isn't supported: it doesn't accept the Gremlin bytecode GraphBuilder uses.
-
-### 10b. AWS: Amazon Neptune + ECS + Bedrock
-
-**Prerequisites:** [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), [Terraform](https://developer.hashicorp.com/terraform/install) 1.6+, Docker, and an existing VPC with 2+ private subnets (NAT gateway or VPC endpoints for ECR, Secrets Manager, CloudWatch Logs and Bedrock) and 2+ public subnets. Enable access to your chosen models in the Bedrock console.
-
-**Step 1: sign in**
-```bash
-aws configure            # or: aws sso login --profile <profile> && export AWS_PROFILE=<profile>
-aws sts get-caller-identity
-```
-
-**Step 2: configure**
-```bash
-cp infra/aws/terraform.tfvars.example infra/aws/terraform.tfvars
-```
-Fill in at least:
-
-| Setting | Where to find it |
-|---|---|
-| `region` | e.g. `ap-south-1` |
-| `vpc_id`, `private_subnet_ids`, `public_subnet_ids` | VPC console, or `aws ec2 describe-subnets --filters Name=vpc-id,Values=<vpc>` |
-| `llm_model` | A Bedrock model id enabled in your account |
-| `certificate_arn` | An ACM certificate for HTTPS (recommended; empty = HTTP) |
-| `neptune_min_ncu` / `neptune_max_ncu` | Neptune Serverless capacity range (1–16 is a good start) |
-
-**Step 3: deploy**
-```bash
-./deploy/aws.sh              # AUTO_APPROVE=1 ./deploy/aws.sh to skip confirmations
-```
-What it does:
-1. Creates the ECR repositories.
-2. Builds and pushes the `api` and `web` images.
-3. Creates Neptune (cluster + serverless instance, IAM auth), RDS PostgreSQL, Secrets Manager entries, ECS services (`api`, `worker`, `web`) and the load balancer (`/api/*` → api, everything else → web).
-
-The first run takes about 20–30 minutes, mostly Neptune and RDS.
-
-**Step 4: open it**
-```bash
-terraform -chdir=infra/aws output url
-terraform -chdir=infra/aws output -raw admin_password
-```
-
-**Updating:** `git pull && ./deploy/aws.sh`. ECS rolls the services to the new image, with automatic rollback if they fail health checks.
-
-**Notes**
-- Neptune is only reachable inside the VPC. The app connects with IAM (SigV4) using the ECS task role; no database password exists.
-- **Moving an existing workspace to Neptune** (e.g. from a local or Azure Gremlin graph): point the app's database at the same Postgres data, then run `python -m graphbuilder.cli rebuild-graph --ws <ws>` (or **Graph → Rebuild**). All approved facts are replayed into Neptune with their provenance.
-- Other models on AWS: set `llm_provider` / `llm_model`, and pass keys via `extra_env` or Secrets Manager. For example, use Microsoft Foundry from AWS with `llm_provider = "foundry"` and `extra_env = { GB_FOUNDRY_BASE_URL = "…" }`.
+The short version: fill in `infra/<cloud>/terraform.tfvars`, then run `./deploy/azure.sh` or `./deploy/aws.sh`.
+PostgreSQL keeps every approved fact with its provenance, so any graph store can be rebuilt from it
+(`rebuild-graph`), and moving between Gremlin Server, Cosmos DB and Neptune is safe.
 
 ### Configuration profiles (local Docker)
 
 To run the app locally against cloud models without deploying it, copy a ready-made profile:
 
 ```bash
-./scripts/use-profile.sh azure-foundry     # or: local-ollama | aws-bedrock | hybrid
+./scripts/use-profile.sh azure-foundry     # or: local-ollama | aws-bedrock | hybrid | azure-gpu-vllm | enterprise-mixed | azure-cosmos-enterprise
 # fill in the <placeholders> in .env, then
 docker compose up -d --build
 ```
@@ -785,7 +683,7 @@ See [`config/README.md`](config/README.md) for what each profile does.
 | Monitor shows "Auto-approve is paused" | It detected a hallucination spike | Fix the cause (model / chunk size), then **Resume auto-approve** on the Monitor tab |
 | Azure: app shows "Graph has 0 nodes but N entities are approved" | The Gremlin data on Azure Files was lost or recreated | The monitor queues a rebuild automatically; or **Graph → Rebuild** / `cli rebuild-graph --ws <ws>` |
 | Azure deploy: `AuthorizationFailed` on role assignment | Your account can't assign roles | You need Owner, or User Access Administrator + Contributor, on the subscription |
-| Azure deploy: `MissingSubscriptionRegistration` | Resource providers not registered | Run the `az provider register` commands in [10a](#10a-azure-container-apps--gremlin--microsoft-foundry) |
+| Azure deploy: `MissingSubscriptionRegistration` | Resource providers not registered | Run the `az provider register` loop in [the Azure guide](docs/deploy/azure.md#1-get-the-code-and-sign-in) |
 | AWS deploy: ECS tasks stuck in PENDING / image pull errors | Private subnets can't reach ECR | Add a NAT gateway or VPC endpoints for ECR (api + dkr), S3, Secrets Manager and CloudWatch Logs |
 | AWS: Bedrock `AccessDeniedException` | Model access not enabled | Bedrock console → Model access → enable the model in `llm_model` |
 | Graph lost after restart (no Docker) | The default graph backend is in-memory | Use Docker, or `GB_GRAPH_BACKEND=gremlin` with a Gremlin Server |
@@ -807,7 +705,6 @@ CI (GitHub Actions) runs the backend tests (including graph-store contract tests
 | DB migrations | Add Alembic before the first production schema change |
 | Search at scale | Done for Azure (`GB_ENTITY_SEARCH=azure_search`); an OpenSearch entity backend for AWS is next |
 | Cosmos DB Gremlin | Adapter tested against a fake that speaks Cosmos' JSON shape; run `rag cosmos-check` against your account before the first big load |
-| UI login | OIDC PKCE login (currently paste a token) |
 | Scanned PDFs | Add OCR (Textract / Tesseract) |
 
 ---

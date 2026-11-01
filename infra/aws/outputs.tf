@@ -41,3 +41,13 @@ output "saml_sp_metadata_url" {
   value       = "${var.public_url != "" ? var.public_url : "${var.certificate_arn == "" ? "http" : "https"}://${aws_lb.this.dns_name}"}/api/auth/saml/metadata"
   description = "Give this URL to your IdP admin when using SAML (entity ID + ACS URL)"
 }
+
+output "app_task_role_arn" {
+  value       = aws_iam_role.app.arn
+  description = "Map this role in OpenSearch fine-grained access control / Serverless data access policies"
+}
+
+output "cli" {
+  value       = "aws ecs execute-command --cluster ${aws_ecs_cluster.this.name} --container api --interactive --task $(aws ecs list-tasks --cluster ${aws_ecs_cluster.this.name} --service-name api --query 'taskArns[0]' --output text) --command \"python -m graphbuilder.cli rag list\""
+  description = "Run GraphBuilder CLI commands inside the api container"
+}

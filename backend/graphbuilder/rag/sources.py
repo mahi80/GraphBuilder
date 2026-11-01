@@ -111,10 +111,22 @@ class SourcesFile(BaseModel):
 
 
 def load_sources(path: str | Path) -> SourcesFile:
-    p = Path(path)
-    if not p.exists():
-        raise FileNotFoundError(f"RAG sources file not found: {p} (set GB_RAG_SOURCES_FILE)")
-    text = p.read_text()
+    """From a file path, or s3://bucket/key (read with the task role on AWS)."""
+    spath = str(path)
+    if spath.startswith("s3://"):
+        import boto3
+
+        bucket, _, key = spath[5:].partition("/")
+        try:
+            text = boto3.client("s3").get_object(Bucket=bucket, Key=key)["Body"].read().decode()
+        except Exception as e:
+            raise FileNotFoundError(f"RAG sources file not readable: {spath} ({e})") from e
+        p = Path(key)
+    else:
+        p = Path(path)
+        if not p.exists():
+            raise FileNotFoundError(f"RAG sources file not found: {p} (set GB_RAG_SOURCES_FILE)")
+        text = p.read_text()
     if p.suffix.lower() in (".yaml", ".yml"):
         import yaml
 
