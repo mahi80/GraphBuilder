@@ -576,7 +576,7 @@ Qwen is the most reliable small model for JSON extraction. Measure quality with 
 
 ### Export as an OKF bundle (Open Knowledge Format)
 
-[OKF v0.2](https://github.com/google/kc) is a plain-Markdown format agents can read with no graph database: a folder of
+[OKF v0.2](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) is a plain-Markdown format agents can read with no graph database: a folder of
 `.md` files with YAML frontmatter. GraphBuilder writes one page per class, per relation type and per reviewed entity:
 
 ```
