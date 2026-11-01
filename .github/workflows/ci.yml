@@ -30,6 +30,9 @@ jobs:
         env:
           GB_TEST_GREMLIN_URL: ws://localhost:8182/gremlin
         run: pytest -q -rs
+      - name: Gremlin logs on failure
+        if: failure()
+        run: docker logs gremlin 2>&1 | tail -80
 
   frontend:
     runs-on: ubuntu-latest
