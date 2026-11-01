@@ -3,14 +3,7 @@
 import { useEffect, useRef } from 'react';
 import type { Core } from 'cytoscape';
 import { GEdge, GNode, VIEW_COLORS } from '@/lib/api';
-
-const PALETTE = ['#2563eb', '#16a34a', '#d97706', '#db2777', '#0891b2', '#7c3aed', '#65a30d', '#ea580c', '#475569', '#be123c'];
-
-function colorFor(cls: string) {
-  let h = 0;
-  for (let i = 0; i < cls.length; i++) h = (h * 31 + cls.charCodeAt(i)) >>> 0;
-  return PALETTE[h % PALETTE.length];
-}
+import { colorFor } from '@/lib/colors';
 
 type Props = {
   nodes: GNode[];

@@ -337,6 +337,26 @@ class GremlinGraphStore(GraphStore):
         edges = [e for e in (_edge_from_map(m) for m in emaps) if e.source in ids and e.target in ids]
         return Subgraph(nodes=nodes, edges=edges)
 
+    def nodes_of_classes(self, ws: str, classes: list[str], limit: int) -> list[GraphNode]:
+        def run(g):
+            t = g.V().has("_ws", ws)
+            if classes:
+                t = t.hasLabel(*classes)
+            return t.limit(limit).project("id", "label", "name").by(T.id).by(T.label).by(
+                __.coalesce(__.values("_name"), __.constant(""))).toList()
+        return [GraphNode(id=str(m["id"]), class_name=str(m["label"]), name=str(m["name"]))
+                for m in self._run(run)]
+
+    def edges_among(self, ws: str, ids: list[str]) -> list[GraphEdge]:
+        keep, out = set(ids), []
+        for i in range(0, len(ids), 500):
+            part = ids[i:i + 500]
+            rows = self._run(lambda g, part=part: g.V(*part).outE().project("id", "label", "s", "t")
+                             .by(T.id).by(T.label).by(__.outV().id_()).by(__.inV().id_()).toList())
+            out += [GraphEdge(id=str(r["id"]), relation=str(r["label"]), source=str(r["s"]), target=str(r["t"]))
+                    for r in rows if str(r["t"]) in keep]
+        return out
+
     def stats(self, ws: str) -> dict[str, Any]:
         by_class = self._run(lambda g: g.V().has("_ws", ws).groupCount().by(T.label).next())
         by_rel = self._run(lambda g: g.E().has("_ws", ws).groupCount().by(T.label).next())

@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from . import __version__
@@ -54,6 +55,7 @@ def create_app() -> FastAPI:
     s = get_settings()
     app = FastAPI(title="GraphBuilder", version=__version__, lifespan=lifespan,
                   docs_url="/api/docs", openapi_url="/api/openapi.json")
+    app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=5)   # big graph/skeleton payloads
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in s.cors_origins.split(",") if o.strip()],
                        allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
 

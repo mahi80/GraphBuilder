@@ -732,6 +732,33 @@ def graph_rebuild(clear: bool = False, ws: str = Depends(workspace), s: Session 
     return {"job_id": jobs.enqueue(s, ws, "rebuild_graph", {"clear": clear}, p.sub).id}
 
 
+@router.get("/workspaces/{ws}/graph/overview")
+def graph_overview(ws: str = Depends(workspace), s: Session = Depends(get_session),
+                   store: GraphStore = Depends(store_dep), _: Principal = Depends(require("viewer"))):
+    """Class-level map of the whole graph: one node per class (entity count), one edge per relation type (edge
+    count, drawn between its ontology domain and range). Cheap at any size: two group-by counts."""
+    _, onto = onto_svc.get_active(s, ws)
+    st = store.stats(ws)
+    by_class, by_rel = st.get("by_class", {}), st.get("by_relation", {})
+    edges = [{"relation": r.name, "source": r.domain, "target": r.range, "count": int(by_rel[r.name]),
+              "view": r.view} for r in onto.relations if by_rel.get(r.name)]
+    used = {c for c, n in by_class.items() if n} | {x for e in edges for x in (e["source"], e["target"])}
+    nodes = [{"class_name": c.name, "label": c.label or c.name, "count": int(by_class.get(c.name, 0)),
+              "parent": c.parent} for c in onto.classes if c.name in used]
+    known = {c.name for c in onto.classes}
+    nodes += [{"class_name": c, "label": c, "count": int(n), "parent": None}
+              for c, n in by_class.items() if n and c not in known]       # classes no longer in the ontology
+    return {"nodes": nodes, "edges": edges, "total_nodes": st.get("nodes", 0), "total_edges": st.get("edges", 0)}
+
+
+@router.get("/workspaces/{ws}/graph/skeleton")
+def graph_skeleton(classes: str = "", limit: int = Query(20000, ge=1, le=100000), neighbors: bool = False,
+                   ws: str = Depends(workspace), store: GraphStore = Depends(store_dep),
+                   _: Principal = Depends(require("viewer"))):
+    """Ids, names, classes and edges only (no properties) for the large-graph canvas."""
+    return store.skeleton(ws, [c for c in classes.split(",") if c.strip()], limit=limit, neighbors=neighbors)
+
+
 @router.get("/workspaces/{ws}/graph/export")
 def graph_export(format: Literal["json", "ttl"] = "json", limit: int = Query(5000, le=50000),
                  ws: str = Depends(workspace), s: Session = Depends(get_session),

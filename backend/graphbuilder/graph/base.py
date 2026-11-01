@@ -68,6 +68,34 @@ class Subgraph(BaseModel):
     result_ids: list[str] = Field(default_factory=list)
 
 
+class LightNode(BaseModel):
+    """What a big canvas needs per node: no properties or provenance (those load on click)."""
+
+    id: str
+    class_name: str
+    name: str
+
+
+class LightEdge(BaseModel):
+    source: str
+    target: str
+    relation: str
+
+
+class Skeleton(BaseModel):
+    nodes: list[LightNode] = Field(default_factory=list)
+    edges: list[LightEdge] = Field(default_factory=list)
+    truncated: bool = False
+
+
+def to_skeleton(nodes: list[GraphNode], edges: list[GraphEdge], limit: int) -> Skeleton:
+    ids = {n.id for n in nodes}
+    return Skeleton(nodes=[LightNode(id=n.id, class_name=n.class_name, name=n.name) for n in nodes],
+                    edges=[LightEdge(source=e.source, target=e.target, relation=e.relation)
+                           for e in edges if e.source in ids and e.target in ids],
+                    truncated=len(nodes) >= limit)
+
+
 def node_id(workspace_id: str, class_root: str, norm_name: str) -> str:
     h = hashlib.sha256(f"{workspace_id}|{class_root}|{norm_name}".encode()).hexdigest()[:24]
     return f"n_{h}"
@@ -133,6 +161,32 @@ class GraphStore(ABC):
 
     @abstractmethod
     def clear(self, ws: str) -> None: ...
+
+    def nodes_of_classes(self, ws: str, classes: list[str], limit: int) -> list[GraphNode]:
+        """Up to `limit` nodes whose class is in `classes` (all classes when empty). Stores override with a
+        server-side label filter; this default scans an export."""
+        got = self.export(ws, limit if not classes else max(limit * 20, 100_000)).nodes
+        return [n for n in got if not classes or n.class_name in classes][:limit]
+
+    def edges_among(self, ws: str, ids: list[str]) -> list[GraphEdge]:
+        """Edges whose both ends are in `ids` (stores override with batched out-edge queries)."""
+        keep = set(ids)
+        sub = self.neighborhood(ws, ids, depth=1, limit=len(ids) * 50 + 1)
+        return [e for e in sub.edges if e.source in keep and e.target in keep]
+
+    def skeleton(self, ws: str, classes: list[str] | None = None, limit: int = 20_000,
+                 neighbors: bool = False) -> Skeleton:
+        """Ids, names, classes and edges only, for the large-graph canvas (properties load on click).
+
+        With `neighbors`, nodes of the chosen classes are joined by their 1-hop neighbours (still capped at limit)."""
+        nodes = {n.id: n for n in self.nodes_of_classes(ws, list(classes or []), limit)}
+        if neighbors and nodes and len(nodes) < limit:
+            sub = self.neighborhood(ws, list(nodes)[:5000], depth=1, limit=limit)
+            for n in sub.nodes:
+                if len(nodes) >= limit:
+                    break
+                nodes.setdefault(n.id, n)
+        return to_skeleton(list(nodes.values()), self.edges_among(ws, list(nodes)), limit)
 
     def bulk_upsert(self, ws: str, nodes: list[GraphNode], edges: list[GraphEdge]) -> dict[str, int]:
         """Write many elements; stores override this with parallel / batched writes."""

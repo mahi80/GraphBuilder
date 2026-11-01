@@ -165,6 +165,20 @@ class MemoryGraphStore(GraphStore):
         edges = [e for e in self._e(ws).values() if e.source in ids and e.target in ids]
         return Subgraph(nodes=nodes, edges=edges)
 
+    def nodes_of_classes(self, ws: str, classes: list[str], limit: int) -> list[GraphNode]:
+        want = set(classes)
+        out = []
+        for n in self._n(ws).values():
+            if not want or n.class_name in want:
+                out.append(n)
+                if len(out) >= limit:
+                    break
+        return out
+
+    def edges_among(self, ws: str, ids: list[str]) -> list[GraphEdge]:
+        keep = set(ids)
+        return [e for e in self._e(ws).values() if e.source in keep and e.target in keep]
+
     def stats(self, ws: str) -> dict[str, Any]:
         return {
             "nodes": len(self._n(ws)),

@@ -322,6 +322,16 @@ class CosmosGremlinGraphStore(GraphStore):
         edges = [e for e in self._edges_of(ws, list(ids), "out") if e.target in ids]
         return Subgraph(nodes=nodes, edges=edges)
 
+    def nodes_of_classes(self, ws: str, classes: list[str], limit: int) -> list[GraphNode]:
+        args = {f"c{k}": c for k, c in enumerate(classes)}
+        label = f".hasLabel({', '.join(args)})" if args else ""
+        return [parse_vertex(d) for d in self.q(ws, f"g.V().has('_ws', ws){label}.limit({int(limit)})", ws=ws, **args)
+                if isinstance(d, dict)]
+
+    def edges_among(self, ws: str, ids: list[str]) -> list[GraphEdge]:
+        keep = set(ids)
+        return [e for e in self._edges_of(ws, ids, "out") if e.target in keep]
+
     def stats(self, ws: str) -> dict[str, Any]:
         def grouped(script: str) -> dict[str, int]:
             got = self.q(ws, script, ws=ws)
