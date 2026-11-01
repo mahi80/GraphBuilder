@@ -64,7 +64,7 @@ flowchart LR
 | 5 | **Verify** | Each fact has to quote its evidence word for word, and the quote is checked against the source. Classes, properties, dates, numbers and relation directions are validated against the ontology | Made-up facts are flagged; invalid ones can't be approved |
 | 6 | **Resolve** | "HDFC Bank Ltd" = "HDFC Bank Limited" = "HDFC Bank"; "SBI" = "State Bank of India" | One node per real-world thing |
 | 7 | **Review** | You see each proposed fact next to its highlighted source text, then approve, edit or reject it. Bulk-approve the clean ones | A person stays in control |
-| 8 | **Graph** | Approved facts are written to Neptune / Gremlin with provenance (quote, document, approver) on every node and edge | Auditable knowledge |
+| 8 | **Graph** | Approved facts are written to Neptune, Azure Cosmos DB for Gremlin or Gremlin Server, with provenance (quote, document, approver) on every node and edge | Auditable knowledge |
 | 9 | **Use** | Explore the graph visually, ask questions (answers cite facts like `[F3]`), run structured queries, export OWL / SHACL / RDF or an [OKF bundle](#export-as-an-okf-bundle-open-knowledge-format) | Answers you can check |
 
 Every action is written to an **audit log**, and LLM token usage is tracked per task. The **build monitor agent** ([section 3](#build-monitor-agent)) checks every build in the background.
@@ -158,12 +158,43 @@ Data lives in Docker volumes: `pgdata` (Postgres) and `graphdata` (graph). The l
 | **Step tracker** | The bar under the header lights up as you go: Ontology → Documents → Review → Graph → Ask, and highlights the next step |
 | **Home** | Create a workspace (for example `kyc-pilot`) and choose **seed: bfsi** or an empty ontology. Workspaces are isolated from each other |
 | **Ingest** | Drop files or paste text, then **Extract**. Watch the job progress. The LLM box shows which model handles each task and warns if one isn't pulled |
+| **AI Search** | Turn existing Azure AI Search / OpenSearch indexes into a graph in four steps: connect, sync (live progress: chunks read, speed, time left), build (size, dedup savings and LLM hours first, then pilot / latest / all versions) and push & test (chatbot context tester). See [section 6](#6-connect-an-existing-rag-chatbot-azure-ai-search--opensearch-at-scale) |
+| **Data** | Connect a database or OpenMetadata catalogue, map tables to classes, generate W3C R2RML and load the rows. See [section 5](#5-structured-databases--openmetadata--ontology--r2rml) |
 | **Review** | Proposed facts with confidence bars. ✓ verified = the quote was found in the source. Click a row (or move with `j`/`k`) to see the highlighted source text. Approve with ✓ or `a`, reject with ✗ or `r`, select with `x`, edit with `e`. **Select clean** picks every verified, error-free fact for bulk approval. Notifications confirm each action |
 | **Ontology** | View classes and relations; **Import** FIBO / OWL / JSON-LD (preview first); **Learn from documents** to get suggested additions; edit the JSON; export OWL, SHACL or an OKF bundle (optionally for one product/version); version history |
-| **Graph** | Opens with the whole graph when it's small. Search, toggle classes on and off, hover to highlight neighbours, double-click to expand, **Fit view**, click a node or edge to see its provenance; ask structured questions ("Which regulator regulates HDFC Bank?"). Three modes: **Explore** (above), **Overview** (one dot per class, one line per relation type with counts; works at any size), **Large view** (WebGL, sigma.js, up to 100k nodes; only names and classes load, properties and provenance load when you click a node) |
+| **Graph** | Three modes. **Explore**: search, toggle classes, hover to highlight neighbours, double-click to expand, click a node or edge for its provenance, ask structured questions ("Which regulator regulates HDFC Bank?"). **Overview**: one dot per class and one line per relation type, with counts; instant at any graph size. **Large view**: WebGL (sigma.js) for up to 100k nodes; only names and classes load, properties and provenance load when you click a node |
 | **Ask** | Click a suggested question (built from your graph) or type your own. Every claim cites `[F#]`; hover a citation for the source quote. The subgraph used for the answer is drawn on the right |
 | **Monitor** | Problems the build monitor found, newest and most severe first: what went wrong, the likely cause (written by the LLM), the suggested fix, and any automatic fix already applied. One-click actions (restore ontology version, resume auto-approve). The tab shows a red badge, and new problems pop up wherever you are in the app |
 | **Audit** | Who did what and when, plus LLM calls and tokens per task |
+
+### Export as an OKF bundle (Open Knowledge Format)
+
+[OKF v0.2](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) is a plain-Markdown format agents can read with no graph database: a folder of
+`.md` files with YAML frontmatter. GraphBuilder writes one page per class, per relation type and per reviewed entity:
+
+```
+index.md                      okf_version: "0.2"
+log.md                        review history (audit trail), newest first
+ontology/classes/Part.md      type: Ontology Class   — parent, schema table, allowed relations, entity count
+ontology/relations/usedBy.md  type: Ontology Relation — domain, range, inverse
+entities/Part/igx-loader.md   type: Part — properties, relations, evidence quotes with footnotes
+```
+
+- **Typed relations.** OKF links carry no type, so each entity also lists
+  `relations: [{relation, direction, target, confidence}]` in its frontmatter. The edge type is kept, and the body
+  still has ordinary links for people and link-graph tools.
+- **Provenance.** `sources:` points at the chatbot's own chunk URL (title = breadcrumb). Each evidence quote has a
+  `[^source-id]` footnote. `verified:` shows who approved the fact (`human:<reviewer>`).
+- **Scope.** `applies_to:` lists every product/version the fact was found in. Pass a product and/or version to
+  export only that slice; sources outside it are left out.
+
+```bash
+# UI: Ontology → Export → OKF bundle: pick a product / version (or all), check the summary, Download .zip
+curl -o tc-2412-okf.zip "$GB/api/workspaces/tc/export/okf?product=Teamcenter&version=2412"
+python -m graphbuilder.cli export --ws tc --format okf --product Teamcenter --version 2412 -o tc-okf/   # or -o x.zip
+```
+
+The CLI checks the bundle against OKF §11 conformance (every page has a `type`) and reports any `/link` that doesn't resolve.
 
 ### Build monitor agent
 
@@ -383,7 +414,7 @@ The test suite runs the generated R2RML through **Morph-KGC** and checks it yiel
 Already have a RAG chatbot over chunked docs, with `chunk_id`, `parent_id`, URL, breadcrumb, product and version on each chunk? GraphBuilder **reads those indexes directly**, keeps **your chunk ids**, builds a governed graph from them, and gives the chatbot one extra API call that returns verified facts and related chunks. The chatbot, its index and its embeddings stay as they are.
 
 ```
- 50 Azure AI Search / OpenSearch indexes ──stream (chunk_id, url, breadcrumb, product, version)──▶ GraphBuilder
+ 50–100+ AI Search / OpenSearch indexes ──stream (chunk_id, url, breadcrumb, product, version)──▶ GraphBuilder
    (your vectors stay where they are)          dedup across versions · resumable batch · PII masked
                                                          │ extraction (vLLM on Azure GPUs / Azure OpenAI / Bedrock)
                                                          ▼ review + auto-approve
@@ -403,7 +434,7 @@ Already have a RAG chatbot over chunked docs, with `chunk_id`, `parent_id`, URL,
 | 4. Fuse | Chunks found by the index and chunks that support graph facts are merged with RRF; chunks found by both rank highest |
 | 5. Return | Facts with the products/versions they're documented for, chunk refs (**your** index + chunk id + URL + breadcrumb), a ready-to-paste prompt block |
 
-**In the app:** the **AI Search** tab walks through four steps, each with its own status: **1 Connect indexes** (what's configured in `rag-sources.yaml` and which graph each feeds), **2 Sync chunks** (per index or all; picks up new, changed and deleted chunks), **3 Build the graph** (size, dedup savings and estimated LLM hours before any model runs; pilot / latest / all versions; live extraction progress and review backlog), **4 Push & test retrieval** (graph store, push entities to AI Search when entity search runs there, and a **chatbot context tester** showing the facts and fused chunks your chatbot would receive).
+**In the app:** the **AI Search** tab walks through four steps, each with its own status: **1 Connect indexes** (what's configured in `rag-sources.yaml` and which graph each feeds), **2 Sync chunks** (per index or all; live progress with chunks read, speed and time left; picks up new, changed and deleted chunks; resumes after a reload), **3 Build the graph** (size, dedup savings and estimated LLM hours before any model runs; pilot / latest / all versions; live extraction progress and review backlog), **4 Push & test retrieval** (graph store, push entities to AI Search when entity search runs there, and a **chatbot context tester** showing the facts and fused chunks your chatbot would receive).
 
 **Setup**
 1. Copy `config/rag-sources.example.yaml` to `config/rag-sources.yaml`. List your indexes: field names, product, version, which workspace (graph) each goes to, and `vector_field` to reuse your embeddings at query time. Azure AI Search, Amazon OpenSearch (managed or Serverless, SigV4) and JSONL exports from any other vector store are supported.
@@ -457,7 +488,17 @@ Cross-product questions (NX ↔ Teamcenter): `POST /api/rag/context {"workspaces
 | Workers | Extraction scales linearly with workers × GPU throughput |
 | Cosmos RU/s | Raise autoscale RU/s for the initial graph load, lower it afterwards |
 
-**One graph per product or per index?** Put all versions of a product in one workspace: dedup works across versions and version becomes a filter. Fifty separate graphs work too, but cross-version dedup and cross-index graph links are lost (use the fan-out endpoint for cross-product questions).
+**Many products (e.g. 100+ indexes across Teamcenter, NX, Capital, Polarion, Designcenter).** Don't build one graph or
+one ontology per index. Group by product line and treat version as a filter:
+
+| Decision | Recommendation |
+|---|---|
+| Graphs | One workspace (one Cosmos graph) **per product line**, all its versions inside; about 5–10 graphs, not 100. Dedup and version filters work across versions |
+| Index → graph | One `rag-sources.yaml` entry per index with its `product`, `version` and `workspace` |
+| Ontology | One shared **core PLM ontology** (Product, Version, Task, Feature, Preference, Component, Client, ErrorMessage, Role, API …) plus a small extension per product (Teamcenter: BusinessObject, Workflow; NX: Command, Part; Capital: Harness, Wire, Connector; Polarion: WorkItem, Requirement, TestCase) |
+| Building it | Sample ~200 chunks per product across its top breadcrumb sections → **Learn from documents** proposes classes and relations → review and merge into the core → pilot extraction → lock the version |
+| Cross-product links | Integrations (NX ↔ Teamcenter, Polarion ↔ Teamcenter …) in a small `plm-master` graph; questions that span products use the fan-out endpoint (`/api/rag/context` with several workspaces) |
+| Rollout | Start with the two most connected products (e.g. Teamcenter and NX), latest versions first; add the others one at a time |
 
 **Cosmos DB for Apache Gremlin notes.** Cosmos accepts Gremlin as text scripts only (no bytecode), so GraphBuilder's Cosmos adapter sends parameterized scripts using only the steps Cosmos supports. It sets a hashed `/pk` partition key on every vertex and retries `429` throttling with Cosmos' retry-after. Create graph containers with partition key path `/pk` (the Azure Terraform does this). Microsoft recommends driver 3.4.x for Cosmos and GraphBuilder ships 3.7, so run `python -m graphbuilder.cli rag cosmos-check --ws <workspace>` once against your account to confirm writes, reads and traversals work. Cosmos Gremlin has no full-text or vector search, which is why entity search runs in Postgres or Azure AI Search.
 
@@ -572,35 +613,6 @@ All settings are environment variables named `GB_*`. Put them in `.env`; see `.e
 Qwen is the most reliable small model for JSON extraction. Measure quality with `python -m graphbuilder.evals backend/evals/gold_bfsi.jsonl`.
 
 ---
-
-### Export as an OKF bundle (Open Knowledge Format)
-
-[OKF v0.2](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) is a plain-Markdown format agents can read with no graph database: a folder of
-`.md` files with YAML frontmatter. GraphBuilder writes one page per class, per relation type and per reviewed entity:
-
-```
-index.md                      okf_version: "0.2"
-log.md                        review history (audit trail), newest first
-ontology/classes/Part.md      type: Ontology Class   — parent, schema table, allowed relations, entity count
-ontology/relations/usedBy.md  type: Ontology Relation — domain, range, inverse
-entities/Part/igx-loader.md   type: Part — properties, relations, evidence quotes with footnotes
-```
-
-- **Typed relations.** OKF links carry no type, so each entity also lists
-  `relations: [{relation, direction, target, confidence}]` in its frontmatter. The edge type is kept, and the body
-  still has ordinary links for people and link-graph tools.
-- **Provenance.** `sources:` points at the chatbot's own chunk URL (title = breadcrumb). Each evidence quote has a
-  `[^source-id]` footnote. `verified:` shows who approved the fact (`human:<reviewer>`).
-- **Scope.** `applies_to:` lists every product/version the fact was found in. Pass a product and/or version to
-  export only that slice; sources outside it are left out.
-
-```bash
-# UI: Ontology → Export → OKF bundle (.zip), with optional product / version
-curl -o tc-2412-okf.zip "$GB/api/workspaces/tc/export/okf?product=Teamcenter&version=2412"
-python -m graphbuilder.cli export --ws tc --format okf --product Teamcenter --version 2412 -o tc-okf/   # or -o x.zip
-```
-
-The CLI checks the bundle against OKF §11 conformance (every page has a `type`) and reports any `/link` that doesn't resolve.
 
 ## 9. Open ontology library & your own OWL
 
@@ -734,6 +746,9 @@ CI (GitHub Actions) runs the backend tests (including graph-store contract tests
 | Search at scale | Done for Azure (`GB_ENTITY_SEARCH=azure_search`); an OpenSearch entity backend for AWS is next |
 | Cosmos DB Gremlin | Adapter tested against a fake that speaks Cosmos' JSON shape; run `rag cosmos-check` against your account before the first big load |
 | Scanned PDFs | Add OCR (Textract / Tesseract) |
+| PLM ontologies | Starter core PLM ontology + per-product extensions; importers for the Teamcenter BMIDE data model and OSLC (Polarion) |
+| Very large views | Server-side precomputed layouts for whole-graph views beyond 100k nodes (the WebGL view lays out in the browser) |
+| Preview GIF | `docs/demo/preview.gif` predates the AI Search tab and the big-graph views |
 
 ---
 
