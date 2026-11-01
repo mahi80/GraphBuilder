@@ -29,6 +29,7 @@ services:
       GB_GREMLIN_URL: ws://gremlin:8182/gremlin
       GB_INLINE_WORKER: "false"
       GB_CORS_ORIGINS: http://localhost:3000
+    extra_hosts: ["host.docker.internal:host-gateway"]  # reach Ollama running in WSL / on the host
     ports: ["8000:8000"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -38,6 +39,7 @@ services:
     build: ./backend
     command: ["python", "-m", "graphbuilder.worker"]
     healthcheck: { disable: true }
+    extra_hosts: ["host.docker.internal:host-gateway"]
     env_file: .env
     environment:
       GB_DATABASE_URL: postgresql+psycopg://graphbuilder:graphbuilder@postgres:5432/graphbuilder

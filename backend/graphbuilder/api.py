@@ -70,6 +70,30 @@ def health(s: Session = Depends(get_session), store: GraphStore = Depends(store_
             "graph": graph_ok, "llm_provider": st.llm_provider}
 
 
+@router.get("/llm")
+def llm_info(_: Principal = Depends(require("viewer"))):
+    """Active LLM provider, per-task routing, and (for Ollama) the locally available models."""
+    llm = get_llm()
+    st = get_settings()
+    info: dict[str, Any] = {
+        "provider": st.llm_provider, "default_model": llm.model,
+        "routes": {p: llm.model_for(p) for p in ("extract", "schema", "nlquery", "chat")},
+        "embedding_model": st.embedding_model or None,
+    }
+    if hasattr(llm, "list_models"):
+        try:
+            models = llm.list_models()
+            names = {m["name"] for m in models}
+            info["available_models"] = models
+            wanted = {*info["routes"].values(), *([st.embedding_model] if st.embedding_model else [])}
+            info["missing_models"] = sorted(m for m in wanted
+                                            if m not in names and f"{m}:latest" not in names)
+            info["reachable"] = True
+        except Exception as e:
+            info["reachable"], info["error"] = False, str(e)[:300]
+    return info
+
+
 @router.get("/seeds")
 def seeds(_: Principal = Depends(require("viewer"))):
     return list_seeds()

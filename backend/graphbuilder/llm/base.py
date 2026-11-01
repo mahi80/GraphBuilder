@@ -39,14 +39,19 @@ def _strip_fences(s: str) -> str:
 class LLM(ABC):
     model: str = ""
 
-    def __init__(self, usage_sink=None) -> None:
+    def __init__(self, usage_sink=None, routes: dict[str, str] | None = None) -> None:
         # usage_sink(purpose, model, in_tokens, out_tokens, latency_ms, ok, workspace_id)
         self._usage_sink = usage_sink
+        # per-purpose model overrides, e.g. {"extract": "qwen2.5:7b", "chat": "llama3.1:8b"}
+        self.routes: dict[str, str] = dict(routes or {})
+
+    def model_for(self, purpose: str) -> str:
+        return self.routes.get(purpose) or self.model
 
     @abstractmethod
     def _generate(
         self, system: str, user: str, *, json_schema: dict | None, schema_name: str,
-        temperature: float, max_tokens: int,
+        temperature: float, max_tokens: int, model: str,
     ) -> LLMResult: ...
 
     def embed(self, texts: list[str]) -> list[list[float]] | None:
@@ -57,7 +62,7 @@ class LLM(ABC):
         if self._usage_sink:
             try:
                 self._usage_sink(
-                    purpose, self.model, res.input_tokens if res else 0, res.output_tokens if res else 0,
+                    purpose, self.model_for(purpose), res.input_tokens if res else 0, res.output_tokens if res else 0,
                     int((time.monotonic() - t0) * 1000), ok, ws,
                 )
             except Exception:  # pragma: no cover - usage logging must never break the pipeline
@@ -68,7 +73,7 @@ class LLM(ABC):
         t0 = time.monotonic()
         try:
             res = self._generate(system, user, json_schema=None, schema_name="", temperature=temperature,
-                                 max_tokens=max_tokens)
+                                 max_tokens=max_tokens, model=self.model_for(purpose))
         except Exception:
             self._record(purpose, None, t0, False, workspace_id)
             raise
@@ -88,7 +93,7 @@ class LLM(ABC):
             t0 = time.monotonic()
             try:
                 res = self._generate(system, prompt, json_schema=json_schema, schema_name=schema.__name__,
-                                     temperature=temperature, max_tokens=max_tokens)
+                                     temperature=temperature, max_tokens=max_tokens, model=self.model_for(purpose))
             except Exception:
                 self._record(purpose, None, t0, False, workspace_id)
                 raise

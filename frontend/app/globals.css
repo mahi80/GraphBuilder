@@ -97,3 +97,4 @@ main { padding: 16px; }
   .grid2, .grid2.wide-left, .graph-layout, .onto-cols { grid-template-columns: 1fr; }
   .app header { flex-wrap: wrap; }
 }
+.llm-box { background: #f8fafc; border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-top: 10px; font-size: 13px; }

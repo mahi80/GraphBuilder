@@ -24,12 +24,19 @@ class Settings(BaseSettings):
     aws_region: str = "ap-south-1"
 
     # LLM
-    llm_provider: Literal["bedrock", "openai", "fake"] = "fake"
-    llm_model: str = "anthropic.claude-3-5-sonnet-20240620-v1:0"
+    llm_provider: Literal["bedrock", "openai", "ollama", "fake"] = "fake"
+    llm_model: str = ""  # empty = provider default (see llm.DEFAULT_MODELS)
     embedding_model: str = ""  # empty = lexical retrieval only
     openai_base_url: str = "https://api.openai.com/v1"
     openai_api_key: str = ""
     azure_api_version: str = ""  # set to use Azure OpenAI (base_url = https://<res>.openai.azure.com/openai/deployments/<dep>)
+    # Ollama (local models, e.g. in WSL). From Docker use http://host.docker.internal:11434
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_num_ctx: int = 8192
+    ollama_keep_alive: str = "30m"
+    # Per-task model routing, e.g. "extract=qwen2.5:7b,schema=qwen2.5:7b,nlquery=qwen2.5:7b,chat=llama3.1:8b"
+    # purposes: extract | schema | nlquery | chat
+    llm_model_routes: str = ""
     llm_timeout_s: float = 120.0
     llm_max_retries: int = 2
 

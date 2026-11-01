@@ -14,12 +14,14 @@ export default function IngestPage() {
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [llm, setLlm] = useState<any>(null);
 
   const load = useCallback(async () => {
     const [d, j] = await Promise.all([api<Doc[]>(`/workspaces/${ws}/documents`), api<Job[]>(`/workspaces/${ws}/jobs`)]);
     setDocs(d); setJobs(j);
   }, [ws]);
 
+  useEffect(() => { api('/llm').then(setLlm).catch(() => {}); }, []);
   useEffect(() => { load().catch((e) => setMsg(String(e))); const t = setInterval(() => load().catch(() => {}), 3000); return () => clearInterval(t); }, [load]);
 
   async function upload(files: FileList | null) {
@@ -60,6 +62,16 @@ export default function IngestPage() {
         <textarea rows={10} placeholder="…or paste text" value={text} onChange={(e) => setText(e.target.value)} />
         <button onClick={submitText} disabled={busy || !text.trim()}>Extract</button>
         {msg && <p className="muted">{msg}</p>}
+        {llm && (
+          <div className="llm-box">
+            <b>LLM:</b> {llm.provider}
+            {Object.entries(llm.routes as Record<string, string>).map(([k, v]) => <span key={k} className="tag">{k}: {v}</span>)}
+            {llm.embedding_model && <span className="tag">embed: {llm.embedding_model}</span>}
+            {llm.reachable === false && <div className="err-small">Ollama not reachable: {llm.error}</div>}
+            {llm.missing_models?.length > 0 && <div className="err-small">Not pulled: {llm.missing_models.map((m: string) => `ollama pull ${m}`).join(' · ')}</div>}
+            {llm.provider === 'fake' && <div className="err-small">No LLM configured — set GB_LLM_PROVIDER (e.g. ollama).</div>}
+          </div>
+        )}
         <p className="hint">PII (PAN, Aadhaar, card, phone, email) is redacted before any LLM call. Every extracted fact goes to Review.</p>
       </section>
       <section className="card">

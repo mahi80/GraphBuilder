@@ -28,8 +28,8 @@ def _retry(fn: Callable[[], Any], attempts: int, retry_on: tuple[type[BaseExcept
 
 class BedrockLLM(LLM):
     def __init__(self, model: str, region: str, embedding_model: str = "", max_retries: int = 2,
-                 usage_sink=None) -> None:
-        super().__init__(usage_sink)
+                 usage_sink=None, routes: dict[str, str] | None = None) -> None:
+        super().__init__(usage_sink, routes)
         import boto3
         from botocore.config import Config
 
@@ -40,9 +40,9 @@ class BedrockLLM(LLM):
             config=Config(retries={"max_attempts": max_retries + 1, "mode": "adaptive"}, read_timeout=180),
         )
 
-    def _generate(self, system, user, *, json_schema, schema_name, temperature, max_tokens) -> LLMResult:
+    def _generate(self, system, user, *, json_schema, schema_name, temperature, max_tokens, model) -> LLMResult:
         req: dict[str, Any] = {
-            "modelId": self.model,
+            "modelId": model,
             "system": [{"text": system}],
             "messages": [{"role": "user", "content": [{"text": user}]}],
             "inferenceConfig": {"temperature": temperature, "maxTokens": max_tokens},
@@ -83,8 +83,9 @@ class BedrockLLM(LLM):
 
 class OpenAICompatLLM(LLM):
     def __init__(self, model: str, base_url: str, api_key: str, azure_api_version: str = "",
-                 embedding_model: str = "", timeout: float = 120, max_retries: int = 2, usage_sink=None) -> None:
-        super().__init__(usage_sink)
+                 embedding_model: str = "", timeout: float = 120, max_retries: int = 2, usage_sink=None,
+                 routes: dict[str, str] | None = None) -> None:
+        super().__init__(usage_sink, routes)
         self.model = model
         self.embedding_model = embedding_model
         self._azure = bool(azure_api_version)
@@ -104,14 +105,14 @@ class OpenAICompatLLM(LLM):
 
         return _retry(call, self._retries, (httpx.TransportError,))
 
-    def _generate(self, system, user, *, json_schema, schema_name, temperature, max_tokens) -> LLMResult:
+    def _generate(self, system, user, *, json_schema, schema_name, temperature, max_tokens, model) -> LLMResult:
         body: dict[str, Any] = {
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
         if not self._azure:
-            body["model"] = self.model
+            body["model"] = model
         if json_schema is not None:
             body["response_format"] = {
                 "type": "json_schema",
@@ -147,7 +148,7 @@ class FakeLLM(LLM):
         self.calls: list[tuple[str, str]] = []
         self._embedder = embedder
 
-    def _generate(self, system, user, *, json_schema, schema_name, temperature, max_tokens) -> LLMResult:
+    def _generate(self, system, user, *, json_schema, schema_name, temperature, max_tokens, model) -> LLMResult:
         key = schema_name if json_schema is not None else "text"
         self.calls.append((key, user))
         h = self.handlers.get(key)
