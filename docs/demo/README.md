@@ -3,7 +3,7 @@
 | File | What |
 |---|---|
 | `graphbuilder-walkthrough.mp4` | 5:55 narrated walkthrough (1080p, voice-over, 9.5 MB); chapters below |
-| `poster.jpg` | Play-button thumbnail used in the main README |
+| `poster.jpg` | Play-button thumbnail (fallback if the inline player is removed) |
 | `preview.gif` | Silent 20-second autoplay preview |
 | `narration.json` | Scene-by-scene voice-over script |
 
@@ -22,14 +22,17 @@
 | 4:54 | Graph: explore, class overview, 50k-node large view |
 | 5:32 | Ask questions, citations, audit |
 
-## Getting a true inline player in the GitHub README
+## Inline player in the GitHub README
 
-GitHub only renders an inline video player for videos uploaded through its web editor
-(they get a `https://github.com/user-attachments/assets/…` URL). A video committed to the repo cannot play inline.
+The main README plays this video inline from a GitHub attachment URL
+(`https://github.com/user-attachments/assets/…`). When the video changes, upload the new file the same way:
+
+GitHub only renders an inline video player for videos uploaded through its web editor; a video committed to the
+repo cannot play inline.
 
 1. On GitHub, open `README.md` → ✏️ Edit.
 2. Drag `graphbuilder-walkthrough.mp4` into the editor (max 10 MB; this file is about 9.5 MB).
-3. GitHub inserts a `https://github.com/user-attachments/assets/…` line. Put it on its own line just below the title and commit.
+3. GitHub inserts a `https://github.com/user-attachments/assets/…` line. Replace the old attachment line near the top with it and commit.
 
 That line shows as a video player with a play button, right on the repo page.
 
