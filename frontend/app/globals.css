@@ -222,3 +222,5 @@ a.button.disabled { opacity: .5; pointer-events: auto; cursor: not-allowed; }
 .progress { height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden; margin: 10px 0 4px; }
 .progress > div { height: 100%; background: var(--accent); transition: width .4s; }
 .howto pre { background: #f8fafc; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 12px; }
+.progress.slim { height: 5px; margin: 2px 0 4px; }
+.live-cell { min-width: 260px; }

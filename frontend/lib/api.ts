@@ -13,7 +13,8 @@ export type Candidate = {
   evidence: string; evidence_verified: boolean; document_id: string | null; entity_id: string | null;
   resolved_existing: boolean; reviewer: string; context?: { text: string; page: number | null };
 };
-export type Job = { id: string; kind: string; status: string; progress: number; result: any; error: string; created_at: string };
+export type Job = { id: string; kind: string; status: string; progress: number; result: any; error: string; created_at: string;
+  params?: Record<string, any> };
 export type Fact = { id: string; text: string; element_id: string; sources: Source[] };
 export type Stats = {
   graph: { nodes: number; edges: number; by_class: Record<string, number> };

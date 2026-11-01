@@ -38,7 +38,10 @@ def azure_transport(data, seen):
             docs = [d for d in docs if d["chunk_id"] > last]
         if "skip" in body:
             docs = docs[body["skip"]:]
-        return httpx.Response(200, json={"value": docs[: body["top"]]})
+        out = {"value": docs[: body["top"]]}
+        if body.get("count"):
+            out["@odata.count"] = len(data[idx])
+        return httpx.Response(200, json=out)
     return httpx.MockTransport(handler)
 
 
@@ -64,6 +67,37 @@ def test_azure_import_pages_dedups_and_tracks_deletes(client, monkeypatch):
         row = s.query(ExternalChunk).filter_by(source="tc-2412", external_id="2412-7").one()
         assert (row.product, row.version, row.breadcrumb) == ("Teamcenter", "2412", "Bank docs > Regulation > Topic 7")
     assert e["unique_chunks"] == 2300 and e["dedup_saving"] > 0.45   # gone rows excluded and e["est_hours"] > 0
+
+
+def test_sync_reports_live_progress_with_total(client, monkeypatch):
+    client.post("/api/workspaces", json={"id": "tc", "name": "tc", "seed": "bfsi"})
+    monkeypatch.setenv("GB_AZURE_SEARCH_KEY", "k")
+    data = {"tc-2412": rows("2412", [f"Topic {i}: preference TC_{i}." for i in range(1700)])}
+    seen = []
+    cfg = SourcesFile(endpoint="https://x.search.windows.net", order_by="chunk_id",
+                      indexes=[{"index": "tc-2412", "product": "Teamcenter", "version": "2412", "workspace": "tc"}])
+    ticks = []
+    sync_source("tc", cfg, cfg.indexes[0], "t", client=httpx.Client(transport=azure_transport(data, seen)),
+                progress=ticks.append)
+    assert sum(1 for b in seen if b.get("count")) == 1                 # total asked once, on the first page only
+    assert all(t["total"] == 1700 for t in ticks) and len(ticks) >= 3
+    assert [t["seen"] for t in ticks] == sorted(t["seen"] for t in ticks) and ticks[-1]["seen"] == 1700
+    assert "rate_per_s" in ticks[-1] and ticks[-1]["eta_s"] == 0
+
+
+def test_job_shows_live_counters(client, monkeypatch, tmp_path):
+    from graphbuilder.db import Job
+    from graphbuilder.jobs import _live
+
+    with session_scope() as s:
+        j = Job(workspace_id="w", kind="rag_sync", params={}, status="running")
+        s.add(j)
+        s.flush()
+        jid = j.id
+    _live(jid, {"seen": 500, "total": 2000, "new_chunks": 480})
+    with session_scope() as s:
+        j = s.get(Job, jid)
+        assert j.progress == 0.25 and j.result["live"] and j.result["seen"] == 500
 
 
 def test_azure_without_order_by_stops_at_skip_limit(monkeypatch):

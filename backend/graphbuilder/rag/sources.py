@@ -187,7 +187,7 @@ def _odata_str(v: str) -> str:
 
 
 def iter_azure(cfg: SourcesFile, src: SourceDef, *, client: httpx.Client | None = None,
-               limit: int | None = None) -> Iterator[dict[str, Any]]:
+               limit: int | None = None, on_total=None) -> Iterator[dict[str, Any]]:
     """Stream every document of an index. Uses key-range paging on `order_by` (no 100k limit) when configured."""
     endpoint = (src.endpoint or cfg.endpoint).rstrip("/")
     if not endpoint:
@@ -202,7 +202,9 @@ def iter_azure(cfg: SourcesFile, src: SourceDef, *, client: httpx.Client | None 
     while True:
         filters = [x for x in (src.filter, f"{order_by} gt {_odata_str(last)}" if order_by and last is not None else "")
                    if x]
-        body: dict[str, Any] = {"search": "*", "select": ",".join(f.select()), "top": PAGE, "count": False}
+        first = last is None and skip == 0
+        body: dict[str, Any] = {"search": "*", "select": ",".join(f.select()), "top": PAGE,
+                                "count": bool(first and on_total)}     # total once, for the progress bar
         if filters:
             body["filter"] = " and ".join(f"({x})" for x in filters)
         if order_by:
@@ -223,7 +225,10 @@ def iter_azure(cfg: SourcesFile, src: SourceDef, *, client: httpx.Client | None 
             raise PermissionError(f"{src.index}: access denied ({r.status_code}); needs an api key or the "
                                   "'Search Index Data Reader' role")
         r.raise_for_status()
-        docs = r.json().get("value", [])
+        data = r.json()
+        if first and on_total and isinstance(data.get("@odata.count"), int):
+            on_total(min(data["@odata.count"], limit) if limit else data["@odata.count"])
+        docs = data.get("value", [])
         for d in docs:
             yield d
             n += 1
@@ -277,7 +282,7 @@ class _SigV4(httpx.Auth):
 
 
 def iter_opensearch(cfg: SourcesFile, src: SourceDef, *, client: httpx.Client | None = None,
-                    limit: int | None = None) -> Iterator[dict[str, Any]]:
+                    limit: int | None = None, on_total=None) -> Iterator[dict[str, Any]]:
     """Stream an OpenSearch index. With `order_by` (a sortable keyword/numeric field) it pages with search_after,
     so there is no 10k window limit; without it, from/size up to 10,000 documents."""
     conn = cfg.opensearch
@@ -290,8 +295,11 @@ def iter_opensearch(cfg: SourcesFile, src: SourceDef, *, client: httpx.Client | 
     wanted = [x for x in f.select() if x != "_id"]
     after, offset, n = None, 0, 0
     while True:
+        first = after is None and offset == 0
         body: dict[str, Any] = {"size": PAGE, "_source": wanted,
                                 "query": {"query_string": {"query": src.filter}} if src.filter else {"match_all": {}}}
+        if first and on_total:
+            body["track_total_hits"] = True
         if order_by:
             body["sort"] = [{order_by: "asc"}]
             if after is not None:
@@ -311,7 +319,13 @@ def iter_opensearch(cfg: SourcesFile, src: SourceDef, *, client: httpx.Client | 
             raise PermissionError(f"{src.opensearch_index}: access denied ({r.status_code}); check the IAM role / "
                                   "data access policy (Serverless) or the fine-grained access mapping")
         r.raise_for_status()
-        hits = r.json().get("hits", {}).get("hits", [])
+        res = r.json().get("hits", {})
+        tot = res.get("total")
+        if first and on_total and tot is not None:
+            tot = tot.get("value") if isinstance(tot, dict) else tot
+            if isinstance(tot, int):
+                on_total(min(tot, limit) if limit else tot)
+        hits = res.get("hits", [])
         for h in hits:
             d = dict(h.get("_source") or {})
             d.setdefault("_id", h.get("_id"))
@@ -377,7 +391,11 @@ def search_index(cfg: SourcesFile, src: SourceDef, query: str, *, k: int = 20, q
             for d in r.json().get("value", [])]
 
 
-def iter_jsonl(src: SourceDef, *, limit: int | None = None) -> Iterator[dict[str, Any]]:
+def iter_jsonl(src: SourceDef, *, limit: int | None = None, on_total=None) -> Iterator[dict[str, Any]]:
+    if on_total:          # one cheap pass over the file for the progress bar
+        with open(src.jsonl, "rb") as fh:
+            n = sum(1 for line in fh if line.strip())
+        on_total(min(n, limit) if limit else n)
     with open(src.jsonl, encoding="utf-8") as fh:
         for i, line in enumerate(fh):
             if limit and i >= limit:
@@ -387,14 +405,16 @@ def iter_jsonl(src: SourceDef, *, limit: int | None = None) -> Iterator[dict[str
 
 
 def iter_records(cfg: SourcesFile, src: SourceDef, *, client: httpx.Client | None = None,
-                 limit: int | None = None) -> Iterator[Record]:
+                 limit: int | None = None, on_total=None) -> Iterator[Record]:
+    """Records of one index. `on_total(n)` is called once with the index's document count when the backend
+    reports it (Azure $count, OpenSearch track_total_hits, JSONL line count)."""
     f = src.fields or cfg.fields
     if src.jsonl:
-        docs = iter_jsonl(src, limit=limit)
+        docs = iter_jsonl(src, limit=limit, on_total=on_total)
     elif src.opensearch_index:
-        docs = iter_opensearch(cfg, src, client=client, limit=limit)
+        docs = iter_opensearch(cfg, src, client=client, limit=limit, on_total=on_total)
     else:
-        docs = iter_azure(cfg, src, client=client, limit=limit)
+        docs = iter_azure(cfg, src, client=client, limit=limit, on_total=on_total)
     for d in docs:
         rec = to_record(d, f, src)
         if rec is not None:

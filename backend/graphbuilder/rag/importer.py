@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 from collections import defaultdict
 from typing import Any
 
@@ -49,6 +50,10 @@ def sync_source(ws: str, cfg: SourcesFile, src: SourceDef, actor: str, *, client
              "deduplicated": 0, "unchanged": 0, "changed": 0, "gone": 0, "skipped_empty": 0}
     to_extract: dict[str, list[str]] = defaultdict(list)       # document id -> new chunk ids
     batch: list[Record] = []
+    started = time.monotonic()
+
+    def set_total(n: int) -> None:
+        stats["total"] = n
 
     def flush() -> None:
         if not batch:
@@ -57,9 +62,14 @@ def sync_source(ws: str, cfg: SourcesFile, src: SourceDef, actor: str, *, client
             _apply_batch(s, ws, src.name, batch, run, stats, to_extract, st.redact_pii)
         batch.clear()
         if progress:
-            progress(stats["seen"])
+            took = max(time.monotonic() - started, 1e-6)
+            live = {**stats, "elapsed_s": round(took, 1), "rate_per_s": round(stats["seen"] / took, 1)}
+            if stats.get("total"):
+                left = max(stats["total"] - stats["seen"], 0)
+                live["eta_s"] = round(left / max(live["rate_per_s"], 1e-6))
+            progress(live)
 
-    for rec in iter_records(cfg, src, client=client, limit=limit):
+    for rec in iter_records(cfg, src, client=client, limit=limit, on_total=set_total if progress else None):
         stats["seen"] += 1
         batch.append(rec)
         if len(batch) >= BATCH:

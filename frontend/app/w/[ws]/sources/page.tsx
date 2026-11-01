@@ -21,6 +21,9 @@ type Ctx = { entities: { name: string; class_name: string; score: number }[]; fa
 type Stats = { graph: { nodes: number; edges: number }; candidates: Record<string, number> };
 type Progress = { jobs: Record<string, number>; candidates: Record<string, number>; auto_approved: number };
 type StepState = 'done' | 'active' | 'todo';
+type Live = { seen: number; total?: number; new_chunks: number; deduplicated: number; unchanged: number; rate_per_s?: number;
+  eta_s?: number };
+const dur = (s: number) => s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
 
 function Step({ n, title, state, summary, children }: { n: number; title: string; state: StepState; summary: React.ReactNode;
   children: React.ReactNode }) {
@@ -33,6 +36,18 @@ function Step({ n, title, state, summary, children }: { n: number; title: string
       </div>
       {children}
     </section>
+  );
+}
+
+function LiveCell({ l }: { l: Live }) {
+  const pct = l.total ? Math.min(100, (l.seen / l.total) * 100) : 0;
+  return (
+    <div className="live-cell">
+      {l.total ? <div className="progress slim"><div style={{ width: `${pct}%` }} /></div> : null}
+      <div className="small"><b>{fmt(l.seen)}</b>{l.total ? ` of ${fmt(l.total)}` : ''} read
+        {l.rate_per_s ? ` · ${fmt(Math.round(l.rate_per_s))}/s` : ''}{l.eta_s ? ` · ~${dur(l.eta_s)} left` : ''}</div>
+      <div className="muted small">{fmt(l.new_chunks)} new · {fmt(l.deduplicated)} dedup · {fmt(l.unchanged)} unchanged</div>
+    </div>
   );
 }
 
@@ -53,6 +68,7 @@ export default function AiSearchPage() {
   const [showPrompt, setShowPrompt] = useState(false);
   const [stats, setStats] = useState<Stats | null>(null);
   const [prog, setProg] = useState<Progress | null>(null);
+  const [live, setLive] = useState<Record<string, Live>>({});
 
   const load = useCallback(async () => {
     try { setSrcs(await api<Src[]>('/rag/sources')); setErr(''); } catch (e) { setErr(String(e).replace(/^Error: /, '')); setSrcs([]); }
@@ -64,6 +80,23 @@ export default function AiSearchPage() {
     api<Progress>(`/workspaces/${ws}/progress`).then(setProg).catch(() => {});
   }, [ws]);
   useEffect(() => { load(); api('/health').then(setHealth).catch(() => {}); }, [load]);
+  // a sync started earlier (another tab, or before a reload) keeps running on the workers: pick its progress back up
+  useEffect(() => {
+    let stop = false;
+    api<Job[]>(`/workspaces/${ws}/jobs`).then(async (js) => {
+      const j = js.find((x) => x.kind === 'rag_sync' && (x.status === 'running' || x.status === 'queued') && x.params?.source);
+      if (!j || stop) return;
+      const name = String(j.params?.source);
+      setBusy(`sync:${name}`);
+      try {
+        await waitJob(j.id, ws, (jj) => { if (!stop && jj.result?.live) setLive((m) => ({ ...m, [name]: jj.result as Live })); });
+        if (!stop) { toast(`${name}: sync finished`); load(); }
+      } catch (e) { if (!stop) toast(String(e), 'err'); } finally {
+        if (!stop) { setBusy(''); setLive((m) => { const c = { ...m }; delete c[name]; return c; }); }
+      }
+    }).catch(() => {});
+    return () => { stop = true; };
+  }, [ws]); // eslint-disable-line react-hooks/exhaustive-deps
   const running = (prog?.jobs.queued ?? 0) + (prog?.jobs.running ?? 0);
   useEffect(() => {                       // live progress while extraction jobs are queued or running
     if (!running) return;
@@ -71,25 +104,30 @@ export default function AiSearchPage() {
     return () => clearInterval(t);
   }, [running, refresh]);
 
-  async function waitJob(id: string, jws: string) {
-    for (let i = 0; i < 1200; i++) {
-      await new Promise((ok) => setTimeout(ok, 1000));
+  async function waitJob(id: string, jws: string, onTick?: (j: Job) => void) {
+    // a 10 GB index can take hours: poll every 2 s with no deadline (the job runs on the workers regardless)
+    for (;;) {
+      await new Promise((ok) => setTimeout(ok, 2000));
       const j = await api<Job>(`/workspaces/${jws}/jobs/${id}`);
       if (j.status === 'done') return j;
       if (j.status === 'failed') throw new Error(j.error.split('\n')[0]);
+      onTick?.(j);
     }
-    throw new Error('timed out');
   }
 
   async function sync(s: Src) {
     setBusy(`sync:${s.name}`);
     try {
       const r = await post<{ jobs: { job_id: string; workspace: string }[] }>('/rag/sync', { source: s.name });
-      const j = await waitJob(r.jobs[0].job_id, r.jobs[0].workspace);
+      const j = await waitJob(r.jobs[0].job_id, r.jobs[0].workspace, (jj) => {
+        if (jj.result?.live) setLive((m) => ({ ...m, [s.name]: jj.result as Live }));
+      });
       const x = j.result;
       toast(`${s.name}: ${fmt(x.seen)} chunks read · ${fmt(x.new_chunks)} new · ${fmt(x.deduplicated)} deduplicated · ${fmt(x.unchanged)} unchanged`);
       await load(); notifyChanged();
-    } catch (e) { toast(String(e), 'err'); } finally { setBusy(''); }
+    } catch (e) { toast(String(e), 'err'); } finally {
+      setBusy(''); setLive((m) => { const c = { ...m }; delete c[s.name]; return c; });
+    }
   }
 
   async function syncAll() {
@@ -183,7 +221,12 @@ indexes:
       </Step>
 
       <Step n={2} title="Sync chunks" state={st2}
-        summary={mine.length ? `${synced} of ${mine.length} synced · ${fmt(est?.total_rows ?? 0)} chunks` : ''}>
+        summary={(() => {
+          const name = busy.startsWith('sync:') ? busy.slice(5) : '';
+          const l = name ? live[name] : undefined;
+          if (l) return `syncing ${name}: ${l.total ? `${Math.floor((l.seen / l.total) * 100)}%` : fmt(l.seen)}${l.eta_s ? ` · ~${dur(l.eta_s)} left` : ''}`;
+          return mine.length ? `${synced} of ${mine.length} synced · ${fmt(est?.total_rows ?? 0)} chunks` : '';
+        })()}>
         {mine.length > 0 && (
           <>
             <div className="toolbar">
@@ -197,7 +240,9 @@ indexes:
                 {mine.map((x) => (
                   <tr key={x.name}>
                     <td><b>{x.name}</b></td><td>{x.product} {x.version}</td>
-                    <td>{x.chunks ? fmt(x.chunks) : <span className="muted">not synced</span>}{x.gone ? <span className="muted small"> ({x.gone} removed from index)</span> : null}</td>
+                    <td>{live[x.name] ? <LiveCell l={live[x.name]} /> : <>
+                      {x.chunks ? fmt(x.chunks) : <span className="muted">not synced</span>}{x.gone ? <span className="muted small"> ({x.gone} removed from index)</span> : null}</>}
+                      {busy === `sync:${x.name}` && !live[x.name] && <span className="muted small"> · starting…</span>}</td>
                     <td><button className="secondary" disabled={!!busy} onClick={() => sync(x)}>{busy === `sync:${x.name}` ? 'Syncing…' : x.chunks ? 'Re-sync' : 'Sync'}</button></td>
                   </tr>))}
               </tbody>

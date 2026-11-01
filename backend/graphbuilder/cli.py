@@ -158,6 +158,16 @@ def cmd_status(a) -> None:
         time.sleep(a.interval)
 
 
+def _sync_line(live: dict) -> None:
+    """One updating terminal line per index: read / total, rate, ETA, new / dedup."""
+    tot = live.get("total")
+    pct = f" ({live['seen'] / tot:.0%})" if tot else ""
+    eta = f" · ~{live['eta_s'] // 60:.0f} min left" if live.get("eta_s") else ""
+    print(f"  {live.get('source', '')}: {live['seen']:,}{f' of {tot:,}' if tot else ''}{pct} · "
+          f"{live.get('rate_per_s', 0):,.0f}/s{eta} · {live.get('new_chunks', 0):,} new · "
+          f"{live.get('deduplicated', 0):,} dedup      ", end="\r", flush=True)
+
+
 def cmd_export(a) -> None:
     from .graph import get_graph_store
     from .ontology.export import instances_to_rdf
@@ -326,9 +336,9 @@ def cmd_rag(a) -> None:  # noqa: C901 - small dispatcher
         cfg = sources()
         kw = {"extract": a.extract, "limit": a.limit, "auto_approve_threshold": a.auto_approve}
         if a.all:
-            results = sync_all(cfg, ACTOR, **kw)
+            results = sync_all(cfg, ACTOR, progress=_sync_line, **kw)
         elif a.source:
-            results = [sync_one(cfg, a.source, ACTOR, progress=lambda n: print(f"  {n} chunks", end="\r"), **kw)]
+            results = [sync_one(cfg, a.source, ACTOR, progress=_sync_line, **kw)]
         else:
             sys.exit("usage: rag sync <source> | --all")
         for r in results:

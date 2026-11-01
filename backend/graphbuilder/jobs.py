@@ -294,8 +294,20 @@ def run_rag_sync(job: Job) -> dict[str, Any]:
           "auto_approve_threshold": job.params.get("auto_approve_threshold")}
     if job.params.get("source"):
         return sync_one(cfg, job.params["source"], job.created_by or "system",
-                        progress=lambda n: _beat(), **kw)
-    return {"results": sync_all(cfg, job.created_by or "system", **kw)}
+                        progress=lambda live: _live(job.id, live), **kw)
+    return {"results": sync_all(cfg, job.created_by or "system",
+                                progress=lambda live: _live(job.id, live), **kw)}
+
+
+def _live(job_id: str, live: dict[str, Any]) -> None:
+    """Running counters for a long job (shown by the UI while it polls); the final result replaces them."""
+    _beat()
+    total = live.get("total") or 0
+    vals: dict[str, Any] = {"result": {"live": True, **live}, "updated_at": now()}
+    if total:
+        vals["progress"] = round(min(live.get("seen", 0) / total, 0.999), 3)
+    with session_scope() as s:
+        s.execute(update(Job).where(Job.id == job_id).values(**vals))
 
 
 def run_push_entities(job: Job) -> dict[str, Any]:
