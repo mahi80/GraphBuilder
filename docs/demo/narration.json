@@ -1,18 +1,102 @@
 [
- {"img": "cards/00_title.jpg", "cap": "", "vo": "This is GraphBuilder. It turns your documents into a governed knowledge graph, where every fact is checked, reviewed, and traceable to its source."},
- {"img": "01_login", "cap": "Sign in  ·  demo / demo", "vo": "Sign in. For the demo, the account is demo, demo."},
- {"img": "02_workspace", "cap": "Create a workspace with a starter ontology", "vo": "Create a workspace, and start from the banking seed ontology. You can also import FIBO, or your own OWL model."},
- {"img": "03_ingest", "cap": "Upload PDFs or paste text  ·  PII is masked first", "vo": "Drop in PDFs, or paste text. Personal data, like PAN, Aadhaar, and phone numbers, is masked before any model sees it."},
- {"img": "04_queued", "cap": "Extraction runs in the background", "vo": "Extraction runs in the background. The step tracker at the top always shows what to do next."},
- {"img": "05_done", "cap": "Job finished  ·  facts are waiting for review", "vo": "When the job finishes, the facts the model proposed are waiting for review."},
- {"img": "06_review", "cap": "Every fact shows its confidence and its source sentence", "vo": "Each fact shows a confidence score, and the exact sentence it came from, highlighted in the original text."},
- {"img": "07_hallucination", "cap": "Invented facts are caught automatically", "vo": "This one was invented by the model. The quote isn't in the document, and it breaks the ontology, so it can't be approved."},
- {"img": "08_approved", "cap": "Approve the clean facts in one click  ·  or use j / k / a / r", "vo": "Select the clean facts and approve them in one click, or move through them with keyboard shortcuts. Only approved facts reach the graph."},
- {"img": "09_ontology", "cap": "Versioned ontology  ·  export to OWL and SHACL", "vo": "The ontology is versioned. Classes and relations can be edited, exported to OWL and SHACL, or learned automatically from thousands of documents."},
- {"img": "10_import", "cap": "Import FIBO or any OWL file  ·  preview first", "vo": "Import FIBO, or any OWL file. Preview the mapping first, then merge it in."},
- {"img": "11_graph", "cap": "Explore the graph  ·  search, filter, expand", "vo": "Explore the graph. Search, filter by class, expand neighbours, and inspect where every node came from."},
- {"img": "12_ask_chips", "cap": "Suggested questions from your own graph", "vo": "On the Ask tab, suggested questions come from what is actually in your graph."},
- {"img": "13_answer", "cap": "Answers cite the approved facts they use", "vo": "Answers cite the approved facts they rely on, so every claim can be checked."},
- {"img": "14_audit", "cap": "Full audit trail", "vo": "And every action is logged, for a complete audit trail."},
- {"img": "cards/99_end.jpg", "cap": "", "vo": "Run it with docker compose, using local Ollama models, or a cloud model. That's GraphBuilder."}
+ {
+  "img": "cards/00_title.jpg",
+  "cap": "",
+  "vo": "This is GraphBuilder. It turns your documents and databases into a governed knowledge graph, where every fact is checked, reviewed, and traceable to its source."
+ },
+ {
+  "img": "01_login",
+  "cap": "Sign in  \u00b7  demo / demo",
+  "vo": "Sign in. For the demo, the account is demo, demo."
+ },
+ {
+  "img": "02_workspace",
+  "cap": "Create a workspace with a starter ontology",
+  "vo": "Create a workspace, and start from the banking seed ontology. You can also import FIBO, or your own OWL model."
+ },
+ {
+  "img": "03_ingest",
+  "cap": "Upload PDFs or paste text  \u00b7  PII is masked first",
+  "vo": "Drop in PDFs, or paste text. Personal data, like PAN, Aadhaar, and phone numbers, is masked before any model sees it."
+ },
+ {
+  "img": "04_queued",
+  "cap": "Extraction runs in the background",
+  "vo": "Extraction runs in the background. The step tracker at the top always shows what to do next."
+ },
+ {
+  "img": "05_done",
+  "cap": "Job finished  \u00b7  facts are waiting for review",
+  "vo": "When the job finishes, the facts the model proposed are waiting for review."
+ },
+ {
+  "img": "06_review",
+  "cap": "Every fact shows its confidence and its source sentence",
+  "vo": "Each fact shows a confidence score, and the exact sentence it came from, highlighted in the original text."
+ },
+ {
+  "img": "07_hallucination",
+  "cap": "Invented facts are caught automatically",
+  "vo": "This one was invented by the model. The quote isn't in the document, and it breaks the ontology, so it can't be approved."
+ },
+ {
+  "img": "08_approved",
+  "cap": "Approve the clean facts in one click  \u00b7  or use j / k / a / r",
+  "vo": "Select the clean facts and approve them in one click, or move through them with keyboard shortcuts. Only approved facts reach the graph."
+ },
+ {
+  "img": "09_ontology",
+  "cap": "Versioned ontology  \u00b7  export to OWL and SHACL",
+  "vo": "The ontology is versioned. Classes and relations can be edited, exported to OWL and SHACL, or learned automatically from thousands of documents."
+ },
+ {
+  "img": "10_import",
+  "cap": "Import FIBO or any OWL file  \u00b7  preview first",
+  "vo": "Import FIBO, or any OWL file. Preview the mapping first, then merge it in."
+ },
+ {
+  "img": "10b_data_mapping",
+  "cap": "Databases too  \u00b7  schema \u2192 classes, properties, relations",
+  "vo": "Structured data works too. Point the Data tab at a database, or at OpenMetadata, and GraphBuilder proposes classes, properties and relations from the schema. Personal data columns stay out by default."
+ },
+ {
+  "img": "10e_data_ttl",
+  "cap": "Generates a W3C R2RML mapping (.ttl)",
+  "vo": "It generates a standard R2RML mapping in Turtle, ready for Ontop or Morph-KGC, plus the ontology as TTL."
+ },
+ {
+  "img": "10c_data_r2rml",
+  "cap": "Add to the ontology, then load the rows",
+  "vo": "Add the new classes to the ontology in one click, then load the rows straight into the graph."
+ },
+ {
+  "img": "10d_data_graph",
+  "cap": "Table rows become linked graph nodes",
+  "vo": "Every row becomes a node, and every foreign key becomes a relation, sitting next to the facts from your documents."
+ },
+ {
+  "img": "11_graph",
+  "cap": "Explore the graph  \u00b7  search, filter, expand",
+  "vo": "Explore the graph. Search, filter by class, expand neighbours, and inspect where every node came from."
+ },
+ {
+  "img": "12_ask_chips",
+  "cap": "Suggested questions from your own graph",
+  "vo": "On the Ask tab, suggested questions come from what is actually in your graph."
+ },
+ {
+  "img": "13_answer",
+  "cap": "Answers cite the approved facts they use",
+  "vo": "Answers cite the approved facts they rely on, so every claim can be checked."
+ },
+ {
+  "img": "14_audit",
+  "cap": "Full audit trail",
+  "vo": "And every action is logged, for a complete audit trail."
+ },
+ {
+  "img": "cards/99_end.jpg",
+  "cap": "",
+  "vo": "Run it with docker compose, using local Ollama models, or a cloud model. That's GraphBuilder."
+ }
 ]
