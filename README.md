@@ -4,9 +4,17 @@ Turn documents into a **governed knowledge graph**. An LLM proposes facts that f
 
 Runs fully local with **Ollama** (llama / mistral / qwen), or with Bedrock / OpenAI / Azure.
 
-▶ **[Watch the 2-minute walkthrough](docs/demo/graphbuilder-walkthrough.mp4)** · sign in with **demo / demo**
+<p align="center">
+  <a href="https://github.com/mahi80/GraphBuilder/blob/main/docs/demo/graphbuilder-walkthrough.mp4" title="Play the walkthrough">
+    <img src="docs/demo/poster.jpg" alt="▶ Play the 2-minute GraphBuilder walkthrough (with voice-over)" width="820">
+  </a>
+  <br><sub>▶ Click to play the 2-minute walkthrough with voice-over · sign in with <b>demo / demo</b></sub>
+</p>
 
-![Review screen catching an invented fact](docs/demo/review-caught-hallucination.jpg)
+<details>
+<summary><b>Quick preview (silent, 20 s)</b></summary>
+<p align="center"><img src="docs/demo/preview.gif" alt="GraphBuilder preview" width="820"></p>
+</details>
 
 ---
 
