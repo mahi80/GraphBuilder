@@ -9,12 +9,14 @@ Runs fully local with **Ollama** (llama / mistral / qwen), or with **Azure AI Fo
 
 Already running a RAG chatbot? GraphBuilder reads its **Azure AI Search / OpenSearch indexes** directly (chunk ids, URLs, breadcrumbs, product and version), builds one governed graph per product line (**Azure Cosmos DB for Gremlin** in production), and hands the chatbot verified facts plus better chunks. Graphs export as **OWL / SHACL / RDF** or as an **[OKF bundle](#export-as-an-okf-bundle-open-knowledge-format)** of Markdown pages, and big graphs get a class overview and a **WebGL view for up to 100k nodes**.
 
-https://github.com/user-attachments/assets/029501f7-7609-4353-8787-94fcf81979e9
+https://github.com/user-attachments/assets/4ae6d2e7-3e88-4572-9879-0ec7b59ce5d5
 
-<p align="center"><sub>▶ 6½-minute walkthrough with voice-over · sign in with <b>demo / demo</b> · <a href="docs/demo/README.md#chapters">chapters</a> · <a href="docs/demo/graphbuilder-walkthrough.mp4">download the mp4</a></sub></p>
+<p align="center"><sub>▶ <b>GraphBuilder in 90 seconds</b>: one ontology for an Azure AI Search index, a database and documents ·
+<a href="docs/demo/tour.html">interactive tour</a> (chapters, step-by-step) ·
+<a href="docs/demo/graphbuilder-walkthrough.mp4">full 6½-minute walkthrough</a> · <a href="docs/demo/README.md">chapters</a> · sign in with <b>demo / demo</b></sub></p>
 
 <details>
-<summary><b>Quick preview (silent, 20 s)</b></summary>
+<summary><b>Quick preview (silent GIF, 20 s)</b></summary>
 <p align="center"><img src="docs/demo/preview.gif" alt="GraphBuilder preview" width="820"></p>
 </details>
 
