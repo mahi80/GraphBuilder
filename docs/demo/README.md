@@ -2,12 +2,30 @@
 
 | File | What |
 |---|---|
+| `graphbuilder-reel.mp4` | 90-second reel (1:32, live recording, voice-over and generated music): one ontology for an Azure AI Search index, a database and documents |
+| `tour.html` | Interactive tour: both videos, clickable chapters, a step-by-step tour with on-screen markers, keyboard shortcuts. Open it from a local checkout (it plays the two mp4 files next to it) |
 | `graphbuilder-walkthrough.mp4` | 6:36 narrated walkthrough (1080p, voice-over, 9.6 MB); chapters below |
 | `poster.jpg` | Play-button thumbnail (fallback if the inline player is removed) |
 | `preview.gif` | Silent 20-second autoplay preview: review, AI Search tab, query, chatbot context, OKF export, big-graph views, cited answer |
 | `narration.json` | Scene-by-scene voice-over script |
 
-## Chapters
+## Reel chapters
+
+| Time | Scene |
+|---|---|
+| 0:00 | Intro |
+| 0:09 | Index & metadata |
+| 0:25 | Ontology |
+| 0:35 | Structured data |
+| 0:49 | Unstructured data |
+| 1:05 | One graph |
+| 1:17 | Ask |
+| 1:25 | Outro |
+
+The reel uses a sample Teamcenter index (techdocs schema), a sample preferences database and scripted model output; the
+content is illustrative, not real product documentation.
+
+## Full walkthrough chapters
 
 | Time | Scene |
 |---|---|

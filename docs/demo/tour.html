@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GraphBuilder Interactive Tour</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* layout: video stage left, chapter + step rail right; stacks on phones */
+  --ink: #0f172a; --muted: #5b6478; --line: #dfe3ec; --bg: #f4f6fa; --card: #ffffff;
+  --accent: #2563eb; --accent-ink: #ffffff; --soft: #e8efff; --good: #0f9d6b;
+  --display: "Sora", "IBM Plex Sans", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --ink: #e6eaf2; --muted: #9aa4b8; --line: #2a3346; --bg: #0d1220; --card: #151c2e;
+    --accent: #5b8cff; --accent-ink: #0d1220; --soft: #1c2a4d; --good: #34d399; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --ink: #e6eaf2; --muted: #9aa4b8; --line: #2a3346; --bg: #0d1220; --card: #151c2e;
+  --accent: #5b8cff; --accent-ink: #0d1220; --soft: #1c2a4d; --good: #34d399; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.5 var(--body); }
+header { padding: 22px 24px 8px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 18px; max-width: 1400px; margin: 0 auto; }
+h1 { font: 700 26px/1.2 var(--display); margin: 0; text-wrap: balance; }
+.sub { color: var(--muted); margin: 0; }
+.tabs { display: flex; gap: 6px; margin-left: auto; }
+.tab { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 7px 14px; font: 500 14px var(--body); cursor: pointer; }
+.tab[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; padding: 10px 24px 28px; max-width: 1400px; margin: 0 auto; }
+.stage { position: relative; background: #000; border-radius: 14px; overflow: hidden; box-shadow: 0 8px 30px rgba(15, 23, 42, .18); aspect-ratio: 16 / 9; }
+video { width: 100%; height: 100%; display: block; }
+.dot { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; background: var(--accent); border: 3px solid #fff;
+  box-shadow: 0 0 0 0 rgba(37, 99, 235, .6); animation: pulse 1.4s infinite; display: none; pointer-events: none; }
+@keyframes pulse { 70% { box-shadow: 0 0 0 18px rgba(37, 99, 235, 0); } 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); } }
+@media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+.tip { position: absolute; max-width: 360px; background: var(--card); color: var(--ink); border-radius: 12px; padding: 14px 16px 12px; display: none;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .35); border: 1px solid var(--line); }
+.tip .k { font: 500 12px var(--mono); color: var(--accent); letter-spacing: .04em; text-transform: uppercase; }
+.tip p { margin: 6px 0 10px; }
+.tip .row { display: flex; gap: 8px; align-items: center; }
+.btn { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 8px; padding: 6px 12px; font: 500 14px var(--body); cursor: pointer; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn:focus-visible, .tab:focus-visible, .ch:focus-visible, .step:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.controls .hint { color: var(--muted); font-size: 13px; margin-left: auto; }
+kbd { font: 500 12px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--card); }
+aside { display: grid; gap: 14px; align-content: start; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.panel h2 { font: 600 15px var(--display); margin: 0 0 8px; }
+.chapters { display: grid; gap: 2px; }
+.ch { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; width: 100%; text-align: left; border: 0; background: transparent;
+  color: var(--ink); padding: 7px 8px; border-radius: 8px; cursor: pointer; font: 15px var(--body); }
+.ch:hover { background: var(--soft); }
+.ch .tm { font: 500 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ch.on { background: var(--soft); box-shadow: inset 3px 0 0 var(--accent); font-weight: 600; }
+.now { min-height: 110px; }
+.now .k { font: 500 12px var(--mono); color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }
+.now p { margin: 6px 0 0; }
+.steps { display: grid; gap: 6px; max-height: 300px; overflow: auto; }
+.step { display: grid; grid-template-columns: 26px 1fr; gap: 8px; text-align: left; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+  border-radius: 10px; padding: 8px 10px; cursor: pointer; font: 14px/1.4 var(--body); }
+.step .n { width: 24px; height: 24px; border-radius: 50%; background: var(--soft); color: var(--accent); display: grid; place-items: center; font: 600 12px var(--mono); }
+.step.on { border-color: var(--accent); }
+.step.on .n { background: var(--accent); color: var(--accent-ink); }
+.story { max-width: 1400px; margin: 0 auto; padding: 0 24px 32px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.story div { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.story b { font-family: var(--display); }
+.story span { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } .tabs { margin-left: 0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>GraphBuilder interactive tour</h1>
+  <p class="sub">One ontology for documents, Azure AI Search indexes and databases.</p>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-reel" aria-selected="true">90-second reel</button>
+    <button class="tab" role="tab" id="tab-full" aria-selected="false">Full walkthrough</button>
+  </div>
+</header>
+<main>
+  <section>
+    <div class="stage" id="stage">
+      <video id="v" controls playsinline preload="metadata" src="graphbuilder-reel.mp4"></video>
+      <div class="dot" id="dot"></div>
+      <div class="tip" id="tip" role="dialog" aria-live="polite">
+        <div class="k" id="tipk"></div>
+        <p id="tipt"></p>
+        <div class="row">
+          <button class="btn" id="prev">Back</button>
+          <button class="btn primary" id="next">Next</button>
+          <button class="btn" id="exit">Exit tour</button>
+          <span id="count" style="margin-left:auto;color:var(--muted);font:500 13px var(--mono)"></span>
+        </div>
+      </div>
+    </div>
+    <div class="controls">
+      <button class="btn primary" id="tour">Start step-by-step tour</button>
+      <button class="btn" id="play">Play</button>
+      <span class="hint"><kbd>Space</kbd> play/pause · <kbd>←</kbd><kbd>→</kbd> chapters · <kbd>N</kbd> next step</span>
+    </div>
+  </section>
+  <aside>
+    <div class="panel now" aria-live="polite">
+      <h2>On screen now</h2>
+      <div class="k" id="nowk">Intro</div>
+      <p id="nowt">Press play, pick a chapter, or take the step-by-step tour.</p>
+    </div>
+    <div class="panel">
+      <h2>Chapters</h2>
+      <div class="chapters" id="chapters"></div>
+    </div>
+    <div class="panel" id="stepsPanel">
+      <h2>Steps</h2>
+      <div class="steps" id="steps"></div>
+    </div>
+  </aside>
+</main>
+<section class="story" aria-label="What the reel shows">
+  <div><b>1 · Index &amp; metadata</b><span>The index's application, command and topic fields build the first graph layer and ontology classes, with no LLM.</span></div>
+  <div><b>2 · Ontology</b><span>Learn from documents proposes the missing classes and relations; you pick what to keep.</span></div>
+  <div><b>3 · Structured data</b><span>A database table maps onto the same classes; R2RML is generated and the rows become nodes.</span></div>
+  <div><b>4 · Unstructured data</b><span>The LLM extracts the rest from the chunks; each fact shows its source sentence and links to existing nodes.</span></div>
+  <div><b>5 · One graph · 6 · Ask</b><span>One node carries both the database row and the documentation; answers cite the facts they use.</span></div>
+</section>
+<script>
+const DATA = {"reel": {"chapters": [{"t": 0, "name": "Intro"}, {"t": 9.98, "name": "Index & metadata"}, {"t": 25.32, "name": "Ontology"}, {"t": 35.79, "name": "Structured data"}, {"t": 49.53, "name": "Unstructured data"}, {"t": 65.8, "name": "One graph"}, {"t": 77.36, "name": "Ask"}, {"t": 85.39, "name": "Outro"}], "hotspots": [{"t": 11.06, "end": 14.67, "x": 50.0, "y": 29.8, "chapter": "1  Index & metadata", "text": "Indexes come from rag-sources.yaml. The Metadata \u2192 graph column shows which index fields become ontology classes."}, {"t": 20.09, "end": 24.14, "x": 50.0, "y": 53.3, "chapter": "1  Index & metadata", "text": "Live sync: chunks read, speed and time left. Facts from the index metadata are added to the graph as it goes."}, {"t": 22.31, "end": 25.7, "x": 82.2, "y": 92.6, "chapter": "1  Index & metadata", "text": "Sync result: 1.2k chunks, plus metadata entities and relations. No LLM call so far."}, {"t": 26.84, "end": 29.1, "x": 30.1, "y": 52.7, "chapter": "2  Ontology", "text": "The ontology already holds Application, Command, Topic, Task and more, created by the metadata mapping."}, {"t": 32.12, "end": 34.93, "x": 79.5, "y": 50.2, "chapter": "2  Ontology", "text": "Learn from documents proposes Preference, Feature, Component and their relations. Tick what you want and apply."}, {"t": 41.16, "end": 44.14, "x": 50.0, "y": 80.1, "chapter": "3  Structured data", "text": "The preferences table matches the existing Preference class by name. Columns become properties; pref_name becomes the label."}, {"t": 47.59, "end": 49.98, "x": 85.0, "y": 94.9, "chapter": "3  Structured data", "text": "The rows are loaded as graph nodes through the generated W3C R2RML mapping."}, {"t": 50.6, "end": 52.32, "x": 50.0, "y": 82.8, "chapter": "4  Unstructured data", "text": "The LLM now reads the chunks, only for what the metadata doesn't say. Progress updates live."}, {"t": 59.45, "end": 62.93, "x": 79.5, "y": 50.7, "chapter": "4  Unstructured data", "text": "Every fact shows its source sentence, highlighted. 'matches existing' means it links to the node loaded from the database."}, {"t": 69.23, "end": 71.55, "x": 63.9, "y": 57.6, "chapter": "5  One graph", "text": "One graph: document facts, index metadata and database rows in the same network."}, {"t": 75.02, "end": 77.83, "x": 14.5, "y": 72.3, "chapter": "5  One graph", "text": "SAMPLE_IGX_Enabled: properties from the database row, provenance from both the row and the documentation."}, {"t": 83.27, "end": 85.83, "x": 25.3, "y": 37.4, "chapter": "6  Ask", "text": "The answer cites approved facts [F#]. Hover a citation in the app to see its source quote."}], "duration": 92.3}, "full": {"chapters": [{"t": 0, "name": "Intro"}, {"t": 10, "name": "Documents \u2192 reviewed facts"}, {"t": 68, "name": "Ontology: versions, OWL/SHACL, FIBO"}, {"t": 86, "name": "Databases \u2192 ontology + R2RML"}, {"t": 123, "name": "Azure AI Search indexes \u2192 product graphs"}, {"t": 181, "name": "AI Search tab: live sync, size & cost"}, {"t": 212, "name": "Index metadata \u2192 graph, no LLM"}, {"t": 253, "name": "Worked example: build and query"}, {"t": 299, "name": "Chatbot context: facts + fused chunks"}, {"t": 311, "name": "OKF bundle export"}, {"t": 335, "name": "Graph: explore, overview, 50k-node view"}, {"t": 374, "name": "Ask, citations, audit"}], "duration": 396.1}};
+const SRC = { reel: "graphbuilder-reel.mp4", full: "graphbuilder-walkthrough.mp4" };
+const v = document.getElementById('v'), dot = document.getElementById('dot'), tip = document.getElementById('tip');
+let mode = 'reel', tourIdx = -1;
+const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+function cur() { return DATA[mode]; }
+function renderLists() {
+  const ch = document.getElementById('chapters'); ch.innerHTML = '';
+  cur().chapters.forEach((c, i) => {
+    const b = document.createElement('button'); b.className = 'ch'; b.id = `ch-${i}`;
+    b.innerHTML = `<span class="tm">${fmt(c.t)}</span><span></span>`; b.lastChild.textContent = c.name;
+    b.onclick = () => { exitTour(); v.currentTime = c.t + 0.05; v.play().catch(() => {}); };
+    ch.appendChild(b);
+  });
+  const st = document.getElementById('steps'); st.innerHTML = '';
+  const hs = cur().hotspots || [];
+  document.getElementById('stepsPanel').style.display = hs.length ? '' : 'none';
+  document.getElementById('tour').style.display = hs.length ? '' : 'none';
+  hs.forEach((h, i) => {
+    const b = document.createElement('button'); b.className = 'step'; b.id = `st-${i}`;
+    b.innerHTML = `<span class="n">${i + 1}</span><span></span>`; b.lastChild.textContent = h.text;
+    b.onclick = () => showStep(i);
+    st.appendChild(b);
+  });
+}
+function setMode(m) {
+  exitTour(); mode = m; v.src = SRC[m];
+  document.getElementById('tab-reel').setAttribute('aria-selected', m === 'reel');
+  document.getElementById('tab-full').setAttribute('aria-selected', m === 'full');
+  try { localStorage.setItem('gb-tour-mode', m); } catch (e) {}
+  renderLists(); sync();
+}
+function chapterAt(t) { const c = cur().chapters; let k = 0; c.forEach((x, i) => { if (x.t <= t + 0.01) k = i; }); return k; }
+function sync() {
+  const t = v.currentTime || 0, k = chapterAt(t);
+  document.querySelectorAll('.ch').forEach((b, i) => b.classList.toggle('on', i === k));
+  const hs = cur().hotspots || [];
+  const h = tourIdx >= 0 ? tourIdx : hs.findIndex((x) => t >= x.t - 0.1 && t <= x.end);
+  document.querySelectorAll('.step').forEach((b, i) => b.classList.toggle('on', i === (tourIdx >= 0 ? tourIdx : h)));
+  document.getElementById('nowk').textContent = h >= 0 ? hs[h].chapter.replace(/^\d+\s+/, '') : cur().chapters[k].name;
+  if (h >= 0) document.getElementById('nowt').textContent = hs[h].text;
+  else if (t < 1) document.getElementById('nowt').textContent = 'Press play, pick a chapter, or take the step-by-step tour.';
+}
+function place(h) {
+  const r = document.getElementById('stage').getBoundingClientRect();
+  const x = h.x / 100 * r.width, y = h.y / 100 * r.height;
+  dot.style.left = x + 'px'; dot.style.top = y + 'px'; dot.style.display = 'block';
+  tip.style.display = 'block';
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  let tx = x + 26, ty = y - th / 2;
+  if (tx + tw > r.width - 10) tx = x - tw - 26;
+  tx = Math.max(10, tx); ty = Math.min(Math.max(10, ty), r.height - th - 10);
+  tip.style.left = tx + 'px'; tip.style.top = ty + 'px';
+}
+function showStep(i) {
+  const hs = cur().hotspots; if (!hs || !hs.length) return;
+  tourIdx = Math.max(0, Math.min(hs.length - 1, i)); const h = hs[tourIdx];
+  v.pause(); v.currentTime = h.t;
+  document.getElementById('tipk').textContent = `Step ${tourIdx + 1} · ${h.chapter.replace(/^\d+\s+/, '')}`;
+  document.getElementById('tipt').textContent = h.text;
+  document.getElementById('count').textContent = `${tourIdx + 1} / ${hs.length}`;
+  document.getElementById('next').textContent = tourIdx === hs.length - 1 ? 'Finish' : 'Next';
+  place(h); sync(); document.getElementById('next').focus({ preventScroll: true });
+}
+function exitTour() { tourIdx = -1; dot.style.display = 'none'; tip.style.display = 'none'; }
+document.getElementById('tour').onclick = () => showStep(0);
+document.getElementById('next').onclick = () => { const hs = cur().hotspots; if (tourIdx >= hs.length - 1) { exitTour(); v.play().catch(() => {}); } else showStep(tourIdx + 1); };
+document.getElementById('prev').onclick = () => showStep(tourIdx - 1);
+document.getElementById('exit').onclick = () => exitTour();
+document.getElementById('play').onclick = () => { exitTour(); v.paused ? v.play().catch(() => {}) : v.pause(); };
+document.getElementById('tab-reel').onclick = () => setMode('reel');
+document.getElementById('tab-full').onclick = () => setMode('full');
+v.addEventListener('timeupdate', sync);
+v.addEventListener('play', () => { if (tourIdx >= 0) exitTour(); document.getElementById('play').textContent = 'Pause'; });
+v.addEventListener('pause', () => { document.getElementById('play').textContent = 'Play'; });
+window.addEventListener('resize', () => { if (tourIdx >= 0) place(cur().hotspots[tourIdx]); });
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, textarea')) return;
+  const c = cur().chapters, k = chapterAt(v.currentTime);
+  if (e.key === ' ') { e.preventDefault(); exitTour(); v.paused ? v.play().catch(() => {}) : v.pause(); }
+  else if (e.key === 'ArrowRight' && !e.target.closest('video')) { e.preventDefault(); exitTour(); v.currentTime = c[Math.min(c.length - 1, k + 1)].t + 0.05; }
+  else if (e.key === 'ArrowLeft' && !e.target.closest('video')) { e.preventDefault(); exitTour(); v.currentTime = c[Math.max(0, k - 1)].t + 0.05; }
+  else if (e.key.toLowerCase() === 'n') { showStep(tourIdx + 1); }
+  else if (e.key === 'Escape') exitTour();
+});
+let start = 'reel';
+try { start = localStorage.getItem('gb-tour-mode') || 'reel'; } catch (e) {}
+if (location.hash === '#full') start = 'full';
+setMode(start === 'full' ? 'full' : 'reel');
+</script>
+</body>
+</html>

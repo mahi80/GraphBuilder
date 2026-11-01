@@ -199,3 +199,15 @@ def test_cli_structured(client, bank_db, tmp_path, capsys):
     assert "loaded 6 nodes, 4 edges" in capsys.readouterr().out
     cli.main(["structured", "load", pid, "--ws", "cl", "--nt", str(tmp_path / "d.nt")])
     assert len(Graph().parse(tmp_path / "d.nt")) > 20
+
+
+def test_label_prefers_a_name_column_over_description():
+    from graphbuilder.ontology.model import Ontology
+    from graphbuilder.structured.mapping import generate_mapping
+    from graphbuilder.structured.sources import SchemaSnapshot, SourceColumn, SourceTable
+
+    t = SourceTable(name="preferences", primary_key=["pref_name"], columns=[
+        SourceColumn(name="pref_name", primary_key=True), SourceColumn(name="default_value"),
+        SourceColumn(name="description")])
+    m = generate_mapping(SchemaSnapshot(source="database", location="x", tables=[t]), Ontology())
+    assert m.tables[0].label_column == "pref_name"

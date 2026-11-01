@@ -134,8 +134,10 @@ def generate_mapping(snap: SchemaSnapshot, onto: Ontology, base_iri: str | None 
                 reason=(f"excluded: classified {', '.join(pii)}" if pii else
                         "surrogate key (used in the IRI)" if c.primary_key else
                         f"existing property {match}" if match else "")))
-        label = next((c.name for h in LABEL_HINTS for c in t.columns if c.name.lower() == h), None) or \
-            next((c.name for c in t.columns if any(h in c.name.lower() for h in LABEL_HINTS[:4])), None)
+        # a real name beats a description: exact name-like columns, then *_name / *_title, then description / code
+        label = next((c.name for h in LABEL_HINTS[:6] for c in t.columns if c.name.lower() == h), None) or \
+            next((c.name for c in t.columns if any(h in c.name.lower() for h in LABEL_HINTS[:3])), None) or \
+            next((c.name for h in LABEL_HINTS[6:] for c in t.columns if c.name.lower() == h), None)
         m.tables.append(TableMap(
             table=t.name, class_name=cname, new_class=new, subject_columns=t.primary_key or [t.columns[0].name],
             label_column=label, matched_by=how, columns=cols, relations=[]))
