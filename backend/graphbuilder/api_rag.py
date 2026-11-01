@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
@@ -15,6 +15,7 @@ from .auth import Principal, require
 from .db import ChunkRun, ExternalChunk, Workspace, audit, get_session
 from .graph.base import GraphStore
 from .llm import get_llm
+from .ontology import service as onto_svc
 from .rag.context import ContextFact, ContextRequest, ContextResponse, graph_context
 from .rag.importer import estimate, queue_extraction, scoped_chunks
 
@@ -56,6 +57,21 @@ def list_sources(s: Session = Depends(get_session), _: Principal = Depends(requi
                     "workspace_exists": s.get(Workspace, x.ws) is not None,
                     "metadata": _meta_summary(x.metadata or cfg.metadata)})
     return out
+
+
+@router.get("/rag/preflight")
+def rag_preflight(source: str, sample: int = Query(5, ge=1, le=50), s: Session = Depends(get_session),
+                  _: Principal = Depends(require("editor"))):
+    """Check one index against rag-sources.yaml (fields, paging key, metadata values, ontology). Reads only."""
+    from .rag.preflight import preflight
+
+    cfg = _cfg()
+    try:
+        src = cfg.get(source)
+    except KeyError as e:
+        raise HTTPException(404, str(e)) from e
+    onto = onto_svc.get_active(s, src.ws)[1] if s.get(Workspace, src.ws) else None
+    return preflight(cfg, src, sample=sample, ontology=onto)
 
 
 class SyncIn(BaseModel):

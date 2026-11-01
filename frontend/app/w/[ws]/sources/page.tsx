@@ -22,6 +22,10 @@ type Ctx = { entities: { name: string; class_name: string; score: number }[]; fa
 type Stats = { graph: { nodes: number; edges: number }; candidates: Record<string, number> };
 type Progress = { jobs: Record<string, number>; candidates: Record<string, number>; auto_approved: number };
 type StepState = 'done' | 'active' | 'todo';
+type PfCheck = { name: string; status: 'ok' | 'warn' | 'fail'; detail: string };
+type Pf = { source: string; status: 'ok' | 'warn' | 'fail'; total: number | null; checks: PfCheck[];
+  preview: { entities?: Record<string, string[]>; entity_counts?: Record<string, number>; relations?: string[] } };
+const PF_MARK = { ok: '✓', warn: '!', fail: '✗' };
 type Live = { seen: number; total?: number; new_chunks: number; deduplicated: number; unchanged: number; rate_per_s?: number;
   eta_s?: number; metadata_entities?: number; metadata_relations?: number };
 const dur = (s: number) => s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
@@ -71,6 +75,13 @@ export default function AiSearchPage() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [prog, setProg] = useState<Progress | null>(null);
   const [live, setLive] = useState<Record<string, Live>>({});
+  const [pf, setPf] = useState<Record<string, Pf>>({});
+
+  async function check(name: string) {
+    setBusy(`pf:${name}`);
+    try { const r = await api<Pf>(`/rag/preflight?source=${encodeURIComponent(name)}`); setPf((m) => ({ ...m, [name]: r })); }
+    catch (e) { toast(String(e), 'err'); } finally { setBusy(''); }
+  }
 
   const load = useCallback(async () => {
     try { setSrcs(await api<Src[]>('/rag/sources')); setErr(''); } catch (e) { setErr(String(e).replace(/^Error: /, '')); setSrcs([]); }
@@ -207,7 +218,7 @@ indexes:
           </div>)}
         {srcs && srcs.length > 0 && (
           <table className="tbl">
-            <thead><tr><th>Index</th><th>Type</th><th>Product</th><th>Version</th><th>Graph (workspace)</th><th>Vector search</th><th>Metadata → graph</th></tr></thead>
+            <thead><tr><th>Index</th><th>Type</th><th>Product</th><th>Version</th><th>Graph (workspace)</th><th>Vector search</th><th>Metadata → graph</th><th /></tr></thead>
             <tbody>
               {[...mine, ...others].map((x) => (
                 <tr key={x.name} className={x.workspace === ws ? '' : 'muted'}>
@@ -216,9 +227,22 @@ indexes:
                   <td>{x.vector_search ? '✓ reuses index vectors' : '—'}</td>
                   <td>{x.metadata ? <span title={`fields: ${x.metadata.fields.join(', ')}\nrelations: ${x.metadata.relations.join(', ')}`}>
                     ✓ {x.metadata.classes.join(', ')}{x.metadata.review ? ' (review)' : ''}</span> : '—'}</td>
+                  <td><button className="secondary" disabled={!!busy} title="Read the index definition and a few documents; nothing is imported"
+                    onClick={() => check(x.name)}>{busy === `pf:${x.name}` ? 'Checking…' : pf[x.name] ? `${PF_MARK[pf[x.name].status]} Re-check` : 'Check'}</button></td>
                 </tr>))}
             </tbody>
           </table>)}
+        {Object.values(pf).map((r) => (
+          <div key={r.source} className={`preflight pf-${r.status}`}>
+            <div className="pf-head"><b>{PF_MARK[r.status]} {r.source}</b>
+              <span className="muted small">{r.total != null ? `${fmt(r.total)} chunks · ` : ''}preflight reads only; nothing was imported</span>
+              <button className="ghost small-btn" onClick={() => setPf((m) => { const c = { ...m }; delete c[r.source]; return c; })}>Close</button></div>
+            <ul>{r.checks.map((c, i) => <li key={i} className={`pf-${c.status}`}><span className="pf-mark">{PF_MARK[c.status]}</span><b>{c.name}</b> {c.detail}</li>)}</ul>
+            {r.preview.entity_counts && (
+              <div className="small"><b>Graph preview from {r.checks.find((c) => c.name === 'access')?.detail.match(/\d+/)?.[0] ?? 'a few'} sample documents:</b>{' '}
+                {Object.entries(r.preview.entities ?? {}).map(([k, v]) => `${k}: ${v.slice(0, 3).join(', ')}`).join(' · ')}
+                {(r.preview.relations ?? []).length > 0 && <div className="muted">{(r.preview.relations ?? []).slice(0, 3).join(' · ')}</div>}</div>)}
+          </div>))}
         {others.length > 0 && mine.length > 0 && <p className="muted small">Greyed rows feed other workspaces (one graph per product line).</p>}
         {srcs && srcs.length > 0 && mine.length === 0 && (
           <p className="small">None of these indexes feed <b>{ws}</b> yet. Set <code>workspace: {ws}</code> on an index in <code>rag-sources.yaml</code>

@@ -9,6 +9,7 @@
   python -m graphbuilder.cli work                       # run a worker in the foreground
   python -m graphbuilder.cli status --ws loans [--watch]
   python -m graphbuilder.cli export --ws loans --format ttl -o graph.ttl
+  python -m graphbuilder.cli rag preflight --all              # check every index against rag-sources.yaml (reads only)
   python -m graphbuilder.cli export --ws tc --format okf --product Teamcenter --version 2412 -o tc-okf/   # or .zip
   python -m graphbuilder.cli rag list                                        # indexes in config/rag-sources.yaml
   python -m graphbuilder.cli rag sync --all [--extract]                      # stream every index -> its workspace
@@ -332,6 +333,28 @@ def cmd_rag(a) -> None:  # noqa: C901 - small dispatcher
             kind = "azure" if x.index else "opensearch" if x.opensearch_index else "jsonl"
             print(f"{x.name:28s} {kind:10s} ws={x.ws:24s} {x.product} {x.version}{'' if x.enabled else '  (disabled)'}")
         return
+    if a.action == "preflight":
+        from .rag.preflight import format_result, preflight
+
+        cfg = sources()
+        targets = [cfg.get(a.source)] if a.source else [x for x in cfg.indexes if x.enabled]
+        results = []
+        for src in targets:
+            with session_scope() as s:
+                from .db import Workspace
+
+                onto = onto_svc.get_active(s, src.ws)[1] if s.get(Workspace, src.ws) else None
+            r = preflight(cfg, src, sample=a.sample, ontology=onto)
+            results.append(r)
+            if not a.json:
+                print(format_result(r) + "\n", flush=True)
+        if a.json:
+            print(json.dumps([r.model_dump() for r in results], indent=1))
+        bad = sum(r.status == "fail" for r in results)
+        warn = sum(r.status == "warn" for r in results)
+        print(f"{len(results)} index(es): {len(results) - bad - warn} ok, {warn} with warnings, {bad} failing",
+              file=sys.stderr)
+        sys.exit(1 if bad else 0)
     if a.action == "sync":
         cfg = sources()
         kw = {"extract": a.extract, "limit": a.limit, "auto_approve_threshold": a.auto_approve}
@@ -534,8 +557,10 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=cmd_structured)
 
     p = sub.add_parser("rag", help="existing RAG indexes (Azure AI Search / OpenSearch) -> graph; graph context")
-    p.add_argument("action", choices=["list", "sync", "estimate", "extract", "context", "index-entities", "cosmos-check",
-                                      "eval"])
+    p.add_argument("action", choices=["list", "preflight", "sync", "estimate", "extract", "context", "index-entities",
+                                      "cosmos-check", "eval"])
+    p.add_argument("--sample", type=int, default=5, help="preflight: documents to read per index")
+    p.add_argument("--json", action="store_true", help="preflight: machine-readable output")
     p.add_argument("--file")
     p.add_argument("--k", type=int, default=8)
     p.add_argument("source", nargs="?")

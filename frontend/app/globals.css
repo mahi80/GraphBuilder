@@ -225,3 +225,10 @@ a.button.disabled { opacity: .5; pointer-events: auto; cursor: not-allowed; }
 .howto pre { background: #f8fafc; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 12px; }
 .progress.slim { height: 5px; margin: 2px 0 4px; }
 .live-cell { min-width: 260px; }
+.preflight { border: 1px solid var(--line); border-left: 4px solid var(--ok); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
+.preflight.pf-warn { border-left-color: var(--warn); } .preflight.pf-fail { border-left-color: var(--danger); }
+.pf-head { display: flex; gap: 10px; align-items: center; } .pf-head button { margin-left: auto; }
+.preflight ul { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 3px; font-size: 13px; }
+.preflight li .pf-mark { display: inline-block; width: 18px; font-weight: 700; color: var(--ok); }
+.preflight li.pf-warn .pf-mark { color: var(--warn); } .preflight li.pf-fail .pf-mark { color: var(--danger); }
+.preflight li b { margin-right: 6px; }

@@ -476,6 +476,23 @@ metadata:
 
 The AI Search tab shows the mapping per index (step 1) and the metadata facts added by each sync (step 2).
 
+**Preflight before importing.** `python -m graphbuilder.cli rag preflight --all` (or **Check** per index in the AI Search
+tab) reads each index definition and a few documents and reports, without importing anything:
+
+| Check | Catches |
+|---|---|
+| fields | mapped fields missing from the index, or not retrievable |
+| key / paging | `fields.id` isn't the index key; the `order_by` field (e.g. `chunk_id`) isn't sortable + filterable, so imports would stop at 100,000 chunks |
+| vectors | `vector_field` missing or not a vector field (dimensions shown) |
+| records | samples without an id or text |
+| metadata / topics | values that look like lists in a plain string (suggests `split:`), empty fields, unmapped topic types |
+| skip_if | the values actually present (e.g. `access`) and how many samples the rule would skip |
+| ontology | the classes and relations the mapping would add, or a relation-name clash |
+
+It ends with a preview of the graph facts the metadata would create and exits non-zero if any index fails, so it
+can gate a pipeline. Reading the index definition needs an admin key or *Search Service Contributor*; with a query key
+the paging check runs as a real query instead.
+
 **Batch build (per index; safe to stop and re-run)**
 ```bash
 python -m graphbuilder.cli rag list
