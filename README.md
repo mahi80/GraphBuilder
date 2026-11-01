@@ -1,137 +1,257 @@
 # GraphBuilder
 
-Governed, LLM-assisted **knowledge graph & ontology builder** on **Amazon Neptune (Gremlin)**.
-Documents go in, the LLM proposes facts tied to your ontology, people review them, and only approved facts with evidence reach the graph.
+Turn documents into a **governed knowledge graph**. An LLM proposes facts that fit your ontology, a person reviews them with the source evidence alongside, and only approved facts reach the graph (Amazon Neptune in production, Gremlin Server locally). You can then explore the graph or ask it questions and get answers that cite their sources.
+
+Runs fully local with **Ollama** (llama / mistral / qwen), or with Bedrock / OpenAI / Azure.
+
+---
+
+## Contents
+1. [How it works](#1-how-it-works)
+2. [Install with Docker (recommended)](#2-install-with-docker-recommended)
+3. [Using the app](#3-using-the-app)
+4. [Run without Docker (developers)](#4-run-without-docker-developers)
+5. [Configuration](#5-configuration)
+6. [Import FIBO or your own ontology](#6-import-fibo-or-your-own-ontology)
+7. [Deploy to AWS (Neptune)](#7-deploy-to-aws-neptune)
+8. [Troubleshooting](#8-troubleshooting)
+9. [Development & tests](#9-development--tests)
+
+---
+
+## 1. How it works
 
 ```mermaid
 flowchart LR
-  U[Next.js UI] -->|/api| A[FastAPI]
-  A --> PG[(PostgreSQL<br/>staging · review · jobs · audit · search index)]
-  A --> N[(Amazon Neptune<br/>Gremlin property graph)]
+  subgraph You
+    UI[Next.js UI :3000]
+  end
+  UI -->|/api| API[FastAPI :8000]
+  API --> PG[(PostgreSQL<br/>documents · review queue · jobs · audit · search)]
+  API --> G[(Graph<br/>Gremlin Server / Amazon Neptune)]
   W[Worker] --> PG
-  W --> LLM[Ollama local · Bedrock · OpenAI/Azure · vLLM]
-  W --> N
-  A --> LLM
+  W --> LLM[LLM<br/>Ollama · Bedrock · OpenAI]
+  W --> G
+  API --> LLM
 ```
 
-## What it does
+### The pipeline
 
-| Stage | How |
+| # | Step | What happens | Why it matters |
+|---|---|---|---|
+| 1 | **Ontology** | Pick the classes and relations you care about: start from the BFSI seed, import FIBO or your own OWL model, or let the LLM propose additions from your documents | The LLM extracts only what fits this schema, so the graph stays consistent |
+| 2 | **Upload** | PDF, TXT, MD, HTML, CSV or JSON. Text is split into chunks with page numbers kept | Every fact can be traced to a page |
+| 3 | **Redact** | PAN, Aadhaar, card numbers, phone numbers and emails are masked **before** the LLM sees anything | Safe to use on regulated data |
+| 4 | **Extract** | A background worker asks the LLM for entities and relationships, and the LLM must return JSON that matches the schema | Reliable output, even from 7B local models |
+| 5 | **Verify** | Each fact has to quote its evidence word for word, and the quote is checked against the source. Classes, properties, dates, numbers and relation directions are validated against the ontology | Made-up facts are flagged; invalid ones can't be approved |
+| 6 | **Resolve** | "HDFC Bank Ltd" = "HDFC Bank Limited" = "HDFC Bank"; "SBI" = "State Bank of India" | One node per real-world thing |
+| 7 | **Review** | You see each proposed fact next to its highlighted source text, then approve, edit or reject it. Bulk-approve the clean ones | A person stays in control |
+| 8 | **Graph** | Approved facts are written to Neptune / Gremlin with provenance (quote, document, approver) on every node and edge | Auditable knowledge |
+| 9 | **Use** | Explore the graph visually, ask questions (answers cite facts like `[F3]`), run structured queries, export OWL / SHACL / RDF | Answers you can check |
+
+Every action is written to an **audit log**, and LLM token usage is tracked per task.
+
+---
+
+## 2. Install with Docker (recommended)
+
+### Prerequisites
+
+| Need | Notes |
 |---|---|
-| **Ontology** | Start from the BFSI seed (FIBO-inspired), **import your own (FIBO, schema.org, any OWL/RDF/JSON-LD)**, let the LLM propose additions from documents, or edit the JSON. Every change is a version, and you can diff versions. |
-| **Ingest** | PDF / TXT / MD / HTML / CSV / JSON. PII (PAN, Aadhaar, card, phone, email) is redacted **before** any LLM call. Paragraph-aware chunks keep page numbers. Duplicate files are detected by hash. |
-| **Extract** | The LLM is forced to return output matching a JSON schema (Bedrock tool use / OpenAI `json_schema`); invalid output is retried with the error shown to the model. For large ontologies like FIBO, each prompt gets only the classes relevant to that chunk. |
-| **Verify** | Every fact must quote **verbatim evidence**, which is checked against the source text. Unverified facts get half confidence and are never auto-approved. Classes, properties, datatypes and relation domain/range are validated (subclass-aware). |
-| **Resolve** | Entity resolution: normalised names (legal suffixes, honorifics), aliases, acronyms (SBI ↔ State Bank of India), fuzzy matching, against both the graph and the pending queue. |
-| **Review** | Human review queue with source context and highlighted evidence: edit, approve (cascade approves endpoint entities), reject, bulk-approve clean facts. Optional auto-approve threshold. |
-| **Graph** | Neptune property graph with deterministic ids, idempotent upserts, provenance (source excerpts, approver) on every node and edge, workspace isolation (`_ws`). |
-| **Retrieve** | GraphRAG chat with `[F#]` citations to approved facts. Questions are routed by relation type: "why" follows causal links, "when" follows temporal ones (MAGMA-style). Natural-language questions become a **validated structured traversal plan**; LLM-written Gremlin is never executed. |
-| **Export** | OWL (Turtle), SHACL shapes, instance RDF with PROV-O provenance (original IRIs kept), JSON. |
-| **Govern** | OIDC/JWT auth (Cognito / Entra ID), roles viewer < reviewer < editor < admin, append-only audit log, per-purpose LLM token usage. |
+| **Docker** | Docker Desktop (Windows / Mac) or Docker Engine + Compose v2 (Linux / WSL) |
+| **An LLM** | One of: Ollama on your machine (free, local), Ollama in Docker (NVIDIA GPU), or a Bedrock / OpenAI key |
+| ~8 GB RAM | plus a GPU with 8 GB or more of VRAM for good local-model speed (CPU works, slowly) |
 
-## Quick start
-
+### Step 1: get the code
 ```bash
-cp .env.example .env          # set GB_LLM_PROVIDER (bedrock | openai) + credentials
-docker compose up --build     # gremlin + postgres + api + worker + web
-open http://localhost:3000    # API docs: http://localhost:8000/api/docs
+git clone https://github.com/mahi80/GraphBuilder.git
+cd GraphBuilder
+cp .env.example .env
 ```
 
-Dev without Docker:
+### Step 2: choose your LLM
 
+**Option A: Ollama already on your machine or in WSL** (the default in `.env.example`)
 ```bash
-cd backend && pip install -e ".[dev]" && uvicorn graphbuilder.main:app --reload   # memory graph + SQLite by default
-cd frontend && npm install && npm run dev                                        # http://localhost:3000
+ollama pull qwen2.5:7b && ollama pull llama3.1:8b && ollama pull nomic-embed-text
+OLLAMA_HOST=0.0.0.0 ollama serve        # 0.0.0.0 so Docker containers can reach it
+```
+Keep `GB_OLLAMA_BASE_URL=http://host.docker.internal:11434` in `.env`.
+
+**Option B: Ollama inside Docker** (NVIDIA GPU + NVIDIA Container Toolkit)
+```bash
+# in .env:  GB_OLLAMA_BASE_URL=http://ollama:11434
+docker compose --profile ollama up -d ollama
+./scripts/pull-models.sh docker
 ```
 
-## Local models with Ollama (WSL)
+**Option C: Cloud LLM.** In `.env`, comment out block A and fill in block C (Bedrock) or D (OpenAI / Azure).
 
-Run everything on your own machine with the llama / mistral / qwen models you've already pulled.
-
-```bash
-# in WSL
-ollama list                                   # check exact tags, e.g. qwen2.5:7b, llama3.1:8b, mistral:7b
-ollama pull nomic-embed-text                  # optional, enables hybrid search
-OLLAMA_HOST=0.0.0.0 ollama serve              # 0.0.0.0 only needed if the backend runs in Docker
-```
-
+Already have different models? Change `GB_LLM_MODEL_ROUTES` to match `ollama list`, for example:
 ```env
-GB_LLM_PROVIDER=ollama
-GB_OLLAMA_BASE_URL=http://localhost:11434     # or http://host.docker.internal:11434 from docker compose
-GB_LLM_MODEL=llama3.1:8b
-GB_LLM_MODEL_ROUTES=extract=qwen2.5:7b,schema=qwen2.5:7b,nlquery=qwen2.5:7b,chat=llama3.1:8b
-GB_EMBEDDING_MODEL=nomic-embed-text
-GB_CHUNK_SIZE=1500
+GB_LLM_MODEL_ROUTES=extract=qwen2.5:14b,schema=qwen2.5:14b,nlquery=qwen2.5:7b,chat=mistral:latest
 ```
 
-| Task | Suggested model | Why |
-|---|---|---|
-| `extract`, `schema`, `nlquery` | **qwen2.5:7b** (or 14b if VRAM allows) | Most reliable structured/JSON output among small open models |
-| `chat` | **llama3.1:8b** or **mistral:7b** | Fluent cited answers |
-| embeddings | **nomic-embed-text** | Small, good retrieval quality |
+### Step 3: start
+```bash
+docker compose up -d --build              # add --profile ollama if you chose Option B
+docker compose ps                         # all services should be "running" / "healthy"
+```
 
-How it works: the native Ollama API is used with a **JSON-schema `format`** (decoding is constrained to the schema), an explicit **`num_ctx`** (Ollama's default context silently cuts long prompts), and `keep_alive` so the model stays loaded between chunks. Check the setup with `GET /api/llm`, which lists local models and flags any routed model that isn't pulled. Small models miss more facts than frontier models; the evidence check and review queue catch bad output, and `python -m graphbuilder.evals` measures the gap.
-
-## Importing FIBO or your own ontology
-
-Go to **Ontology → Import** (or `POST /api/workspaces/{ws}/ontology/import`). Pick one or more files (e.g. the FIBO modules you need) and hit **Preview** before importing.
-
-| OWL / RDF | → GraphBuilder |
+| Open | URL |
 |---|---|
-| `owl:Class`, `rdfs:Class` | class (name from IRI, label from `rdfs:label` / `skos:prefLabel`, definition from `skos:definition`) |
-| `rdfs:subClassOf` (named) | parent. Single inheritance; extra parents are noted in the description; ancestors outside the namespace filter are kept |
-| `owl:DatatypeProperty` + domain | typed property (xsd → string / integer / float / boolean / date) |
-| `owl:ObjectProperty` + domain/range | relation. `unionOf` or missing domain/range → generic `Thing` |
-| `owl:inverseOf` | inverse |
+| App | http://localhost:3000 |
+| API docs (Swagger) | http://localhost:8000/api/docs |
+| LLM status | http://localhost:8000/api/llm (`"reachable": true`, `"missing_models": []`) |
 
-Options: `mode` = merge | replace, `include_namespaces` (IRI prefixes to keep), `max_classes`, `dry_run`. Original IRIs are preserved in all exports.
+Port already in use? Set different ones: `API_PORT=8010 WEB_PORT=3001 docker compose up -d`.
 
-## Configuration (env `GB_*`)
+### Everyday commands
+| Task | Command |
+|---|---|
+| Stop (keeps data) | `docker compose down` |
+| Start again | `docker compose up -d` |
+| Logs | `docker compose logs -f api worker` |
+| Update to the latest code | `git pull && docker compose up -d --build` |
+| Wipe all data | `docker compose down -v` |
+
+Data lives in Docker volumes: `pgdata` (Postgres) and `graphdata` (graph). The local Gremlin graph is saved to disk on a clean `docker compose down/stop`. For production durability use Amazon Neptune ([section 7](#7-deploy-to-aws-neptune)).
+
+---
+
+## 3. Using the app
+
+| Screen | What you do |
+|---|---|
+| **Home** | Create a workspace (for example `kyc-pilot`) and choose **seed: bfsi** or an empty ontology. Workspaces are isolated from each other |
+| **Ingest** | Drop files or paste text, then **Extract**. Watch the job progress. The LLM box shows which model handles each task and warns if one isn't pulled |
+| **Review** | Proposed facts, sorted by confidence. ✓ verified = the quote was found in the source. Click a row to see the highlighted source text, edit it, then **Approve** or **Reject**. **Select clean** picks every verified, error-free fact for bulk approval |
+| **Ontology** | View classes and relations; **Import** FIBO / OWL / JSON-LD (preview first); **Learn from documents** to get suggested additions; edit the JSON; export OWL or SHACL; version history |
+| **Graph** | Search an entity, double-click to expand its neighbours, click a node or edge to see its provenance; ask structured questions ("Which regulator regulates HDFC Bank?") |
+| **Ask** | Chat over approved facts. Every claim cites `[F#]`; hover a citation for the source quote. The subgraph used for the answer is drawn on the right |
+| **Audit** | Who did what and when, plus LLM calls and tokens per task |
+
+**Try it:** create a workspace with seed `bfsi`, then paste this in Ingest:
+```
+HDFC Bank Ltd is a private sector bank headquartered in Mumbai. HDFC Bank is regulated by the Reserve Bank of India (RBI). HDFC Bank offers the Regalia Credit Card. The RBI issued the Master Direction on Credit Cards on 2022-04-21, which applies to HDFC Bank.
+```
+Then Review → Select clean → Approve, and in Ask: *"Who regulates HDFC Bank?"*
+
+---
+
+## 4. Run without Docker (developers)
+
+Uses SQLite and an in-memory graph by default, so there's nothing else to install. The graph resets when the backend restarts.
+
+```bash
+# backend (Python 3.11+), run from the repo root so it reads .env
+python3 -m venv ~/venvs/gb && source ~/venvs/gb/bin/activate
+pip install -e ./backend
+# in .env set GB_OLLAMA_BASE_URL=http://localhost:11434
+uvicorn graphbuilder.main:app --app-dir backend --port 8000 --reload --reload-dir backend/graphbuilder
+
+# frontend (Node 20+)
+cd frontend
+echo "BACKEND_URL=http://localhost:8000" > .env.local   # match the backend port
+npm install && npm run dev                              # http://localhost:3000
+```
+
+On **WSL**, install Node inside WSL (`which npm` should not show `/mnt/c/...`). Windows Node can't see WSL environment variables and installs Windows-only packages.
+
+---
+
+## 5. Configuration
+
+All settings are environment variables named `GB_*`. Put them in `.env`; see `.env.example` for the full list.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `GB_GRAPH_BACKEND` | `memory` | `gremlin` (TinkerPop) or `neptune` (SigV4 IAM auth, auto re-sign on reconnect) |
-| `GB_NEPTUNE_ENDPOINT` | | cluster writer endpoint |
-| `GB_DATABASE_URL` | `sqlite:///./graphbuilder.db` | PostgreSQL in prod |
-| `GB_LLM_PROVIDER` / `GB_LLM_MODEL` | `fake` | `ollama` (local), `bedrock`, or `openai` (also Azure OpenAI, vLLM) |
-| `GB_LLM_MODEL_ROUTES` | | per-task models: `extract=…,schema=…,nlquery=…,chat=…` |
-| `GB_EMBEDDING_MODEL` | | optional; enables hybrid search |
-| `GB_AUTO_APPROVE_THRESHOLD` | unset | e.g. `0.95`; unset = every fact needs a human |
+| `GB_LLM_PROVIDER` | `fake` | `ollama`, `bedrock` or `openai` (also Azure OpenAI and vLLM) |
+| `GB_LLM_MODEL` | provider default | Fallback model |
+| `GB_LLM_MODEL_ROUTES` | | Model per task: `extract=…,schema=…,nlquery=…,chat=…` |
+| `GB_EMBEDDING_MODEL` | | Turns on hybrid search, e.g. `nomic-embed-text` |
+| `GB_OLLAMA_BASE_URL` | `http://localhost:11434` | `http://host.docker.internal:11434` from Docker |
+| `GB_OLLAMA_NUM_CTX` | `8192` | Context window. Ollama's default silently cuts long prompts |
+| `GB_CHUNK_SIZE` | `2500` | Use about 1500 for 7–8B models |
+| `GB_GRAPH_BACKEND` | `memory` | `gremlin` (Docker) or `neptune` (production) |
+| `GB_DATABASE_URL` | SQLite | PostgreSQL in Docker / production |
 | `GB_REDACT_PII` | `true` | |
-| `GB_AUTH_MODE` | `none` | `oidc` in prod (`none` is refused when `GB_ENV=prod`) |
-| `GB_INLINE_WORKER` | `true` | set `false` and run `python -m graphbuilder.worker` separately |
+| `GB_AUTO_APPROVE_THRESHOLD` | unset | e.g. `0.95`; unset means a person reviews every fact |
+| `GB_AUTH_MODE` | `none` | `oidc` in production (Cognito / Entra ID; roles viewer < reviewer < editor < admin) |
 
-## Deploy to AWS
+### Choosing local models
 
-`infra/terraform` creates Neptune (serverless v2, IAM auth, encrypted), RDS PostgreSQL, ECR, ECS Fargate (api, worker, web), an ALB (`/api/*` → FastAPI, everything else → Next.js), Secrets Manager and least-privilege IAM (`neptune-db:*` on this cluster, Bedrock invoke).
+| Task | Good | Better (12 GB+ VRAM) |
+|---|---|---|
+| `extract`, `schema` | qwen2.5:7b | qwen2.5:14b |
+| `nlquery` | qwen2.5:7b | qwen2.5:7b |
+| `chat` | llama3.1:8b / mistral | llama3.1:8b / mistral |
+| embeddings | nomic-embed-text | nomic-embed-text |
+
+Qwen is the most reliable small model for JSON extraction. Measure quality with `python -m graphbuilder.evals backend/evals/gold_bfsi.jsonl`.
+
+---
+
+## 6. Import FIBO or your own ontology
+
+**Ontology → Import**, or `POST /api/workspaces/{ws}/ontology/import`. Accepts Turtle, RDF/XML (`.owl`, `.rdf`), JSON-LD, N-Triples and GraphBuilder JSON. Select several files to import FIBO modules together, and **Preview** before importing.
+
+| OWL / RDF | becomes |
+|---|---|
+| `owl:Class` / `rdfs:Class` | class (label from `rdfs:label` / `skos:prefLabel`, definition from `skos:definition`) |
+| `rdfs:subClassOf` | parent (single inheritance; extra parents noted; ancestors always kept) |
+| `owl:DatatypeProperty` + domain | typed property (xsd → string / integer / float / boolean / date) |
+| `owl:ObjectProperty` + domain/range | relation (`unionOf` or missing domain/range → generic `Thing`) |
+| `owl:inverseOf` | inverse relation |
+
+Options: merge or replace, namespace filter (e.g. keep only `https://spec.edmcouncil.org/fibo/ontology/FBC/`), max classes. Original IRIs are kept in every export. For large ontologies, each LLM call sees only the classes relevant to that chunk.
+
+---
+
+## 7. Deploy to AWS (Neptune)
+
+`infra/terraform` creates Neptune Serverless (IAM auth, encrypted), RDS PostgreSQL, ECR, ECS Fargate (api, worker, web), an ALB (`/api/*` → FastAPI, everything else → Next.js), Secrets Manager and least-privilege IAM.
 
 ```bash
 cd infra/terraform
-terraform init && terraform apply -var vpc_id=... -var 'private_subnet_ids=[...]' -var 'public_subnet_ids=[...]'
-# push images to the output ECR repos, then set -var image_tag=<sha>
+terraform init
+terraform apply -var vpc_id=vpc-... -var 'private_subnet_ids=["subnet-a","subnet-b"]' -var 'public_subnet_ids=["subnet-c","subnet-d"]'
+# build & push images to the ECR repos it outputs, then: terraform apply -var image_tag=<git-sha>
 ```
 
-Private subnets need a NAT gateway or VPC endpoints for ECR, Secrets Manager, CloudWatch Logs and Bedrock.
+Private subnets need a NAT gateway or VPC endpoints (ECR, Secrets Manager, CloudWatch Logs, Bedrock). In AWS the app uses Bedrock by default; set `GB_LLM_PROVIDER=openai` with a vLLM endpoint if you host your own models.
 
-## Quality gate
+---
+
+## 8. Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| UI shows **"Error: Not Found"** | The frontend is calling the wrong backend. Docker: check `docker compose ps`. Without Docker: set `BACKEND_URL` in `frontend/.env.local` to the backend port and restart `npm run dev` |
+| `Address already in use` | Another app is using the port. Use `API_PORT=8010` / `WEB_PORT=3001` (Docker) or `--port 8010` (uvicorn) |
+| `/api/llm` shows `"reachable": false` | Ollama isn't running or can't be reached. Run `OLLAMA_HOST=0.0.0.0 ollama serve`; from Docker use `host.docker.internal:11434` |
+| `missing_models` isn't empty | Run `ollama pull <model>`, or change `GB_LLM_MODEL_ROUTES` to models from `ollama list` |
+| Extraction is slow | Use qwen2.5:7b for `extract`, lower `GB_CHUNK_SIZE`, and check the GPU is used (`nvidia-smi`) |
+| Few or no facts extracted | Make sure the ontology has classes that match your text (Ontology tab); try `qwen2.5:14b`; check the worker logs |
+| `pip install -e backend` fails | Run it from the repo root: `pip install -e ./backend` |
+| WSL: frontend ignores env vars | You're using Windows Node. Install Node in WSL and reinstall `node_modules` |
+
+---
+
+## 9. Development & tests
 
 ```bash
-GB_LLM_PROVIDER=bedrock python -m graphbuilder.evals evals/gold_bfsi.jsonl --min-f1 0.7
+cd backend && pip install -e ".[dev]" && pytest      # unit + end-to-end API + import + Ollama + graph contract tests
+cd frontend && npm run typecheck && npm run build
 ```
 
-This scores entity and relation precision/recall/F1 against a gold set. Grow `evals/` per domain and run it before changing prompts or models.
+CI (GitHub Actions) runs the backend tests (including graph-store contract tests against a live TinkerPop Gremlin Server), the Next.js build, `terraform validate`, the Docker builds, and a **docker compose smoke test** of the full stack.
 
-## Tests
-
-`cd backend && pytest`: unit tests, end-to-end API tests through the full governed pipeline, ontology import (mini FIBO), and graph-store contract tests. CI also runs the contract tests against a live TinkerPop Gremlin Server, plus the Next.js build, `terraform validate` and Docker builds.
-
-## Known limits / next steps
-
-| Area | Next step |
+### Known limits / roadmap
+| Area | Next |
 |---|---|
-| Migrations | Tables are created with `create_all`; add Alembic before the first prod schema change |
-| Search at scale | Swap the JSON embedding column for **pgvector** and fuzzy matching for `pg_trgm`, or use Neptune's OpenSearch full-text integration |
-| Graph write + review commit | Not one transaction. Approvals are idempotent, so re-approving repairs a partial failure |
-| Very large uploads via Next.js proxy | In prod the ALB routes `/api` directly to FastAPI, so the Next.js proxy isn't in the path |
-| UI login | Paste-token for now; add OIDC PKCE login (Cognito Hosted UI / Entra ID) |
-| OCR | Scanned PDFs are rejected; add Textract |
+| DB migrations | Add Alembic before the first production schema change |
+| Search at scale | pgvector + pg_trgm, or Neptune's OpenSearch full-text integration |
+| UI login | OIDC PKCE login (currently paste a token) |
+| Scanned PDFs | Add OCR (Textract / Tesseract) |

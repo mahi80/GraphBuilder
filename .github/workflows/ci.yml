@@ -60,10 +60,43 @@ jobs:
       - run: terraform init -backend=false
       - run: terraform validate
 
-  docker:
+  compose-smoke:
+    name: docker compose smoke test
     runs-on: ubuntu-latest
     needs: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t graphbuilder-api ./backend
-      - run: docker build -t graphbuilder-web ./frontend
+      - name: Start the full stack exactly as the README describes
+        run: |
+          cp .env.example .env
+          docker compose up -d --build --wait --wait-timeout 300 postgres gremlin api worker web
+          docker compose ps
+      - name: API, graph and DB are healthy
+        run: |
+          curl -fsS localhost:8000/api/health | tee /dev/stderr | grep -q '"graph":true'
+      - name: UI proxies /api to the backend
+        run: |
+          curl -fsS localhost:3000/ | grep -q GraphBuilder
+          curl -fsS localhost:3000/api/health | grep -q '"status":"ok"'
+      - name: Create a workspace, import an ontology, read it back via the UI proxy
+        run: |
+          curl -fsS -X POST localhost:3000/api/workspaces -H 'content-type: application/json' \
+            -d '{"id":"smoke","name":"Smoke","seed":"bfsi"}'
+          curl -fsS -X POST localhost:3000/api/workspaces/smoke/ontology/import \
+            -F files=@backend/tests/fixtures/mini_fibo.ttl -F mode=merge | grep -q '"version":2'
+          curl -fsS localhost:3000/api/workspaces/smoke/stats | grep -q '"version":2'
+          curl -fsS localhost:8000/api/llm | grep -q '"provider":"ollama"'
+      - name: Graph survives a Gremlin restart (volume persistence)
+        run: |
+          docker compose exec -T api python -c "
+          from graphbuilder.graph import get_graph_store
+          from graphbuilder.graph.base import GraphNode
+          get_graph_store().upsert_node('smoke', GraphNode(id='n1', class_name='Bank', name='Persisted Bank'))"
+          docker compose restart gremlin
+          sleep 10
+          docker compose exec -T api python -c "
+          from graphbuilder.graph import get_graph_store
+          n = get_graph_store().get_node('smoke', 'n1'); print(n); assert n and n.name == 'Persisted Bank'"
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail 200

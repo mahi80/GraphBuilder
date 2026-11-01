@@ -13,3 +13,4 @@ frontend/next-env.d.ts
 *.tfstate.*
 .terraform/
 .DS_Store
+frontend/.env.local

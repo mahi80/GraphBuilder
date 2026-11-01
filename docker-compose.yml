@@ -1,50 +1,70 @@
-# Local stack: Gremlin Server (Neptune stand-in) + PostgreSQL + API + worker + Next.js UI.
-# Usage: cp .env.example .env  (set the LLM provider)  &&  docker compose up --build
+# GraphBuilder local stack
+#   gremlin  : TinkerPop Gremlin Server — local stand-in for Amazon Neptune (persists to a volume)
+#   postgres : staging, review queue, jobs, audit, search index
+#   api      : FastAPI            -> http://localhost:${API_PORT:-8000}/api/docs
+#   worker   : background extraction jobs
+#   web      : Next.js UI         -> http://localhost:${WEB_PORT:-3000}
+#   ollama   : OPTIONAL local LLM in Docker (profile "ollama", needs an NVIDIA GPU + container toolkit)
+#
+# Quick start:   cp .env.example .env   &&   docker compose up -d --build
+# With Ollama:   docker compose --profile ollama up -d --build
+# Change ports:  API_PORT=8010 WEB_PORT=3001 docker compose up -d
+
+x-app-env: &app-env
+  GB_DATABASE_URL: postgresql+psycopg://graphbuilder:graphbuilder@postgres:5432/graphbuilder
+  GB_GRAPH_BACKEND: gremlin
+  GB_GREMLIN_URL: ws://gremlin:8182/gremlin
+
 services:
   gremlin:
     image: tinkerpop/gremlin-server:3.7.3
-    ports: ["8182:8182"]
+    restart: unless-stopped
+    ports: ["${GREMLIN_PORT:-8182}:8182"]
     volumes:
       - ./infra/gremlin-server/tinkergraph-empty.properties:/opt/gremlin-server/conf/tinkergraph-empty.properties:ro
+      - graphdata:/opt/gremlin-server/data
+    stop_grace_period: 30s   # lets TinkerGraph flush to disk on shutdown
 
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: graphbuilder
       POSTGRES_PASSWORD: graphbuilder
       POSTGRES_DB: graphbuilder
-    ports: ["5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U graphbuilder"]
       interval: 5s
-      retries: 10
+      retries: 20
 
   api:
     build: ./backend
-    env_file: .env
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
     environment:
-      GB_DATABASE_URL: postgresql+psycopg://graphbuilder:graphbuilder@postgres:5432/graphbuilder
-      GB_GRAPH_BACKEND: gremlin
-      GB_GREMLIN_URL: ws://gremlin:8182/gremlin
+      <<: *app-env
       GB_INLINE_WORKER: "false"
-      GB_CORS_ORIGINS: http://localhost:3000
-    extra_hosts: ["host.docker.internal:host-gateway"]  # reach Ollama running in WSL / on the host
-    ports: ["8000:8000"]
+      GB_CORS_ORIGINS: http://localhost:${WEB_PORT:-3000}
+    extra_hosts: ["host.docker.internal:host-gateway"]   # reach Ollama running on the host / in WSL
+    ports: ["${API_PORT:-8000}:8000"]
     depends_on:
       postgres: { condition: service_healthy }
       gremlin: { condition: service_started }
 
   worker:
     build: ./backend
+    restart: unless-stopped
     command: ["python", "-m", "graphbuilder.worker"]
     healthcheck: { disable: true }
-    extra_hosts: ["host.docker.internal:host-gateway"]
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
-      GB_DATABASE_URL: postgresql+psycopg://graphbuilder:graphbuilder@postgres:5432/graphbuilder
-      GB_GRAPH_BACKEND: gremlin
-      GB_GREMLIN_URL: ws://gremlin:8182/gremlin
+      <<: *app-env
+    extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       postgres: { condition: service_healthy }
       gremlin: { condition: service_started }
@@ -53,8 +73,27 @@ services:
     build:
       context: ./frontend
       args: { BACKEND_URL: "http://api:8000" }
-    ports: ["3000:3000"]
+    restart: unless-stopped
+    ports: ["${WEB_PORT:-3000}:3000"]
     depends_on: [api]
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    restart: unless-stopped
+    ports: ["${OLLAMA_PORT:-11434}:11434"]
+    volumes: [ollama:/root/.ollama]
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
 
 volumes:
   pgdata:
+  graphdata:
+  ollama:
