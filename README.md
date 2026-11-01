@@ -9,9 +9,9 @@ Runs fully local with **Ollama** (llama / mistral / qwen), or with **Azure AI Fo
 
 Already running a RAG chatbot? GraphBuilder reads its **Azure AI Search / OpenSearch indexes** directly (chunk ids, URLs, breadcrumbs, product and version), builds one governed graph per product line (**Azure Cosmos DB for Gremlin** in production), and hands the chatbot verified facts plus better chunks. Graphs export as **OWL / SHACL / RDF** or as an **[OKF bundle](#export-as-an-okf-bundle-open-knowledge-format)** of Markdown pages, and big graphs get a class overview and a **WebGL view for up to 100k nodes**.
 
-https://github.com/user-attachments/assets/e4efe0c1-3007-489d-acb8-41a9acaa366a
+https://github.com/user-attachments/assets/029501f7-7609-4353-8787-94fcf81979e9
 
-<p align="center"><sub>▶ 6-minute walkthrough with voice-over · sign in with <b>demo / demo</b> · <a href="docs/demo/README.md#chapters">chapters</a> · <a href="docs/demo/graphbuilder-walkthrough.mp4">download the mp4</a></sub></p>
+<p align="center"><sub>▶ 6½-minute walkthrough with voice-over · sign in with <b>demo / demo</b> · <a href="docs/demo/README.md#chapters">chapters</a> · <a href="docs/demo/graphbuilder-walkthrough.mp4">download the mp4</a></sub></p>
 
 <details>
 <summary><b>Quick preview (silent, 20 s)</b></summary>
