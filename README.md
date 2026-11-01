@@ -9,9 +9,9 @@ Runs fully local with **Ollama** (llama / mistral / qwen), or with **Azure AI Fo
 
 <p align="center">
   <a href="https://github.com/mahi80/GraphBuilder/blob/main/docs/demo/graphbuilder-walkthrough.mp4" title="Play the walkthrough">
-    <img src="docs/demo/poster.jpg" alt="▶ Play the 4-minute GraphBuilder walkthrough (with voice-over)" width="820">
+    <img src="docs/demo/poster.jpg" alt="▶ Play the 5-minute GraphBuilder walkthrough (with voice-over)" width="820">
   </a>
-  <br><sub>▶ Click to play the 4-minute walkthrough with voice-over · sign in with <b>demo / demo</b></sub>
+  <br><sub>▶ Click to play the 5-minute walkthrough with voice-over · sign in with <b>demo / demo</b></sub>
 </p>
 
 <details>
