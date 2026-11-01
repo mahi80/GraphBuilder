@@ -1,0 +1,68 @@
+# Documentation indexes built from DITA / PDF / HTML with application and command metadata on every chunk
+# (e.g. techdocs_<family>_<product>_<version>_index). One file covers all of them: the field names and the
+# metadata -> graph mapping are written once at the top and apply to every index below.
+# Copy to config/rag-sources.yaml (GB_RAG_SOURCES_FILE). No secrets here.
+
+endpoint: https://<search-service>.search.windows.net
+api_key_env: GB_AZURE_SEARCH_KEY       # unset/empty -> managed identity (role: Search Index Data Reader)
+
+fields:
+  id: chunk_id                         # the index KEY field (check the index's key column in the portal)
+  text: content
+  parent: parents                      # parent topic id: all chunks of one topic share it
+  url: url
+  title: title
+  breadcrumb: [book_title, chapter_title, title]   # joined as "Book > Chapter > Topic" for citations
+  product: product
+  version: version
+order_by: chunk_id                     # sortable + filterable: pages past Azure's 100,000 $skip limit
+
+# Metadata -> graph, no LLM. Each mapped field's values become entities; fields on the same chunk become
+# relations; every topic (parents) becomes one node shared by its chunks. Missing classes and relations are
+# added to the workspace ontology automatically. Facts are approved as process:metadata and cite the chunk.
+metadata:
+  entities:
+    - {field: product, class: Product}
+    - {field: application, class: Application}           # StringCollection
+    - {field: taskEnvironment, class: TaskEnvironment}   # StringCollection
+    - {field: addonApplications, class: Application}     # StringCollection
+    - {field: toggleApplications, class: Application}    # StringCollection
+    - {field: command_context, class: Command}           # String; add `split: ";"` if it holds several commands
+  topic:
+    id: parents
+    name: title
+    type: topic_type
+    classes: {task: Task, concept: Concept, reference: Reference}
+    default: Topic
+  relations:
+    - {from: command_context, relation: availableIn, to: application}
+    - {from: command_context, relation: usedInEnvironment, to: taskEnvironment}
+    - {from: application, relation: partOf, to: product}
+    - {from: addonApplications, relation: addOnOf, to: product}
+    - {from: toggleApplications, relation: toggleOf, to: product}
+    - {from: topic, relation: usesCommand, to: command_context}
+    - {from: topic, relation: appliesTo, to: application}
+    - {from: topic, relation: inEnvironment, to: taskEnvironment}
+  prompt: [application, taskEnvironment, command_context, topic_type]   # shown to the LLM as context
+  skip_if: {access: [internal]}        # chunks with these values are not imported at all (adjust to your values)
+  review: false                        # true: metadata facts wait in the review queue instead
+
+ontology_from: plm-master              # optional: shared core PLM ontology; the mapping adds what is missing
+
+# One graph (workspace) per product line, all versions inside it.
+indexes:
+  - index: techdocs_designcenter_solid_edge_2027_index
+    product: Solid Edge
+    version: "2027"
+    workspace: solid-edge
+    vector_field: embedding            # reuse the index's own vectors for hybrid search at query time
+  # - index: techdocs_designcenter_solid_edge_2026_index
+  #   product: Solid Edge
+  #   version: "2026"
+  #   workspace: solid-edge
+  #   vector_field: embedding
+  # - index: techdocs_teamcenter_teamcenter_2412_index
+  #   product: Teamcenter
+  #   version: "2412"
+  #   workspace: teamcenter
+  #   vector_field: embedding

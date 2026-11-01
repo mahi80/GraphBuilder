@@ -32,6 +32,14 @@ def _cfg():
         raise HTTPException(400, f"invalid RAG sources file: {e}") from e
 
 
+def _meta_summary(mm) -> dict | None:
+    if mm is None:
+        return None
+    classes = list(dict.fromkeys([e.class_ for e in mm.entities] + ([mm.topic.default] if mm.topic else [])))
+    return {"fields": [e.field for e in mm.entities] + ([mm.topic.id] if mm.topic else []), "classes": classes,
+            "relations": [r.relation for r in mm.relations], "review": mm.review}
+
+
 @router.get("/rag/sources")
 def list_sources(s: Session = Depends(get_session), _: Principal = Depends(require("viewer"))):
     cfg = _cfg()
@@ -45,7 +53,8 @@ def list_sources(s: Session = Depends(get_session), _: Principal = Depends(requi
         out.append({"name": x.name, "kind": "azure" if x.index else "opensearch" if x.opensearch_index else "jsonl",
                     "workspace": x.ws, "product": x.product, "version": x.version, "enabled": x.enabled,
                     "chunks": n, "gone": int(gone or 0), "vector_search": bool(x.vector_field),
-                    "workspace_exists": s.get(Workspace, x.ws) is not None})
+                    "workspace_exists": s.get(Workspace, x.ws) is not None,
+                    "metadata": _meta_summary(x.metadata or cfg.metadata)})
     return out
 
 

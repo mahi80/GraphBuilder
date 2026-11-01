@@ -66,6 +66,9 @@ Rules:
 - confidence: 0.9+ explicit and unambiguous; 0.6-0.9 stated but slightly ambiguous; below 0.6 omit the fact.
 - Text from structured documentation (DITA) starts with a header like "[Product > Section > Topic]  (task)".
   Use it as context (product, scope); quote evidence from the body text, not from the header.
+- A line starting with "Metadata:" lists the chunk's application, task environment, command and similar context
+  from the source index. Those entities already exist in the graph: use their exact names when the body refers
+  to them, do not re-extract the metadata itself, and quote evidence from the body text only.
 - If nothing matches the ontology, return empty lists."""
 
 SCHEMA_SYSTEM = """You are an ontology engineer. Given an existing ontology and sample documents, propose the

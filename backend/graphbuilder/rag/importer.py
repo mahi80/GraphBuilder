@@ -21,7 +21,8 @@ from sqlalchemy import func, select, update
 from ..config import get_settings
 from ..db import Chunk, Document, ExternalChunk, audit, new_id, now, session_scope
 from ..pipeline.ingest import redact_pii
-from .sources import Record, SourceDef, SourcesFile, iter_records
+from .metadata import meta_header
+from .sources import MetadataMap, Record, SourceDef, SourcesFile, iter_records, meta_map
 
 BATCH = 500
 CONTENT_TYPE = "text/x-rag-chunk"
@@ -31,11 +32,13 @@ def content_sha(text: str) -> str:
     return hashlib.sha256(re.sub(r"\s+", " ", text).strip().encode()).hexdigest()
 
 
-def chunk_text(rec: Record) -> str:
+def chunk_text(rec: Record, mm: MetadataMap | None = None) -> str:
     """What the extractor sees: the breadcrumb gives the LLM the chunk's place in the docs (version-free, so the
-    same text in 2312 and 2412 dedupes to one chunk)."""
+    same text in 2312 and 2412 dedupes to one chunk), plus the mapped metadata (application, command ...)."""
     head = rec.breadcrumb or rec.title
-    return f"[{head}]\n{rec.text}" if head else rec.text
+    meta = meta_header(rec, mm) if mm else ""
+    lines = [x for x in (f"[{head}]" if head else "", meta) if x]
+    return "\n".join([*lines, rec.text])
 
 
 def _doc_key(ws: str, source: str, rec: Record) -> str:
@@ -51,6 +54,15 @@ def sync_source(ws: str, cfg: SourcesFile, src: SourceDef, actor: str, *, client
     to_extract: dict[str, list[str]] = defaultdict(list)       # document id -> new chunk ids
     batch: list[Record] = []
     started = time.monotonic()
+    mm = meta_map(cfg, src)
+    mgraph = None
+    if mm:
+        from ..graph import get_graph_store
+        from .metadata import MetadataGraph, ensure_ontology
+
+        with session_scope() as s:
+            version, onto = ensure_ontology(s, ws, mm, actor)
+        mgraph = MetadataGraph(ws, mm, onto, get_graph_store(), version=version)
 
     def set_total(n: int) -> None:
         stats["total"] = n
@@ -59,7 +71,10 @@ def sync_source(ws: str, cfg: SourcesFile, src: SourceDef, actor: str, *, client
         if not batch:
             return
         with session_scope() as s:
-            _apply_batch(s, ws, src.name, batch, run, stats, to_extract, st.redact_pii)
+            pairs = _apply_batch(s, ws, src.name, batch, run, stats, to_extract, st.redact_pii, mm)
+            if mgraph is not None:
+                mgraph.apply(s, pairs)
+                stats.update(mgraph.stats)
         batch.clear()
         if progress:
             took = max(time.monotonic() - started, 1e-6)
@@ -88,7 +103,7 @@ def sync_source(ws: str, cfg: SourcesFile, src: SourceDef, actor: str, *, client
 
 
 def _apply_batch(s, ws: str, source: str, recs: list[Record], run: str, stats: dict, to_extract: dict,
-                 redact: bool) -> None:
+                 redact: bool, mm: MetadataMap | None = None) -> list[tuple[Record, str]]:
     existing = {e.external_id: e for e in s.scalars(select(ExternalChunk).where(
         ExternalChunk.workspace_id == ws, ExternalChunk.source == source,
         ExternalChunk.external_id.in_([r.external_id for r in recs])))}
@@ -102,6 +117,7 @@ def _apply_batch(s, ws: str, source: str, recs: list[Record], run: str, stats: d
         ExternalChunk.workspace_id == ws, ExternalChunk.content_sha.in_(shas),
         ExternalChunk.chunk_id.is_not(None)).group_by(ExternalChunk.content_sha)).all())
     docs: dict[str, Document] = {}
+    pairs: list[tuple[Record, str]] = []
     for r, sha in prepared:
         row = existing.get(r.external_id)
         if row is not None and row.content_sha == sha and row.chunk_id:
@@ -113,7 +129,7 @@ def _apply_batch(s, ws: str, source: str, recs: list[Record], run: str, stats: d
             if cid:
                 stats["deduplicated"] += 1
             else:
-                cid = _new_chunk(s, ws, source, r, docs)
+                cid = _new_chunk(s, ws, source, r, docs, mm)
                 known[sha] = cid
                 to_extract[docs[_doc_key(ws, source, r)].id].append(cid)
                 stats["new_chunks"] += 1
@@ -124,9 +140,12 @@ def _apply_batch(s, ws: str, source: str, recs: list[Record], run: str, stats: d
         row.parent_id, row.url, row.title = r.parent_id[:300], r.url, r.title
         row.breadcrumb, row.product, row.version = r.breadcrumb, r.product[:100], r.version[:50]
         row.status, row.sync_run, row.synced_at = "active", run, now()
+        if row.chunk_id:
+            pairs.append((r, row.chunk_id))
+    return pairs
 
 
-def _new_chunk(s, ws: str, source: str, r: Record, docs: dict[str, Document]) -> str:
+def _new_chunk(s, ws: str, source: str, r: Record, docs: dict[str, Document], mm: MetadataMap | None = None) -> str:
     key = _doc_key(ws, source, r)
     doc = docs.get(key) or s.scalars(select(Document).where(Document.workspace_id == ws,
                                                              Document.sha256 == key)).first()
@@ -137,7 +156,7 @@ def _new_chunk(s, ws: str, source: str, r: Record, docs: dict[str, Document]) ->
         s.add(doc)
         s.flush()
     docs[key] = doc
-    text = chunk_text(r)
+    text = chunk_text(r, mm)
     c = Chunk(document_id=doc.id, workspace_id=ws, seq=doc.n_chunks, page=None, start=0, text=text)
     doc.n_chunks += 1
     if doc.status in ("done", "failed"):

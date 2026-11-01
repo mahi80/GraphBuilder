@@ -7,7 +7,8 @@ import { toast } from '@/components/Toast';
 import { api, Job, notifyChanged, post } from '@/lib/api';
 
 type Src = { name: string; kind: string; workspace: string; product: string; version: string; enabled: boolean;
-  chunks: number; gone: number; vector_search: boolean; workspace_exists: boolean };
+  chunks: number; gone: number; vector_search: boolean; workspace_exists: boolean;
+  metadata: { fields: string[]; classes: string[]; relations: string[]; review: boolean } | null };
 type Scope = { product: string; version: string; chunks: number; chars: number };
 type Est = { by_scope: Scope[]; total_rows: number; unique_chunks: number; unique_chars: number; dedup_saving: number;
   already_extracted: number; est_input_tokens: number; est_output_tokens: number; est_hours: number;
@@ -22,7 +23,7 @@ type Stats = { graph: { nodes: number; edges: number }; candidates: Record<strin
 type Progress = { jobs: Record<string, number>; candidates: Record<string, number>; auto_approved: number };
 type StepState = 'done' | 'active' | 'todo';
 type Live = { seen: number; total?: number; new_chunks: number; deduplicated: number; unchanged: number; rate_per_s?: number;
-  eta_s?: number };
+  eta_s?: number; metadata_entities?: number; metadata_relations?: number };
 const dur = (s: number) => s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
 
 function Step({ n, title, state, summary, children }: { n: number; title: string; state: StepState; summary: React.ReactNode;
@@ -46,7 +47,8 @@ function LiveCell({ l }: { l: Live }) {
       {l.total ? <div className="progress slim"><div style={{ width: `${pct}%` }} /></div> : null}
       <div className="small"><b>{fmt(l.seen)}</b>{l.total ? ` of ${fmt(l.total)}` : ''} read
         {l.rate_per_s ? ` · ${fmt(Math.round(l.rate_per_s))}/s` : ''}{l.eta_s ? ` · ~${dur(l.eta_s)} left` : ''}</div>
-      <div className="muted small">{fmt(l.new_chunks)} new · {fmt(l.deduplicated)} dedup · {fmt(l.unchanged)} unchanged</div>
+      <div className="muted small">{fmt(l.new_chunks)} new · {fmt(l.deduplicated)} dedup · {fmt(l.unchanged)} unchanged
+        {l.metadata_entities !== undefined ? ` · graph +${fmt(l.metadata_entities)} entities, +${fmt(l.metadata_relations ?? 0)} relations` : ''}</div>
     </div>
   );
 }
@@ -123,7 +125,8 @@ export default function AiSearchPage() {
         if (jj.result?.live) setLive((m) => ({ ...m, [s.name]: jj.result as Live }));
       });
       const x = j.result;
-      toast(`${s.name}: ${fmt(x.seen)} chunks read · ${fmt(x.new_chunks)} new · ${fmt(x.deduplicated)} deduplicated · ${fmt(x.unchanged)} unchanged`);
+      const meta = x.metadata_entities !== undefined ? ` · metadata: ${fmt(x.metadata_entities)} entities, ${fmt(x.metadata_relations)} relations` : '';
+      toast(`${s.name}: ${fmt(x.seen)} chunks read · ${fmt(x.new_chunks)} new · ${fmt(x.deduplicated)} deduplicated · ${fmt(x.unchanged)} unchanged${meta}`);
       await load(); notifyChanged();
     } catch (e) { toast(String(e), 'err'); } finally {
       setBusy(''); setLive((m) => { const c = { ...m }; delete c[s.name]; return c; });
@@ -204,13 +207,15 @@ indexes:
           </div>)}
         {srcs && srcs.length > 0 && (
           <table className="tbl">
-            <thead><tr><th>Index</th><th>Type</th><th>Product</th><th>Version</th><th>Graph (workspace)</th><th>Vector search</th></tr></thead>
+            <thead><tr><th>Index</th><th>Type</th><th>Product</th><th>Version</th><th>Graph (workspace)</th><th>Vector search</th><th>Metadata → graph</th></tr></thead>
             <tbody>
               {[...mine, ...others].map((x) => (
                 <tr key={x.name} className={x.workspace === ws ? '' : 'muted'}>
                   <td><b>{x.name}</b></td><td>{KIND[x.kind] ?? x.kind}</td><td>{x.product}</td><td>{x.version}</td>
                   <td>{x.workspace === ws ? <b>{x.workspace}</b> : x.workspace}</td>
                   <td>{x.vector_search ? '✓ reuses index vectors' : '—'}</td>
+                  <td>{x.metadata ? <span title={`fields: ${x.metadata.fields.join(', ')}\nrelations: ${x.metadata.relations.join(', ')}`}>
+                    ✓ {x.metadata.classes.join(', ')}{x.metadata.review ? ' (review)' : ''}</span> : '—'}</td>
                 </tr>))}
             </tbody>
           </table>)}

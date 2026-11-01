@@ -1,0 +1,153 @@
+"""Index metadata -> graph (no LLM): entities from fields, topic nodes shared by chunks, relations from fields on
+the same chunk, ontology auto-extended, idempotent re-sync, skip rules, review mode and the extractor header."""
+
+import json
+
+import pytest
+
+from graphbuilder.db import Candidate, Chunk, ElementMention, session_scope
+from graphbuilder.ontology.model import ClassDef, Ontology, RelationDef
+from graphbuilder.rag.importer import sync_source
+from graphbuilder.rag.metadata import MetadataError, required_ontology
+from graphbuilder.rag.sources import MetadataMap, SourcesFile
+
+FIELDS = {"id": "chunk_id", "text": "content", "parent": "parents", "url": "url", "title": "title",
+          "breadcrumb": ["book_title", "chapter_title", "title"], "product": "product", "version": "version"}
+META = {
+    "entities": [{"field": "application", "class": "Application"},
+                 {"field": "taskEnvironment", "class": "TaskEnvironment"},
+                 {"field": "addonApplications", "class": "Application"},
+                 {"field": "toggleApplications", "class": "Application"},
+                 {"field": "command_context", "class": "Command"},
+                 {"field": "product", "class": "Product"}],
+    "topic": {"id": "parents", "name": "title", "type": "topic_type"},
+    "relations": [{"from": "command_context", "relation": "availableIn", "to": "application"},
+                  {"from": "command_context", "relation": "usedInEnvironment", "to": "taskEnvironment"},
+                  {"from": "application", "relation": "partOf", "to": "product"},
+                  {"from": "addonApplications", "relation": "addOnOf", "to": "product"},
+                  {"from": "topic", "relation": "usesCommand", "to": "command_context"},
+                  {"from": "topic", "relation": "appliesTo", "to": "application"}],
+    "prompt": ["application", "taskEnvironment", "command_context"],
+    "skip_if": {"access": ["internal"]},
+}
+
+
+def doc(cid, parent, title, ttype, text, apps, env, cmd, access="public", addons=()):
+    return {"chunk_id": cid, "content": text, "parents": parent, "title": title, "topic_type": ttype,
+            "book_title": "Solid Edge User Guide", "chapter_title": "Part modeling", "url": f"https://docs/se/{cid}",
+            "application": list(apps), "taskEnvironment": list(env), "addonApplications": list(addons),
+            "toggleApplications": [], "command_context": cmd, "product": "Solid Edge", "version": "2027",
+            "product_id": 7, "release_id": "SE2027", "access": access}
+
+
+DOCS = [
+    doc("c1", "t-hole", "Create a hole", "task", "Choose Home tab, Solids group, Hole. Click the face.",
+        ["Part", "Sheet Metal"], ["Synchronous"], "Hole"),
+    doc("c2", "t-hole", "Create a hole", "task", "Set the hole diameter, then click Finish.",
+        ["Part", "Sheet Metal"], ["Synchronous"], "Hole"),
+    doc("c3", "t-ext", "Extrude overview", "concept", "Extrude adds material along a direction.",
+        ["Part"], ["Ordered"], "Extrude", addons=["Simulation"]),
+    doc("c4", "t-int", "Internal build notes", "reference", "Not for customers.", ["Part"], [], "Debug", access="internal"),
+]
+
+
+def _cfg(tmp_path, **meta_over):
+    f = tmp_path / "se.jsonl"
+    f.write_text("\n".join(json.dumps(d) for d in DOCS))
+    return SourcesFile(fields=FIELDS, metadata={**META, **meta_over}, indexes=[
+        {"jsonl": str(f), "name": "techdocs_designcenter_solid_edge_2027_index", "product": "Solid Edge",
+         "version": "2027", "workspace": "se"}])
+
+
+def _graph(client):
+    g = client.get("/api/workspaces/se/graph/export").json()
+    names = {(n["class_name"], n["name"]): n["id"] for n in g["nodes"]}
+    by_id = {n["id"]: n for n in g["nodes"]}
+    edges = {(by_id[e["source"]]["name"], e["relation"], by_id[e["target"]]["name"]) for e in g["edges"]}
+    return names, edges
+
+
+def test_metadata_builds_graph_without_llm(client, tmp_path):
+    client.post("/api/workspaces", json={"id": "se", "name": "Solid Edge"})
+    cfg = _cfg(tmp_path)
+    st = sync_source("se", cfg, cfg.indexes[0], "t")
+    assert st["seen"] == 3 and st["new_chunks"] == 3                      # access=internal never imported
+    assert st["metadata_entities"] > 0 and st["metadata_errors"] == 0
+
+    onto = client.get("/api/workspaces/se/ontology").json()
+    classes = {c["name"]: c for c in onto["ontology"]["classes"]}
+    assert {"Application", "Command", "TaskEnvironment", "Product", "Topic", "Task", "Concept"} <= set(classes)
+    assert classes["Task"]["parent"] == "Topic"
+
+    names, edges = _graph(client)
+    assert ("Application", "Part") in names and ("Application", "Simulation") in names
+    assert ("Task", "Create a hole") in names and ("Concept", "Extrude overview") in names
+    assert not any(n == "Debug" for _, n in names)
+    for e in [("Hole", "availableIn", "Part"), ("Hole", "availableIn", "Sheet Metal"),
+              ("Hole", "usedInEnvironment", "Synchronous"), ("Part", "partOf", "Solid Edge"),
+              ("Simulation", "addOnOf", "Solid Edge"), ("Create a hole", "usesCommand", "Hole"),
+              ("Extrude overview", "appliesTo", "Part")]:
+        assert e in edges, e
+
+    with session_scope() as s:
+        topic = names[("Task", "Create a hole")]
+        # one topic node, mentioned by both of its chunks
+        assert s.query(ElementMention).filter_by(element_id=topic).count() == 2
+        cands = s.query(Candidate).filter(Candidate.workspace_id == "se").all()
+        assert cands and all(c.status == "approved" and c.reviewer == "process:metadata" for c in cands)
+        text = s.query(Chunk).filter(Chunk.workspace_id == "se").first().text
+        assert text.startswith("[Solid Edge User Guide > Part modeling >")
+        assert "Metadata: application: Part" in text and "command_context:" in text
+        n = len(cands)
+
+    again = sync_source("se", cfg, cfg.indexes[0], "t")                   # idempotent: mentions only, no duplicates
+    assert again["metadata_entities"] == 0 and again["metadata_relations"] == 0
+    with session_scope() as s:
+        assert s.query(Candidate).filter(Candidate.workspace_id == "se").count() == n
+
+    ov = client.get("/api/workspaces/se/graph/overview").json()           # Task -> Topic keeps the overview connected
+    assert {"relation": "subClassOf", "source": "Task", "target": "Topic", "count": 1, "view": "semantic"} in ov["edges"]
+
+    exp = client.get("/api/workspaces/se/export/okf/summary",
+                     params={"product": "Solid Edge", "version": "2027"}).json()
+    assert exp["entities"] == len(names)                                   # scope works through the mentions
+
+
+def test_review_mode_leaves_facts_pending(client, tmp_path):
+    client.post("/api/workspaces", json={"id": "se", "name": "Solid Edge"})
+    cfg = _cfg(tmp_path, review=True)
+    sync_source("se", cfg, cfg.indexes[0], "t")
+    with session_scope() as s:
+        cands = s.query(Candidate).filter(Candidate.workspace_id == "se").all()
+        assert cands and all(c.status == "pending" and c.evidence_verified for c in cands)
+    assert client.get("/api/workspaces/se/stats").json()["graph"]["nodes"] == 0
+
+
+def test_mapping_validation():
+    with pytest.raises(ValueError):
+        MetadataMap(entities=[{"field": "application", "class": "Application"}],
+                    relations=[{"from": "command_context", "relation": "availableIn", "to": "application"}])
+    mm = MetadataMap(**META)
+    clash = Ontology(classes=[ClassDef(name="Feature"), ClassDef(name="Client")],
+                     relations=[RelationDef(name="availableIn", domain="Feature", range="Client")])
+    with pytest.raises(MetadataError, match="availableIn"):
+        required_ontology(mm, clash)
+    ok, changes = required_ontology(mm, Ontology())
+    assert ok.rel("availableIn").domain == "Command" and any("Application" in c for c in changes)
+    assert required_ontology(mm, ok)[1] == []                             # second pass: nothing to add
+
+
+def test_techdocs_example_config_loads():
+    from pathlib import Path
+
+    from graphbuilder.rag.sources import load_sources, select_fields
+
+    cfg = load_sources(Path(__file__).parents[2] / "config" / "rag-sources.techdocs.example.yaml")
+    src = cfg.indexes[0]
+    assert cfg.metadata and src.vector_field == "embedding"
+    sel = select_fields(cfg, src)
+    for f in ("book_title", "chapter_title", "application", "taskEnvironment", "command_context", "parents",
+              "topic_type", "access"):
+        assert f in sel
+    ok, _ = required_ontology(cfg.metadata, Ontology())
+    assert ok.rel("usesCommand").domain == "Topic" and ok.rel("availableIn").range == "Application"

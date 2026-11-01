@@ -441,6 +441,39 @@ Already have a RAG chatbot over chunked docs, with `chunk_id`, `parent_id`, URL,
 2. Pick a profile, e.g. `./scripts/use-profile.sh azure-cosmos-enterprise`.
 3. Create one workspace with the reviewed PLM ontology (`ontology_from:` copies it to every workspace the import creates).
 
+**Index metadata → graph (no LLM).** Documentation indexes built from DITA / PDF / HTML usually carry structured
+fields on every chunk (application, task environment, command context, product, topic type and id). Map them once
+in `rag-sources.yaml` and the sync builds that part of the graph directly, for all indexes with the same schema
+(full example: [`config/rag-sources.techdocs.example.yaml`](config/rag-sources.techdocs.example.yaml)):
+
+```yaml
+fields: {id: chunk_id, text: content, parent: parents, url: url, title: title,
+         breadcrumb: [book_title, chapter_title, title], product: product, version: version}
+metadata:
+  entities:                       # every value of the field becomes an entity of that class
+    - {field: application, class: Application}
+    - {field: taskEnvironment, class: TaskEnvironment}
+    - {field: command_context, class: Command}
+    - {field: product, class: Product}
+  topic: {id: parents, name: title, type: topic_type}   # one Task / Concept / Reference node per topic
+  relations:                      # fields on the same chunk -> relations
+    - {from: command_context, relation: availableIn, to: application}
+    - {from: topic, relation: usesCommand, to: command_context}
+  prompt: [application, taskEnvironment, command_context]   # also shown to the LLM as context
+  skip_if: {access: [internal]}
+```
+
+| What happens | Detail |
+|---|---|
+| Ontology | Missing classes and relations are added to the workspace ontology automatically (one new version); a relation name already used with a different meaning is rejected with a hint |
+| Facts | Entities and relations are approved as `process:metadata` (or wait for review with `review: true`), with the chunk and the field value as evidence |
+| Topics | All chunks of a topic (same `parents` id) share one node; facts cite every chunk they appear in |
+| Scope | Each chunk records a mention, so product/version filters, chunk retrieval and OKF scope work as for LLM facts |
+| Re-sync | Known entities and relations only get new mentions: no duplicates |
+| LLM extraction | Optional, for what the metadata doesn't hold (prerequisites, settings, steps, errors); the extractor sees a `Metadata:` line and reuses the existing names |
+
+The AI Search tab shows the mapping per index (step 1) and the metadata facts added by each sync (step 2).
+
 **Batch build (per index; safe to stop and re-run)**
 ```bash
 python -m graphbuilder.cli rag list

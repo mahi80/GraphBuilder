@@ -43,12 +43,78 @@ class FieldMap(BaseModel):
     parent: str = "parent_id"
     url: str = "url"
     title: str = "title"
-    breadcrumb: str = "breadcrumb"
+    breadcrumb: str | list[str] = "breadcrumb"   # one field, or several joined with " > " (book, chapter, title)
     product: str = ""          # set when the product/version is a field in the documents (overrides the index value)
     version: str = ""
 
     def select(self) -> list[str]:
-        return [f for f in dict.fromkeys(self.model_dump().values()) if f]
+        out: list[str] = []
+        for v in self.model_dump().values():
+            out += v if isinstance(v, list) else [v]
+        return [f for f in dict.fromkeys(out) if f]
+
+
+class MetaEntity(BaseModel):
+    """A metadata field whose values are entities of one class (e.g. `application` -> Application)."""
+
+    field: str
+    class_: str = Field(alias="class")
+    split: str = ""                     # for plain strings holding several values, e.g. ";" or ","
+    description: str = ""
+
+    model_config = {"populate_by_name": True}
+
+
+class MetaTopic(BaseModel):
+    """One node per documentation topic, shared by all chunks of that topic."""
+
+    id: str = "parents"                 # field holding the topic id (several chunks share it)
+    name: str = "title"
+    type: str = "topic_type"            # e.g. task / concept / reference
+    classes: dict[str, str] = Field(default_factory=lambda: {"task": "Task", "concept": "Concept",
+                                                             "reference": "Reference"})
+    default: str = "Topic"
+
+
+class MetaRelation(BaseModel):
+    """A relation between the values of two fields on the same chunk (`topic` = the chunk's topic node)."""
+
+    from_: str = Field(alias="from")
+    relation: str
+    to: str
+    description: str = ""
+
+    model_config = {"populate_by_name": True}
+
+
+class MetadataMap(BaseModel):
+    """Index metadata -> graph, with no LLM: entities from fields, relations from fields on the same chunk.
+
+    Facts are approved as `process:metadata` (or left for review with `review: true`) and cite the chunk."""
+
+    entities: list[MetaEntity] = Field(default_factory=list)
+    topic: MetaTopic | None = None
+    relations: list[MetaRelation] = Field(default_factory=list)
+    prompt: list[str] = Field(default_factory=list)      # fields shown to the extractor as context
+    skip_if: dict[str, list[str]] = Field(default_factory=dict)   # e.g. {access: [internal]}: not imported
+    review: bool = False
+    max_values: int = 25                # per field per chunk (guards against runaway collections)
+
+    def fields(self) -> list[str]:
+        out = [e.field for e in self.entities] + list(self.prompt) + list(self.skip_if)
+        if self.topic:
+            out += [self.topic.id, self.topic.name, self.topic.type]
+        return [f for f in dict.fromkeys(out) if f]
+
+    @model_validator(mode="after")
+    def _endpoints(self):
+        known = {e.field for e in self.entities} | ({"topic"} if self.topic else set())
+        for r in self.relations:
+            for end in (r.from_, r.to):
+                if end not in known:
+                    raise ValueError(f"metadata relation {r.relation}: '{end}' is not a mapped entity field"
+                                     f"{' or topic' if self.topic else ''}")
+        return self
 
 
 class OpenSearchConn(BaseModel):
@@ -77,6 +143,7 @@ class SourceDef(BaseModel):
     vector_field: str = ""              # e.g. contentVector (Azure) / embedding (OpenSearch knn_vector)
     vectorizer: bool = False            # Azure index has an integrated vectorizer -> send the query as text
     semantic_config: str = ""           # Azure semantic ranker configuration name (optional)
+    metadata: MetadataMap | None = None # overrides the file-level metadata mapping
 
     @property
     def ws(self) -> str:
@@ -95,6 +162,7 @@ class SourcesFile(BaseModel):
     api_key_env: str = "GB_AZURE_SEARCH_KEY"
     api_version: str = API_VERSION
     fields: FieldMap = Field(default_factory=FieldMap)
+    metadata: MetadataMap | None = None # metadata -> graph mapping for every index (one schema for all 50)
     order_by: str | None = None
     opensearch: OpenSearchConn = Field(default_factory=OpenSearchConn)
     # ontology for workspaces created by the import (first that is set wins)
@@ -145,6 +213,30 @@ class Record(BaseModel):
     breadcrumb: str = ""
     product: str = ""
     version: str = ""
+    meta: dict[str, list[str]] = Field(default_factory=dict)   # mapped metadata fields -> values
+
+
+def meta_map(cfg: SourcesFile, src: SourceDef) -> MetadataMap | None:
+    return src.metadata or cfg.metadata
+
+
+def select_fields(cfg: SourcesFile, src: SourceDef) -> list[str]:
+    f = src.fields or cfg.fields
+    mm = meta_map(cfg, src)
+    return list(dict.fromkeys(f.select() + (mm.fields() if mm else [])))
+
+
+def _values(v: Any, split: str = "") -> list[str]:
+    if v is None:
+        return []
+    items = v if isinstance(v, list) else [v]
+    out: list[str] = []
+    for x in items:
+        if x is None:
+            continue
+        parts = str(x).split(split) if split else [str(x)]
+        out += [p.strip() for p in parts if p.strip()]
+    return list(dict.fromkeys(out))
 
 
 def _str(v: Any) -> str:
@@ -155,15 +247,32 @@ def _str(v: Any) -> str:
     return str(v)
 
 
-def to_record(doc: dict[str, Any], f: FieldMap, src: SourceDef) -> Record | None:
+def _breadcrumb(doc: dict[str, Any], f: FieldMap) -> str:
+    if isinstance(f.breadcrumb, list):
+        parts = [_str(doc.get(x)) for x in f.breadcrumb]
+        return " > ".join(dict.fromkeys(p for p in parts if p))
+    return _str(doc.get(f.breadcrumb)) if f.breadcrumb else ""
+
+
+def to_record(doc: dict[str, Any], f: FieldMap, src: SourceDef, mm: MetadataMap | None = None) -> Record | None:
     ext_id, text = _str(doc.get(f.id)), _str(doc.get(f.text))
     if not ext_id or not text.strip():
         return None
+    meta: dict[str, list[str]] = {}
+    if mm:
+        for field, bad in mm.skip_if.items():
+            if set(_values(doc.get(field))) & set(bad):
+                return None
+        splits = {e.field: e.split for e in mm.entities}
+        for field in mm.fields():
+            vals = _values(doc.get(field), splits.get(field, ""))[: mm.max_values]
+            if vals:
+                meta[field] = vals
     return Record(external_id=ext_id, text=text, parent_id=_str(doc.get(f.parent)) if f.parent else "",
                   url=_str(doc.get(f.url)) if f.url else "", title=_str(doc.get(f.title)) if f.title else "",
-                  breadcrumb=_str(doc.get(f.breadcrumb)) if f.breadcrumb else "",
+                  breadcrumb=_breadcrumb(doc, f),
                   product=(_str(doc.get(f.product)) if f.product else "") or src.product,
-                  version=(_str(doc.get(f.version)) if f.version else "") or src.version)
+                  version=(_str(doc.get(f.version)) if f.version else "") or src.version, meta=meta)
 
 
 class _Token:
@@ -192,7 +301,6 @@ def iter_azure(cfg: SourcesFile, src: SourceDef, *, client: httpx.Client | None 
     endpoint = (src.endpoint or cfg.endpoint).rstrip("/")
     if not endpoint:
         raise ValueError("no Azure AI Search endpoint configured")
-    f = src.fields or cfg.fields
     order_by = src.order_by if src.order_by is not None else cfg.order_by
     key = os.environ.get(cfg.api_key_env, "") if cfg.api_key_env else ""
     tok = None if key else _Token()
@@ -203,7 +311,7 @@ def iter_azure(cfg: SourcesFile, src: SourceDef, *, client: httpx.Client | None 
         filters = [x for x in (src.filter, f"{order_by} gt {_odata_str(last)}" if order_by and last is not None else "")
                    if x]
         first = last is None and skip == 0
-        body: dict[str, Any] = {"search": "*", "select": ",".join(f.select()), "top": PAGE,
+        body: dict[str, Any] = {"search": "*", "select": ",".join(select_fields(cfg, src)), "top": PAGE,
                                 "count": bool(first and on_total)}     # total once, for the progress bar
         if filters:
             body["filter"] = " and ".join(f"({x})" for x in filters)
@@ -289,10 +397,9 @@ def iter_opensearch(cfg: SourcesFile, src: SourceDef, *, client: httpx.Client | 
     endpoint = (src.endpoint or conn.endpoint).rstrip("/")
     if not endpoint:
         raise ValueError("no OpenSearch endpoint configured (opensearch.endpoint)")
-    f = src.fields or cfg.fields
     order_by = src.order_by if src.order_by is not None else cfg.order_by
     http = client or httpx.Client(timeout=120, auth=_os_auth(conn))
-    wanted = [x for x in f.select() if x != "_id"]
+    wanted = [x for x in select_fields(cfg, src) if x != "_id"]
     after, offset, n = None, 0, 0
     while True:
         first = after is None and offset == 0
@@ -415,7 +522,8 @@ def iter_records(cfg: SourcesFile, src: SourceDef, *, client: httpx.Client | Non
         docs = iter_opensearch(cfg, src, client=client, limit=limit, on_total=on_total)
     else:
         docs = iter_azure(cfg, src, client=client, limit=limit, on_total=on_total)
+    mm = meta_map(cfg, src)
     for d in docs:
-        rec = to_record(d, f, src)
+        rec = to_record(d, f, src, mm)
         if rec is not None:
             yield rec

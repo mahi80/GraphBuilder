@@ -743,6 +743,15 @@ def graph_overview(ws: str = Depends(workspace), s: Session = Depends(get_sessio
     edges = [{"relation": r.name, "source": r.domain, "target": r.range, "count": int(by_rel[r.name]),
               "view": r.view} for r in onto.relations if by_rel.get(r.name)]
     used = {c for c, n in by_class.items() if n} | {x for e in edges for x in (e["source"], e["target"])}
+    # relations declared on a parent class (e.g. Topic) while the entities sit in subclasses (Task, Concept):
+    # link each used subclass to its used ancestor so the overview stays connected
+    for c in onto.classes:
+        if c.name in used and by_class.get(c.name):
+            for anc in onto.ancestors(c.name)[1:]:
+                if anc in used:
+                    edges.append({"relation": "subClassOf", "source": c.name, "target": anc,
+                                  "count": int(by_class[c.name]), "view": "semantic"})
+                    break
     nodes = [{"class_name": c.name, "label": c.label or c.name, "count": int(by_class.get(c.name, 0)),
               "parent": c.parent} for c in onto.classes if c.name in used]
     known = {c.name for c in onto.classes}
