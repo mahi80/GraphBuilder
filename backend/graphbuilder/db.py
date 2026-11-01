@@ -176,6 +176,54 @@ class AuditEvent(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
+class ExternalChunk(Base):
+    """A chunk that lives in an existing RAG index (Azure AI Search, JSONL export ...), linked to our Chunk.
+
+    Identical text across indexes/versions is stored and extracted ONCE (content_sha); every source copy keeps
+    its own row, so facts can be filtered by product/version and cited with the chatbot's own chunk id and URL.
+    """
+
+    __tablename__ = "external_chunks"
+    __table_args__ = (UniqueConstraint("workspace_id", "source", "external_id", name="uq_extchunk"),
+                      Index("ix_extchunk_scope", "workspace_id", "product", "version"),
+                      Index("ix_extchunk_sha", "workspace_id", "content_sha"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[str] = mapped_column(String(64))
+    source: Mapped[str] = mapped_column(String(200))             # index name
+    external_id: Mapped[str] = mapped_column(String(300))        # the chatbot's chunk id
+    parent_id: Mapped[str] = mapped_column(String(300), default="")
+    url: Mapped[str] = mapped_column(Text, default="")
+    title: Mapped[str] = mapped_column(Text, default="")
+    breadcrumb: Mapped[str] = mapped_column(Text, default="")
+    product: Mapped[str] = mapped_column(String(100), default="")
+    version: Mapped[str] = mapped_column(String(50), default="")
+    content_sha: Mapped[str] = mapped_column(String(64))
+    chunk_id: Mapped[str | None] = mapped_column(String(32), index=True, nullable=True)   # our Chunk.id
+    status: Mapped[str] = mapped_column(String(10), default="active")                    # active | gone
+    sync_run: Mapped[str] = mapped_column(String(32), default="")
+    synced_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ChunkRun(Base):
+    """A chunk that has been through extraction (lets big imports resume and skip finished work)."""
+
+    __tablename__ = "chunk_runs"
+    chunk_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), index=True)
+    ontology_version: Mapped[int] = mapped_column(Integer, default=0)
+    extracted_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ElementMention(Base):
+    """Every chunk an entity/relation was extracted from (the candidate table keeps only the first one)."""
+
+    __tablename__ = "element_mentions"
+    element_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    chunk_id: Mapped[str] = mapped_column(String(32), primary_key=True, index=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), index=True)
+    verified: Mapped[bool] = mapped_column(default=False)
+
+
 class MappingProject(Base):
     """A structured source (database / OpenMetadata) mapped to the ontology; exported as R2RML."""
 
@@ -271,7 +319,24 @@ def init_engine(url: str | None = None):
 
     _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)
     Base.metadata.create_all(_engine)
+    ensure_indexes(_engine)
     return _engine
+
+
+def ensure_indexes(engine) -> None:
+    """Indexes added after the first release (create_all does not add indexes to existing tables)."""
+    from sqlalchemy import text
+
+    stmts = ["CREATE INDEX IF NOT EXISTS ix_cand_chunk ON candidates (chunk_id)"]
+    if engine.dialect.name == "postgresql":   # full-text search for the entity index (BM25-like ranking)
+        stmts.append("CREATE INDEX IF NOT EXISTS ix_entity_fts ON entity_index "
+                     "USING gin (to_tsvector('simple', search_text))")
+    with engine.begin() as conn:
+        for q in stmts:
+            try:
+                conn.execute(text(q))
+            except Exception:  # pragma: no cover - permissions etc. never block startup
+                pass
 
 
 def get_engine():

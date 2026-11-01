@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./graphbuilder.db"
 
     # Graph store
-    graph_backend: Literal["memory", "gremlin", "neptune"] = "memory"
+    graph_backend: Literal["memory", "gremlin", "neptune", "cosmos"] = "memory"
     gremlin_url: str = "ws://localhost:8182/gremlin"
     neptune_endpoint: str = ""
     neptune_port: int = 8182
@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     aws_region: str = "ap-south-1"
 
     # LLM
-    llm_provider: Literal["bedrock", "openai", "ollama", "anthropic", "gemini", "foundry", "fake"] = "fake"
+    llm_provider: Literal["bedrock", "openai", "ollama", "anthropic", "gemini", "foundry", "vllm", "fake"] = "fake"
     llm_model: str = ""  # empty = provider default (see llm.DEFAULT_MODELS)
     embedding_model: str = ""  # empty = lexical retrieval only
     openai_base_url: str = "https://api.openai.com/v1"
@@ -34,11 +34,38 @@ class Settings(BaseSettings):
     foundry_base_url: str = ""          # https://<resource>.openai.azure.com/openai/v1
     foundry_api_key: str = ""
     foundry_scope: str = "https://cognitiveservices.azure.com/.default"
+    # Self-hosted open models on your own GPUs (vLLM, SGLang, TGI, NIM: OpenAI-compatible), e.g. gpt-oss-120b on AKS
+    vllm_base_url: str = ""             # http://vllm.<ns>.svc.cluster.local:8000/v1
+    vllm_api_key: str = ""              # the --api-key the server was started with
+    vllm_embedding_model: str = ""
+    vllm_extra_body: dict = {}          # merged into every request, e.g. {"reasoning_effort": "low"}
+    # Parallel LLM calls per extraction job. Self-hosted servers batch concurrent requests, so 16-64 is normal
+    # on a GPU; keep 1-4 for Ollama on a workstation and within your quota for Azure OpenAI / Bedrock.
+    extract_concurrency: int = 1
     # Anthropic (Claude) and Google Gemini
     anthropic_api_key: str = ""
     anthropic_base_url: str = "https://api.anthropic.com"
     gemini_api_key: str = ""
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    # Existing RAG indexes (Azure AI Search / JSONL exports) -> graph. See config/rag-sources.example.yaml
+    rag_sources_file: str = "config/rag-sources.yaml"
+    azure_search_key: str = ""                # default key env for the sources file (api_key_env)
+    est_tokens_per_s: float = 1500.0          # extraction throughput per worker, for `rag estimate`
+    est_prompt_overhead_tokens: int = 1800    # ontology + instructions sent with every chunk
+    est_output_cost_factor: float = 20.0      # one output token costs ~N input tokens of time on local GPUs
+    # Entity search: db (Postgres full-text + BM25/vector/RRF in the app) or azure_search (a small Azure AI Search
+    # index of graph entities; hybrid BM25 + vector + RRF run by the service). Needed at large scale.
+    entity_search: Literal["db", "azure_search"] = "db"
+    entity_search_endpoint: str = ""         # https://<svc>.search.windows.net (key: GB_AZURE_SEARCH_KEY or Entra)
+    entity_search_index: str = "gb-entities"
+    entity_embedding_dims: int = 0           # >0 adds a vector field (must match GB_EMBEDDING_MODEL's dimensions)
+    # Azure Cosmos DB for Apache Gremlin (GB_GRAPH_BACKEND=cosmos). One graph container per workspace by default.
+    cosmos_gremlin_host: str = ""            # <account>.gremlin.cosmos.azure.com
+    cosmos_key: str = ""                     # primary key (Gremlin data plane uses keys; keep it in Key Vault)
+    cosmos_database: str = "graphbuilder"
+    cosmos_graphs: dict[str, str] = {}       # workspace -> graph container, e.g. {"tc-2412": "teamcenter"}
+    cosmos_partition_key: str = "pk"         # must match the container's partition key path (/pk)
+    cosmos_concurrency: int = 8              # parallel requests per process (raise with provisioned RU/s)
     # Structured data (R2RML). Named DB connections keep passwords out of the app DB:
     #   GB_SOURCES='{"core": "postgresql+psycopg://user:pass@host/db"}'
     sources: dict[str, str] = {}

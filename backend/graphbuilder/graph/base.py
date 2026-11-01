@@ -134,6 +134,18 @@ class GraphStore(ABC):
     @abstractmethod
     def clear(self, ws: str) -> None: ...
 
+    def bulk_upsert(self, ws: str, nodes: list[GraphNode], edges: list[GraphEdge]) -> dict[str, int]:
+        """Write many elements; stores override this with parallel / batched writes."""
+        errs = 0
+        for n in nodes:
+            self.upsert_node(ws, n)
+        for e in edges:
+            try:
+                self.upsert_edge(ws, e)
+            except KeyError:
+                errs += 1
+        return {"nodes": len(nodes), "edges": len(edges) - errs, "edge_errors": errs}
+
     def ping(self) -> bool:
         return True
 

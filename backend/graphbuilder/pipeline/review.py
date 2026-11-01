@@ -163,29 +163,42 @@ def rebuild_graph(s: Session, store: GraphStore, onto: Ontology, ws: str, *, cle
     if clear:
         store.clear(ws)
     out = {"nodes": 0, "edges": 0, "skipped": 0}
-    approved = s.scalars(select(Candidate).where(Candidate.workspace_id == ws, Candidate.status == "approved")
-                         .order_by(Candidate.reviewed_at)).all()
-    for c in [c for c in approved if c.kind == "entity"]:
-        p = c.payload
-        props, errors = validate_entity(onto, p["class_name"], p["name"], p.get("properties") or {})
-        if errors:   # ontology changed since approval: keep the fact, drop properties that no longer validate
-            props = {}
-        node = store.upsert_node(ws, GraphNode(
-            id=c.entity_id, class_name=p["class_name"], name=p["name"], properties=props,
-            aliases=p.get("aliases") or [], sources=[_source(c, c.reviewer or "system")],
-        ))
-        _index_entity(s, ws, node, llm)
-        out["nodes"] += 1
-    for c in [c for c in approved if c.kind == "relation"]:
-        p = c.payload
-        try:
+    page = 2000                                          # streamed: millions of facts never sit in memory at once
+
+    def pages(kind: str):
+        last = ""
+        while True:
+            rows = s.scalars(select(Candidate).where(
+                Candidate.workspace_id == ws, Candidate.status == "approved", Candidate.kind == kind,
+                Candidate.id > last).order_by(Candidate.id).limit(page)).all()
+            if not rows:
+                return
+            yield rows
+            last = rows[-1].id
+
+    for rows in pages("entity"):
+        nodes = []
+        for c in rows:
+            p = c.payload
+            props, errors = validate_entity(onto, p["class_name"], p["name"], p.get("properties") or {})
+            if errors:   # ontology changed since approval: keep the fact, drop properties that no longer validate
+                props = {}
+            nodes.append(GraphNode(id=c.entity_id, class_name=p["class_name"], name=p["name"], properties=props,
+                                   aliases=p.get("aliases") or [], sources=[_source(c, c.reviewer or "system")]))
+        store.bulk_upsert(ws, nodes, [])
+        for n in {x.id: x for x in nodes}.values():
+            _index_entity(s, ws, n, llm)
+        s.flush()
+        out["nodes"] += len(nodes)
+    for rows in pages("relation"):
+        edges = []
+        for c in rows:
+            p = c.payload
             rdef = onto.rel(p["relation"])
-            store.upsert_edge(ws, GraphEdge(
-                id=c.entity_id, source=p["source"]["entity_id"], target=p["target"]["entity_id"],
-                relation=p["relation"], view=rdef.view if rdef else p.get("view", "entity"),
-                confidence=c.confidence, sources=[_source(c, c.reviewer or "system")],
-            ))
-            out["edges"] += 1
-        except KeyError:
-            out["skipped"] += 1
+            edges.append(GraphEdge(id=c.entity_id, source=p["source"]["entity_id"], target=p["target"]["entity_id"],
+                                   relation=p["relation"], view=rdef.view if rdef else p.get("view", "entity"),
+                                   confidence=c.confidence, sources=[_source(c, c.reviewer or "system")]))
+        res = store.bulk_upsert(ws, [], edges)
+        out["edges"] += res["edges"]
+        out["skipped"] += res["edge_errors"]
     return out

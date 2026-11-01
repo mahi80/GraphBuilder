@@ -13,6 +13,13 @@ def get_graph_store() -> GraphStore:
         from .memory import MemoryGraphStore
 
         return MemoryGraphStore()
+    if s.graph_backend == "cosmos":
+        from .cosmos_gremlin import CosmosGremlinGraphStore
+
+        if not (s.cosmos_gremlin_host and s.cosmos_key):
+            raise RuntimeError("GB_COSMOS_GREMLIN_HOST and GB_COSMOS_KEY are required when GB_GRAPH_BACKEND=cosmos")
+        return CosmosGremlinGraphStore(s.cosmos_gremlin_host, s.cosmos_key, s.cosmos_database, graphs=s.cosmos_graphs,
+                                       partition_key=s.cosmos_partition_key, concurrency=s.cosmos_concurrency)
     from .gremlin import GremlinGraphStore
 
     if s.graph_backend == "neptune":

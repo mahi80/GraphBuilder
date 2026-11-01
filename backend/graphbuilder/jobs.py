@@ -12,6 +12,7 @@ import socket
 import threading
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .db import Chunk, Document, Job, audit, get_flag, now, session_scope
+from .db import Chunk, ChunkRun, Document, Job, audit, get_flag, now, session_scope
 from .graph import get_graph_store
 from .llm import get_llm
 from .ontology.model import Ontology
@@ -83,28 +84,49 @@ def run_extract_document(job: Job) -> dict[str, Any]:
             raise ValueError(f"document {doc_id} not found")
         doc.status = "processing"
         chunk_ids = s.scalars(select(Chunk.id).where(Chunk.document_id == doc_id).order_by(Chunk.seq)).all()
+        if job.params.get("chunk_ids"):          # incremental: only these chunks (e.g. new ones from a RAG sync)
+            wanted = set(job.params["chunk_ids"])
+            chunk_ids = [c for c in chunk_ids if c in wanted]
+        if job.params.get("skip_done"):          # resume: skip chunks already extracted
+            done = set(s.scalars(select(ChunkRun.chunk_id).where(ChunkRun.chunk_id.in_(chunk_ids))))
+            chunk_ids = [c for c in chunk_ids if c not in done]
     totals = {"chunks": len(chunk_ids), "candidates": 0, "auto_approved": 0, "failed_chunks": 0}
-    for i, cid in enumerate(chunk_ids):
-        try:
-            with session_scope() as s:
-                version, onto = get_active(s, ws)
-                if not onto.classes:
-                    raise ValueError("workspace has no ontology; load a seed or propose one first")
-                chunk = s.get(Chunk, cid)
-                result = ex.extract_chunk(llm, onto, chunk.text, ws)
-                cands = ex.candidates_from_extraction(
-                    s, onto, version, ws, chunk, result, settings.resolution_similarity)
-                totals["candidates"] += len(cands)
-                totals["auto_approved"] += auto_approve(s, store, onto, ws, cands, threshold, llm)
-        except ValueError as e:
-            if "no ontology" in str(e):
-                raise
-            log.exception("chunk %s failed", cid)
-            totals["failed_chunks"] += 1
-        except Exception:
-            log.exception("chunk %s failed", cid)
-            totals["failed_chunks"] += 1
-        _progress(job.id, (i + 1) / max(len(chunk_ids), 1))
+    with session_scope() as s:
+        version, onto = get_active(s, ws)
+    if not onto.classes:
+        raise ValueError("workspace has no ontology; load a seed or propose one first")
+
+    def call_llm(cid: str):
+        """LLM step only (runs in parallel); results are written to the DB one at a time below."""
+        with session_scope() as s:
+            text = s.get(Chunk, cid).text
+        return ex.extract_chunk(llm, onto, text, ws)
+
+    def store_result(cid: str, result) -> None:
+        with session_scope() as s:
+            chunk = s.get(Chunk, cid)
+            cands = ex.candidates_from_extraction(s, onto, version, ws, chunk, result, settings.resolution_similarity)
+            totals["candidates"] += len(cands)
+            totals["auto_approved"] += auto_approve(s, store, onto, ws, cands, threshold, llm)
+            if s.get(ChunkRun, cid) is None:
+                s.add(ChunkRun(chunk_id=cid, workspace_id=ws, ontology_version=version))
+
+    workers = max(1, min(settings.extract_concurrency, len(chunk_ids) or 1))
+    done_n = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        window = workers * 4                       # bounded in-flight work, so memory stays flat on huge documents
+        for start in range(0, len(chunk_ids), window):
+            part = chunk_ids[start:start + window]
+            futures = {pool.submit(call_llm, cid): cid for cid in part}
+            for fut in as_completed(futures):
+                cid = futures[fut]
+                try:
+                    store_result(cid, fut.result())
+                except Exception:
+                    log.exception("chunk %s failed", cid)
+                    totals["failed_chunks"] += 1
+                done_n += 1
+                _progress(job.id, done_n / max(len(chunk_ids), 1))
     with session_scope() as s:
         doc = s.get(Document, doc_id)
         doc.status = "done" if totals["failed_chunks"] < max(len(chunk_ids), 1) else "failed"
@@ -263,8 +285,33 @@ def run_materialize_mapping(job: Job) -> dict[str, Any]:
     return res
 
 
+def run_rag_sync(job: Job) -> dict[str, Any]:
+    """Import one index (or all) from the RAG sources file; optionally queue extraction for new chunks."""
+    from .rag.service import sources, sync_all, sync_one
+
+    cfg = sources()
+    kw = {"extract": job.params.get("extract", False), "limit": job.params.get("limit"),
+          "auto_approve_threshold": job.params.get("auto_approve_threshold")}
+    if job.params.get("source"):
+        return sync_one(cfg, job.params["source"], job.created_by or "system",
+                        progress=lambda n: _beat(), **kw)
+    return {"results": sync_all(cfg, job.created_by or "system", **kw)}
+
+
+def run_push_entities(job: Job) -> dict[str, Any]:
+    from .rag.entity_index import ensure_index, push_entities
+
+    st = get_settings()
+    ensure_index(st.entity_embedding_dims if st.embedding_model else 0)
+    with session_scope() as s:
+        n = push_entities(s, job.workspace_id)
+        audit(s, job.workspace_id, job.created_by or "system", "rag.index_entities", "workspace", job.workspace_id, n=n)
+    return {"entities": n}
+
+
 HANDLERS = {
-    "rebuild_graph": run_rebuild_graph, "materialize_mapping": run_materialize_mapping,
+    "rebuild_graph": run_rebuild_graph, "rag_sync": run_rag_sync, "push_entities": run_push_entities,
+    "materialize_mapping": run_materialize_mapping,
     "extract_document": run_extract_document, "propose_schema": run_propose_schema,
     "ingest_folder": run_ingest_folder, "induce_ontology": run_induce_ontology, "autobuild": run_autobuild,
 }

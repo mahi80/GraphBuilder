@@ -1,0 +1,60 @@
+# Existing RAG indexes -> GraphBuilder. Copy to config/rag-sources.yaml (GB_RAG_SOURCES_FILE) and edit.
+# Nothing here is a secret: keys come from environment variables (or Entra ID / IAM when unset).
+
+# ── Azure AI Search ──────────────────────────────────────────────────────────
+endpoint: https://contoso-docs.search.windows.net
+api_key_env: GB_AZURE_SEARCH_KEY      # unset/empty -> managed identity (role: Search Index Data Reader)
+fields:                                # names of the fields in YOUR indexes
+  id: chunk_id
+  text: content
+  parent: parent_id
+  url: url
+  title: title
+  breadcrumb: breadcrumb               # string or collection of strings
+  # product: product                   # only if product/version are fields in the documents
+  # version: version
+order_by: chunk_id                     # sortable+filterable field: lets the import page past 100,000 chunks
+
+# ── Amazon OpenSearch (managed domain or Serverless) ─────────────────────────
+opensearch:
+  endpoint: https://search-docs-abc123.ap-south-1.es.amazonaws.com
+  auth: sigv4                          # sigv4 (IAM role / AWS credentials) | basic | none
+  service: es                          # es = managed domain, aoss = OpenSearch Serverless
+  region: ap-south-1
+
+# ── Ontology for workspaces the import creates ───────────────────────────────
+ontology_from: plm-master              # copy the reviewed PLM ontology from this workspace (recommended)
+# library: iof-core                    # or start from an open-library pack
+# seed: bfsi
+
+# ── Indexes ──────────────────────────────────────────────────────────────────
+# workspace = graph. Put all versions of a product in ONE workspace (dedup across versions, filter by version),
+# or give every index its own workspace/graph. With Cosmos DB, each workspace maps to one graph container.
+indexes:
+  - index: tc-2406-docs
+    product: Teamcenter
+    version: "2406"
+    workspace: teamcenter
+    vector_field: contentVector        # reuse the index's own embeddings at query time (hybrid search)
+    semantic_config: default           # optional: Azure semantic ranker
+  - index: tc-2412-docs
+    product: Teamcenter
+    version: "2412"
+    workspace: teamcenter
+    vector_field: contentVector
+    vectorizer: true                   # index has an integrated vectorizer: the service embeds the query text
+  - index: nx-2406-docs
+    product: NX
+    version: "2406"
+    workspace: nx
+    filter: "language eq 'en'"
+  - opensearch_index: polarion-2410-chunks
+    product: Polarion
+    version: "2410"
+    workspace: polarion
+    vector_field: embedding            # knn_vector field
+    fields: {id: chunk_id, text: text, parent: doc_id, url: source_url, title: title, breadcrumb: path}
+  # - jsonl: /data/inbox/exports/capital-2025.jsonl   # any other vector store, exported as JSON lines
+  #   name: capital-2025
+  #   product: Capital
+  #   version: "2025"

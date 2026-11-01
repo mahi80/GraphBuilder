@@ -1,0 +1,35 @@
+# gpt-oss-120b on one 80 GB GPU (A100/H100). kubectl apply -n graphbuilder -f vllm-gpt-oss-120b.yaml
+# Needs: a GPU node pool (see README.md), the NVIDIA device plugin, and secret `vllm-secrets` (api-key, hf-token).
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: vllm, labels: {app: vllm}}
+spec:
+  replicas: 1                       # one replica per GPU node; scale out for throughput
+  selector: {matchLabels: {app: vllm}}
+  template:
+    metadata: {labels: {app: vllm}}
+    spec:
+      nodeSelector: {agentpool: gpu}
+      tolerations: [{key: sku, operator: Equal, value: gpu, effect: NoSchedule}]
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:latest      # pin a tested version in production
+          args: ["--model", "openai/gpt-oss-120b", "--host", "0.0.0.0", "--port", "8000",
+                 "--max-model-len", "16384", "--gpu-memory-utilization", "0.92", "--api-key", "$(VLLM_API_KEY)"]
+          env:
+            - {name: VLLM_API_KEY, valueFrom: {secretKeyRef: {name: vllm-secrets, key: api-key}}}
+            - {name: HF_TOKEN, valueFrom: {secretKeyRef: {name: vllm-secrets, key: hf-token, optional: true}}}
+          ports: [{containerPort: 8000}]
+          resources: {limits: {nvidia.com/gpu: 1}}
+          readinessProbe: {httpGet: {path: /health, port: 8000}, initialDelaySeconds: 120, periodSeconds: 15}
+          volumeMounts: [{name: cache, mountPath: /root/.cache/huggingface}, {name: shm, mountPath: /dev/shm}]
+      volumes:
+        - {name: cache, emptyDir: {}}        # use a PVC (Azure Files/Disk) to avoid re-downloading weights
+        - {name: shm, emptyDir: {medium: Memory, sizeLimit: 16Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: vllm}
+spec:
+  selector: {app: vllm}
+  ports: [{port: 8000, targetPort: 8000}]

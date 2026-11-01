@@ -27,13 +27,14 @@ Runs fully local with **Ollama** (llama / mistral / qwen), or with **Azure AI Fo
 3. [Using the app](#3-using-the-app)
 4. [Build automatically from thousands of PDFs](#4-build-automatically-from-thousands-of-pdfs)
 5. [Structured databases & OpenMetadata → ontology + R2RML](#5-structured-databases--openmetadata--ontology--r2rml)
-6. [Run without Docker (developers)](#6-run-without-docker-developers)
-7. [Configuration](#7-configuration)
-8. [Open ontology library (FIBO, manufacturing …) & your own OWL](#8-open-ontology-library--your-own-owl)
-9. [Deploy to the cloud (Azure or AWS)](#9-deploy-to-the-cloud-azure-or-aws)
-10. [Troubleshooting](#10-troubleshooting)
-11. [Development & tests](#11-development--tests)
-12. [License](#12-license)
+6. [Connect an existing RAG chatbot (Azure AI Search / OpenSearch) at scale](#6-connect-an-existing-rag-chatbot-azure-ai-search--opensearch-at-scale)
+7. [Run without Docker (developers)](#7-run-without-docker-developers)
+8. [Configuration](#8-configuration)
+9. [Open ontology library (FIBO, manufacturing …) & your own OWL](#9-open-ontology-library--your-own-owl)
+10. [Deploy to the cloud (Azure or AWS)](#10-deploy-to-the-cloud-azure-or-aws)
+11. [Troubleshooting](#11-troubleshooting)
+12. [Development & tests](#12-development--tests)
+13. [License](#13-license)
 
 ---
 
@@ -146,7 +147,7 @@ Everything except `/api/health` needs a login. Sign in with **demo / demo**, and
 | Update to the latest code | `git pull && docker compose up -d --build` |
 | Wipe all data | `docker compose down -v` |
 
-Data lives in Docker volumes: `pgdata` (Postgres) and `graphdata` (graph). The local Gremlin graph is saved to disk on a clean `docker compose down/stop`. For production durability use Amazon Neptune ([section 9](#9-deploy-to-the-cloud-azure-or-aws)).
+Data lives in Docker volumes: `pgdata` (Postgres) and `graphdata` (graph). The local Gremlin graph is saved to disk on a clean `docker compose down/stop`. For production durability use Amazon Neptune ([section 10](#10-deploy-to-the-cloud-azure-or-aws)).
 
 ---
 
@@ -378,7 +379,82 @@ The test suite runs the generated R2RML through **Morph-KGC** and checks it yiel
 
 ---
 
-## 6. Run without Docker (developers)
+## 6. Connect an existing RAG chatbot (Azure AI Search / OpenSearch) at scale
+
+Already have a RAG chatbot over chunked docs, with `chunk_id`, `parent_id`, URL, breadcrumb, product and version on each chunk? GraphBuilder **reads those indexes directly**, keeps **your chunk ids**, builds a governed graph from them, and gives the chatbot one extra API call that returns verified facts and related chunks. The chatbot, its index and its embeddings stay as they are.
+
+```
+ 50 Azure AI Search / OpenSearch indexes ──stream (chunk_id, url, breadcrumb, product, version)──▶ GraphBuilder
+   (your vectors stay where they are)          dedup across versions · resumable batch · PII masked
+                                                         │ extraction (vLLM on Azure GPUs / Azure OpenAI / Bedrock)
+                                                         ▼ review + auto-approve
+                                   one graph per product (Cosmos DB Gremlin / Neptune / Gremlin Server)
+
+ chatbot ── POST /graph/context {question, chunk_ids, product, version} ──▶ GraphBuilder
+        ◀── verified facts [F1..] (+ products/versions each applies to) · related chunk ids · prompt block
+```
+
+**How a question is answered** (e.g. *"How do I load IGX graphics for NX in Teamcenter?"*)
+
+| Step | What happens |
+|---|---|
+| 1. Index search | Hybrid search on **your existing index**: BM25 + **your own embeddings** (+ semantic ranker), filtered by product/version |
+| 2. Entity search | Entities named in the question: BM25 + exact name/alias + fuzzy + vector, fused with **RRF** (in Postgres, or in Azure AI Search at large scale) |
+| 3. Graph walk | From the entities in the hit chunks and the question, 1–2 hops: prerequisites, settings, applies-to products/versions |
+| 4. Fuse | Chunks found by the index and chunks that support graph facts are merged with RRF; chunks found by both rank highest |
+| 5. Return | Facts with the products/versions they're documented for, chunk refs (**your** index + chunk id + URL + breadcrumb), a ready-to-paste prompt block |
+
+**Setup**
+1. Copy `config/rag-sources.example.yaml` to `config/rag-sources.yaml`. List your indexes: field names, product, version, which workspace (graph) each goes to, and `vector_field` to reuse your embeddings at query time. Azure AI Search, Amazon OpenSearch (managed or Serverless, SigV4) and JSONL exports from any other vector store are supported.
+2. Pick a profile, e.g. `./scripts/use-profile.sh azure-cosmos-enterprise`.
+3. Create one workspace with the reviewed PLM ontology (`ontology_from:` copies it to every workspace the import creates).
+
+**Batch build (per index; safe to stop and re-run)**
+```bash
+python -m graphbuilder.cli rag list
+python -m graphbuilder.cli rag sync tc-2412-docs --limit 2000      # pilot: first 2,000 chunks
+python -m graphbuilder.cli rag estimate --ws teamcenter --workers 8 # real chunks, dedup saving, tokens, hours
+python -m graphbuilder.cli rag extract --ws teamcenter --latest --max-chunks 2000 --auto-approve 0.9
+python -m graphbuilder.cli status --ws teamcenter                   # review backlog, ETA
+python -m graphbuilder.cli rag sync --all                           # then everything (no LLM calls)
+python -m graphbuilder.cli rag extract --ws teamcenter --latest     # latest version first; older ones add only changed text
+python -m graphbuilder.cli rebuild-graph --ws teamcenter            # (re)write approved facts to Cosmos in parallel
+python -m graphbuilder.cli rag index-entities --ws teamcenter       # entity index -> Azure AI Search (large scale)
+```
+Workers do the extraction: `docker compose up -d --scale worker=8` (or more Container Apps worker replicas). Every step is resumable: synced chunks are skipped unless their text changed, extracted chunks are recorded, and re-running a job continues where it stopped.
+
+**Calling it from your chatbot**
+```python
+import httpx
+gb = httpx.Client(base_url="https://graphbuilder.internal/api", headers={"Authorization": f"Bearer {token}"})
+
+hits = my_search(question, product="Teamcenter", version="2412")          # your existing retrieval
+ctx = gb.post("/workspaces/teamcenter/graph/context", json={
+    "question": question, "chunk_ids": [f"tc-2412-docs:{h.id}" for h in hits],
+    "product": "Teamcenter", "version": "2412"}).json()
+extra = fetch_chunks_by_id([c["chunk_id"] for c in ctx["chunks"]])       # graph found these too
+prompt = f"{ctx['prompt']}\n\nDocumentation:\n{render(hits + extra)}\n\nQuestion: {question}"
+```
+Cross-product questions (NX ↔ Teamcenter): `POST /api/rag/context {"workspaces": ["nx", "teamcenter"], "question": ...}` fans out over both graphs and merges the results.
+
+**Sizing a big build (e.g. 50 indexes × 10 GB)**
+
+| Lever | Effect |
+|---|---|
+| Dedup across versions | Identical text is stored and extracted once; each version keeps its own chunk ids and URLs. Typically saves 40–80% when versions overlap |
+| `rag estimate` | Real chunk, token and hour figures per index **before** any LLM spend |
+| Scoped extraction | `--latest`, `--product`, `--version`, `--max-chunks`: extract what users ask about first |
+| Self-hosted open model | `vllm` provider + `GB_EXTRACT_CONCURRENCY` on Azure GPUs (gpt-oss-120b on one 80 GB GPU, DeepSeek-V3.2 on 8×H200); see `infra/azure/gpu/README.md` |
+| Workers | Extraction scales linearly with workers × GPU throughput |
+| Cosmos RU/s | Raise autoscale RU/s for the initial graph load, lower it afterwards |
+
+**One graph per product or per index?** Put all versions of a product in one workspace: dedup works across versions and version becomes a filter. Fifty separate graphs work too, but cross-version dedup and cross-index graph links are lost (use the fan-out endpoint for cross-product questions).
+
+**Cosmos DB for Apache Gremlin notes.** Cosmos accepts Gremlin as text scripts only (no bytecode), so GraphBuilder's Cosmos adapter sends parameterized scripts using only the steps Cosmos supports. It sets a hashed `/pk` partition key on every vertex and retries `429` throttling with Cosmos' retry-after. Create graph containers with partition key path `/pk` (the Azure Terraform does this). Microsoft recommends driver 3.4.x for Cosmos and GraphBuilder ships 3.7, so run `python -m graphbuilder.cli rag cosmos-check --ws <workspace>` once against your account to confirm writes, reads and traversals work. Cosmos Gremlin has no full-text or vector search, which is why entity search runs in Postgres or Azure AI Search.
+
+---
+
+## 7. Run without Docker (developers)
 
 Uses SQLite and an in-memory graph by default, so there's nothing else to install. The graph resets when the backend restarts; use Docker or `GB_GRAPH_BACKEND=gremlin` to keep it.
 
@@ -436,13 +512,13 @@ For the CLI (bulk auto-build, library imports), activate the same venv and run f
 
 ---
 
-## 7. Configuration
+## 8. Configuration
 
 All settings are environment variables named `GB_*`. Put them in `.env`; see `.env.example` for the full list.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `GB_LLM_PROVIDER` | `fake` | `ollama`, `foundry` (Azure AI Foundry / Azure OpenAI), `anthropic`, `gemini`, `bedrock` or `openai` (also vLLM) |
+| `GB_LLM_PROVIDER` | `fake` | `ollama`, `foundry` (Azure AI Foundry / Azure OpenAI), `anthropic`, `gemini`, `bedrock`, `vllm` (self-hosted open models: gpt-oss-120b, DeepSeek-V3.2, Qwen, Llama on your GPUs) or `openai` |
 | `GB_LLM_MODEL` | provider default | Fallback model |
 | `GB_LLM_MODEL_ROUTES` | | Model per task: `extract=…,schema=…,nlquery=…,chat=…,monitor=…`. Prefix a provider to mix them: `schema=anthropic:claude-fable-5-1,extract=ollama:qwen2.5:14b` |
 | `GB_FOUNDRY_BASE_URL` / `GB_FOUNDRY_API_KEY` | | `https://<resource>.openai.azure.com/openai/v1`; model = deployment name; no key = keyless Entra ID (role **Azure AI User** on a Foundry resource, or **Cognitive Services OpenAI User** on an Azure OpenAI resource); `GB_FOUNDRY_SCOPE` overrides the token scope |
@@ -462,6 +538,11 @@ All settings are environment variables named `GB_*`. Put them in `.env`; see `.e
 | `GB_AUTH_MODE` | `local` in `.env.example` | `local` = username/password login (`GB_LOCAL_USERS`, default `demo:demo:admin`); `oidc` = Cognito / Entra ID; `none` = no login (dev only). Roles: viewer < reviewer < editor < admin |
 | `GB_LOCAL_USERS` | `demo:demo:admin` | `user:password:role,…`. Use hashed passwords for real users (see `.env.example`) |
 | `GB_SECRET_KEY` | | Signs session cookies; set a long random value (`openssl rand -hex 32`) |
+| `GB_VLLM_BASE_URL` / `GB_VLLM_API_KEY` / `GB_VLLM_EXTRA_BODY` | | Self-hosted OpenAI-compatible server (vLLM, SGLang, TGI, NIM), e.g. on AKS GPUs; extra body e.g. `{"reasoning_effort": "low"}` for gpt-oss |
+| `GB_EXTRACT_CONCURRENCY` | `1` | Parallel LLM calls per extraction job: 16–64 for vLLM on a GPU, 1–4 for Ollama, within quota for Azure OpenAI / Bedrock |
+| `GB_GRAPH_BACKEND=cosmos` + `GB_COSMOS_*` | | Azure Cosmos DB for Apache Gremlin: `GB_COSMOS_GREMLIN_HOST`, `GB_COSMOS_KEY`, `GB_COSMOS_DATABASE`, `GB_COSMOS_GRAPHS` (workspace → graph container) |
+| `GB_RAG_SOURCES_FILE` | `config/rag-sources.yaml` | Existing Azure AI Search / OpenSearch indexes to import (section 6) |
+| `GB_ENTITY_SEARCH` | `db` | `azure_search` moves entity search (BM25 + vector + RRF) to an Azure AI Search index (`GB_ENTITY_SEARCH_ENDPOINT`) for millions of entities |
 | `GB_SOURCES` | `{}` | Named database connections for the Data tab, JSON: `{"core": "postgresql+psycopg://user:pass@host/db"}`. Passwords stay here, never in the app DB |
 | `GB_OPENMETADATA_URL` / `GB_OPENMETADATA_TOKEN` | | OpenMetadata server and bot JWT, used to read schemas with glossary terms and PII tags |
 
@@ -478,7 +559,7 @@ Qwen is the most reliable small model for JSON extraction. Measure quality with 
 
 ---
 
-## 8. Open ontology library & your own OWL
+## 9. Open ontology library & your own OWL
 
 ### One-click open ontologies
 
@@ -523,7 +604,7 @@ Options: merge or replace, namespace filter (e.g. keep only `https://spec.edmcou
 
 ---
 
-## 9. Deploy to the cloud (Azure or AWS)
+## 10. Deploy to the cloud (Azure or AWS)
 
 Both clouds deploy with **one config file and one command**. Postgres keeps every approved fact, so the graph can always be rebuilt from it (`rebuild-graph`). That makes migrating between the local Gremlin Server, Azure and Neptune safe.
 
@@ -540,7 +621,9 @@ Both clouds deploy with **one config file and one command**. Postgres keeps ever
 
 Both use the built-in login by default: user `admin` with a generated password (`terraform output -raw admin_password`). Set `oidc_*` to sign in with Entra ID or Cognito instead.
 
-### 9a. Azure: Container Apps + Gremlin + Microsoft Foundry
+### 10a. Azure: Container Apps + Gremlin + Microsoft Foundry
+
+> **Large graphs:** set `graph_store = "cosmos"` and `cosmos_graphs = ["teamcenter", "nx", ...]` in `terraform.tfvars` to use Azure Cosmos DB for Apache Gremlin (one graph per product, partition key `/pk`, autoscale RU/s) in place of the single Gremlin Server container. Upload `rag-sources.yaml` to the `inbox` file share. For self-hosted open models on GPUs, see `infra/azure/gpu/README.md`.
 
 **Prerequisites:** [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), [Terraform](https://developer.hashicorp.com/terraform/install) 1.6+, and Contributor + User Access Administrator (or Owner) on the target subscription, because the deployment assigns roles to the app's identity. A Microsoft Foundry (or Azure OpenAI) resource with at least one chat deployment.
 
@@ -594,7 +677,7 @@ Sign in as `admin`. On the Ingest page, the LLM box should show `foundry` with y
 - For production: put PostgreSQL on a private VNet (the template allows Azure services through its firewall for simplicity), restrict `allowed_cidrs`, and use `postgres_sku = "GP_Standard_D2ds_v5"`. For very large graphs, run Gremlin on JanusGraph/AKS, or keep the graph on Neptune.
 - Azure Cosmos DB's Gremlin API isn't supported: it doesn't accept the Gremlin bytecode GraphBuilder uses.
 
-### 9b. AWS: Amazon Neptune + ECS + Bedrock
+### 10b. AWS: Amazon Neptune + ECS + Bedrock
 
 **Prerequisites:** [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), [Terraform](https://developer.hashicorp.com/terraform/install) 1.6+, Docker, and an existing VPC with 2+ private subnets (NAT gateway or VPC endpoints for ECR, Secrets Manager, CloudWatch Logs and Bedrock) and 2+ public subnets. Enable access to your chosen models in the Bedrock console.
 
@@ -656,7 +739,7 @@ See [`config/README.md`](config/README.md) for what each profile does.
 
 ---
 
-## 10. Troubleshooting
+## 11. Troubleshooting
 
 ### Setup
 
@@ -678,7 +761,7 @@ See [`config/README.md`](config/README.md) for what each profile does.
 |---|---|---|
 | UI shows **"Error: Not Found"** | The frontend is calling a different service (e.g. something else on port 8000) | Set `BACKEND_URL` in `frontend/.env.local` to your backend port and restart `npm run dev`. With Docker, check `docker compose ps` |
 | UI errors right after you pressed Ctrl+C | The backend stopped | Start uvicorn again and keep that terminal open |
-| `curl …/api/workspaces` returns **401** | A login is required | Sign in (see the curl example in [section 6](#6-run-without-docker-developers)) or use `/api/health`, which is public |
+| `curl …/api/workspaces` returns **401** | A login is required | Sign in (see the curl example in [section 7](#7-run-without-docker-developers)) or use `/api/health`, which is public |
 | Sent back to the login page | Session expired, or `GB_SECRET_KEY` changed | Sign in again |
 | Turbopack "waiting for the filesystem to settle" / slow reloads | Windows Node or a repo on `/mnt/c` | Use Node from inside WSL; optionally clone into `~/` |
 | Extraction is slow | Large model or chunks, or no GPU in use | qwen2.5:7b for `extract`, `GB_CHUNK_SIZE=1500`, check `nvidia-smi` while it runs |
@@ -690,14 +773,14 @@ See [`config/README.md`](config/README.md) for what each profile does.
 | Monitor shows "Auto-approve is paused" | It detected a hallucination spike | Fix the cause (model / chunk size), then **Resume auto-approve** on the Monitor tab |
 | Azure: app shows "Graph has 0 nodes but N entities are approved" | The Gremlin data on Azure Files was lost or recreated | The monitor queues a rebuild automatically; or **Graph → Rebuild** / `cli rebuild-graph --ws <ws>` |
 | Azure deploy: `AuthorizationFailed` on role assignment | Your account can't assign roles | You need Owner, or User Access Administrator + Contributor, on the subscription |
-| Azure deploy: `MissingSubscriptionRegistration` | Resource providers not registered | Run the `az provider register` commands in [9a](#9a-azure-container-apps--gremlin--microsoft-foundry) |
+| Azure deploy: `MissingSubscriptionRegistration` | Resource providers not registered | Run the `az provider register` commands in [10a](#10a-azure-container-apps--gremlin--microsoft-foundry) |
 | AWS deploy: ECS tasks stuck in PENDING / image pull errors | Private subnets can't reach ECR | Add a NAT gateway or VPC endpoints for ECR (api + dkr), S3, Secrets Manager and CloudWatch Logs |
 | AWS: Bedrock `AccessDeniedException` | Model access not enabled | Bedrock console → Model access → enable the model in `llm_model` |
 | Graph lost after restart (no Docker) | The default graph backend is in-memory | Use Docker, or `GB_GRAPH_BACKEND=gremlin` with a Gremlin Server |
 
 ---
 
-## 11. Development & tests
+## 12. Development & tests
 
 ```bash
 cd backend && pip install -e ".[dev]" && pytest      # unit + end-to-end API + import + Ollama + graph contract tests
@@ -710,14 +793,15 @@ CI (GitHub Actions) runs the backend tests (including graph-store contract tests
 | Area | Next |
 |---|---|
 | DB migrations | Add Alembic before the first production schema change |
-| Search at scale | pgvector + pg_trgm, or Neptune's OpenSearch full-text integration |
+| Search at scale | Done for Azure (`GB_ENTITY_SEARCH=azure_search`); an OpenSearch entity backend for AWS is next |
+| Cosmos DB Gremlin | Adapter tested against a fake that speaks Cosmos' JSON shape; run `rag cosmos-check` against your account before the first big load |
 | UI login | OIDC PKCE login (currently paste a token) |
 | Scanned PDFs | Add OCR (Textract / Tesseract) |
 
 ---
 
-## 12. License
+## 13. License
 
 GraphBuilder is licensed under the **[Apache License 2.0](LICENSE)**. You can use, modify and distribute it, including commercially, as long as you keep the licence and [NOTICE](NOTICE) file and state any significant changes.
 
-Ontologies in the [open ontology library](#8-open-ontology-library--your-own-owl) are **not bundled**. They are downloaded at runtime from their publishers and stay under their own licences (FIBO and IOF: MIT; GS1: Apache-2.0; schema.org: CC BY-SA 3.0; SOSA/SSN: W3C). See [NOTICE](NOTICE).
+Ontologies in the [open ontology library](#9-open-ontology-library--your-own-owl) are **not bundled**. They are downloaded at runtime from their publishers and stay under their own licences (FIBO and IOF: MIT; GS1: Apache-2.0; schema.org: CC BY-SA 3.0; SOSA/SSN: W3C). See [NOTICE](NOTICE).

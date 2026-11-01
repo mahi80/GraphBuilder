@@ -184,6 +184,7 @@ def candidates_from_extraction(
 ) -> list[Candidate]:
     created: list[Candidate] = []
     ref_map: dict[str, dict[str, Any]] = {}
+    mentions: dict[str, bool] = {}
     for ent in result.entities:
         props, errors = validate_entity(onto, ent.class_name, ent.name, ent.properties)
         start = locate_evidence(ent.evidence, chunk.text)
@@ -194,6 +195,8 @@ def candidates_from_extraction(
         else:
             eid, matched = resolve_entity(s, onto, ws, ent.class_name, ent.name, ent.aliases, threshold)
         ref_map[ent.ref] = {"entity_id": eid, "class_name": ent.class_name, "name": ent.name.strip()}
+        if not errors:
+            mentions[eid] = mentions.get(eid, False) or verified
         pending = s.scalars(select(Candidate).where(
             Candidate.workspace_id == ws, Candidate.kind == "entity", Candidate.status == "pending",
             Candidate.entity_id == eid,
@@ -227,6 +230,8 @@ def candidates_from_extraction(
         verified = start is not None
         conf = rel.confidence if verified else round(rel.confidence * 0.5, 3)
         eid = edge_id(ws, src["entity_id"], rel.relation, tgt["entity_id"])
+        if not errors:
+            mentions[eid] = mentions.get(eid, False) or verified
         pending = s.scalars(select(Candidate).where(
             Candidate.workspace_id == ws, Candidate.kind == "relation", Candidate.status == "pending",
             Candidate.entity_id == eid,
@@ -245,8 +250,20 @@ def candidates_from_extraction(
         )
         s.add(c)
         created.append(c)
+    _record_mentions(s, ws, chunk.id, mentions)
     s.flush()
     return created
+
+
+def _record_mentions(s: Session, ws: str, chunk_id: str, mentions: dict[str, bool]) -> None:
+    from ..db import ElementMention
+
+    for eid, verified in mentions.items():
+        m = s.get(ElementMention, (eid, chunk_id))
+        if m is None:
+            s.add(ElementMention(element_id=eid, chunk_id=chunk_id, workspace_id=ws, verified=verified))
+        elif verified and not m.verified:
+            m.verified = True
 
 
 def extract_chunk(llm: LLM, onto: Ontology, text: str, ws: str = "") -> ExtractionResult:

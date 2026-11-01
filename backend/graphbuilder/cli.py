@@ -9,6 +9,12 @@
   python -m graphbuilder.cli work                       # run a worker in the foreground
   python -m graphbuilder.cli status --ws loans [--watch]
   python -m graphbuilder.cli export --ws loans --format ttl -o graph.ttl
+  python -m graphbuilder.cli rag list                                        # indexes in config/rag-sources.yaml
+  python -m graphbuilder.cli rag sync --all [--extract]                      # stream every index -> its workspace
+  python -m graphbuilder.cli rag estimate --ws tc-2412 [--workers 8]         # chunks, dedup, tokens, hours
+  python -m graphbuilder.cli rag extract --ws teamcenter --latest [--max-chunks 2000]
+  python -m graphbuilder.cli rag context --ws teamcenter -q "How do I load IGX graphics in Teamcenter?"
+  python -m graphbuilder.cli rag cosmos-check --ws teamcenter                # live write/read/traverse test
   python -m graphbuilder.cli structured introspect --ws loans --name core --source core [--llm]
   python -m graphbuilder.cli structured introspect --ws loans --name core --om-schema mysql_prod.bank.core --source core
   python -m graphbuilder.cli structured export <id> --ws loans -o out/       # mapping.ttl (R2RML) + ontology.ttl
@@ -288,6 +294,100 @@ def cmd_structured(a) -> None:  # noqa: C901 - small dispatcher
         sys.exit(str(e))
 
 
+def cmd_rag(a) -> None:  # noqa: C901 - small dispatcher
+    from .rag.importer import estimate, queue_extraction, scoped_chunks
+    from .rag.service import sources, sync_all, sync_one
+
+    if a.action == "list":
+        for x in sources().indexes:
+            kind = "azure" if x.index else "opensearch" if x.opensearch_index else "jsonl"
+            print(f"{x.name:28s} {kind:10s} ws={x.ws:24s} {x.product} {x.version}{'' if x.enabled else '  (disabled)'}")
+        return
+    if a.action == "sync":
+        cfg = sources()
+        kw = {"extract": a.extract, "limit": a.limit, "auto_approve_threshold": a.auto_approve}
+        if a.all:
+            results = sync_all(cfg, ACTOR, **kw)
+        elif a.source:
+            results = [sync_one(cfg, a.source, ACTOR, progress=lambda n: print(f"  {n} chunks", end="\r"), **kw)]
+        else:
+            sys.exit("usage: rag sync <source> | --all")
+        for r in results:
+            print(json.dumps(r))
+        return
+    if not a.ws:
+        sys.exit(f"rag {a.action} needs --ws")
+    if a.action == "estimate":
+        with session_scope() as s:
+            e = estimate(s, a.ws, workers=a.workers)
+        for row in e["by_scope"]:
+            print(f"  {row['product']:18s} {row['version']:10s} {row['chunks']:>9} chunks {row['chars'] / 1e6:>9.1f} M chars")
+        print(f"unique chunks {e['unique_chunks']} ({e['dedup_saving']:.0%} saved by dedup), already extracted "
+              f"{e['already_extracted']}\n~{e['est_input_tokens'] / 1e6:.1f} M input + {e['est_output_tokens'] / 1e6:.1f} M "
+              f"output tokens -> ~{e['est_hours']} h with {a.workers} worker(s) at {e['assumed_tokens_per_s']:.0f} tok/s")
+        return
+    if a.action == "extract":
+        with session_scope() as s:
+            by_doc = scoped_chunks(s, a.ws, products=a.product or None, versions=a.version or None,
+                                   latest_only=a.latest)
+            if a.max_chunks:
+                left, trimmed = a.max_chunks, {}
+                for d, cids in by_doc.items():
+                    if left <= 0:
+                        break
+                    trimmed[d], left = cids[:left], left - len(cids[:left])
+                by_doc = trimmed
+            n = queue_extraction(s, a.ws, by_doc, ACTOR, a.auto_approve)
+        print(f"queued {n} extraction jobs for {sum(len(v) for v in by_doc.values())} chunks; "
+              "workers process them (docker compose up --scale worker=N)")
+        return
+    if a.action == "context":
+        from .graph import get_graph_store
+        from .llm import get_llm
+        from .rag.context import ContextRequest, graph_context
+
+        with session_scope() as s:
+            r = graph_context(s, get_graph_store(), get_llm(), a.ws,
+                              ContextRequest(question=a.question or "", chunk_ids=a.chunk or [],
+                                             product=a.product[0] if a.product else None,
+                                             version=a.version[0] if a.version else None))
+        print(r.prompt or "(no graph facts)")
+        for c in r.chunks:
+            print(f"  chunk {c.index}:{c.chunk_id}  {'+'.join(c.reasons)}  {c.breadcrumb or c.title}  {c.url}")
+        return
+    if a.action == "index-entities":
+        from .rag.entity_index import ensure_index, push_entities
+
+        ensure_index()
+        with session_scope() as s:
+            print(f"pushed {push_entities(s, a.ws)} entities to the Azure AI Search entity index")
+        return
+    if a.action == "cosmos-check":
+        from .graph import get_graph_store
+        from .graph.base import GraphEdge, GraphNode, edge_id
+
+        st = get_graph_store()
+        w = a.ws
+        n1, n2 = GraphNode(id="n_ffff0000000000000000001", class_name="Check", name="check A", properties={"k": 1}), \
+            GraphNode(id="n_ffff0000000000000000002", class_name="Check", name="check B")
+        e = GraphEdge(id=edge_id(w, n1.id, "checks", n2.id), source=n1.id, target=n2.id, relation="checks")
+        steps = [("write vertex", lambda: st.upsert_node(w, n1)), ("write vertex", lambda: st.upsert_node(w, n2)),
+                 ("merge vertex", lambda: st.upsert_node(w, n1.model_copy(update={"aliases": ["alias A"]}))),
+                 ("write edge", lambda: st.upsert_edge(w, e)),
+                 ("read", lambda: [x.name for x in st.get_nodes(w, [n1.id, n2.id])]),
+                 ("traverse", lambda: len(st.neighborhood(w, [n1.id]).edges)),
+                 ("stats", lambda: st.stats(w)["nodes"]),
+                 ("delete", lambda: (st.delete_edge(w, e.id), st.delete_node(w, n1.id), st.delete_node(w, n2.id)))]
+        for label, fn in steps:
+            try:
+                print(f"  ok   {label}: {fn()}")
+            except Exception as ex:
+                sys.exit(f"  FAIL {label}: {ex}")
+        print("graph store works")
+        return
+    sys.exit(f"unknown rag action {a.action}")
+
+
 def cmd_work(a) -> None:
     from .worker import main as worker_main
 
@@ -384,6 +484,23 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--limit", type=int, help="rows per table (testing)")
     p.add_argument("--nt", help="write N-Triples to this file instead of loading the graph")
     p.set_defaults(fn=cmd_structured)
+
+    p = sub.add_parser("rag", help="existing RAG indexes (Azure AI Search / OpenSearch) -> graph; graph context")
+    p.add_argument("action", choices=["list", "sync", "estimate", "extract", "context", "index-entities", "cosmos-check"])
+    p.add_argument("source", nargs="?")
+    p.add_argument("--ws")
+    p.add_argument("--all", action="store_true")
+    p.add_argument("--extract", action="store_true", help="queue extraction for new chunks after the sync")
+    p.add_argument("--limit", type=int, help="pilot: only the first N chunks of each index")
+    p.add_argument("--auto-approve", type=float)
+    p.add_argument("--workers", type=int, default=1)
+    p.add_argument("--product", action="append")
+    p.add_argument("--version", action="append")
+    p.add_argument("--latest", action="store_true", help="highest version per product only")
+    p.add_argument("--max-chunks", type=int)
+    p.add_argument("-q", "--question")
+    p.add_argument("--chunk", action="append", help="index:chunk_id the chatbot already retrieved")
+    p.set_defaults(fn=cmd_rag)
 
     p = sub.add_parser("work", help="run a background worker in the foreground")
     p.set_defaults(fn=cmd_work)

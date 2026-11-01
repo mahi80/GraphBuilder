@@ -1,0 +1,146 @@
+"""Existing RAG indexes -> graph, and graph context for RAG chatbots."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import Session
+
+from . import jobs
+from .api import store_dep, workspace
+from .auth import Principal, require
+from .db import ChunkRun, ExternalChunk, Workspace, audit, get_session
+from .graph.base import GraphStore
+from .llm import get_llm
+from .rag.context import ContextFact, ContextRequest, ContextResponse, graph_context
+from .rag.importer import estimate, queue_extraction, scoped_chunks
+
+router = APIRouter(prefix="/api", tags=["rag"])
+
+
+def _cfg():
+    from .rag.service import sources
+
+    try:
+        return sources()
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, f"invalid RAG sources file: {e}") from e
+
+
+@router.get("/rag/sources")
+def list_sources(s: Session = Depends(get_session), _: Principal = Depends(require("viewer"))):
+    cfg = _cfg()
+    counts = {(src, ws): (n, gone) for src, ws, n, gone in s.execute(
+        select(ExternalChunk.source, ExternalChunk.workspace_id, func.count(),
+               func.sum(case((ExternalChunk.status == "gone", 1), else_=0))).group_by(
+            ExternalChunk.source, ExternalChunk.workspace_id)).all()}
+    out = []
+    for x in cfg.indexes:
+        n, gone = counts.get((x.name, x.ws), (0, 0))
+        out.append({"name": x.name, "kind": "azure" if x.index else "opensearch" if x.opensearch_index else "jsonl",
+                    "workspace": x.ws, "product": x.product, "version": x.version, "enabled": x.enabled,
+                    "chunks": n, "gone": int(gone or 0), "vector_search": bool(x.vector_field),
+                    "workspace_exists": s.get(Workspace, x.ws) is not None})
+    return out
+
+
+class SyncIn(BaseModel):
+    source: str | None = None            # None = every enabled source (one job each, so workers run them in parallel)
+    extract: bool = False
+    limit: int | None = Field(None, ge=1)
+    auto_approve_threshold: float | None = Field(None, ge=0, le=1)
+
+
+@router.post("/rag/sync", status_code=202)
+def start_sync(body: SyncIn, s: Session = Depends(get_session), p: Principal = Depends(require("admin"))):
+    cfg = _cfg()
+    targets = [cfg.get(body.source)] if body.source else [x for x in cfg.indexes if x.enabled]
+    ids = []
+    for src in targets:
+        params = {"source": src.name, "extract": body.extract, "limit": body.limit,
+                  "auto_approve_threshold": body.auto_approve_threshold}
+        ids.append({"source": src.name, "workspace": src.ws,
+                    "job_id": jobs.enqueue(s, src.ws, "rag_sync", params, p.sub).id})
+    return {"jobs": ids}
+
+
+@router.get("/workspaces/{ws}/rag/estimate")
+def rag_estimate(workers: int = 1, tokens_per_s: float | None = None, ws: str = Depends(workspace),
+                 s: Session = Depends(get_session), _: Principal = Depends(require("viewer"))):
+    return estimate(s, ws, tokens_per_s=tokens_per_s, workers=workers)
+
+
+class ExtractIn(BaseModel):
+    products: list[str] = Field(default_factory=list)
+    versions: list[str] = Field(default_factory=list)
+    latest_only: bool = False
+    max_chunks: int | None = Field(None, ge=1, description="pilot: only this many chunks")
+    auto_approve_threshold: float | None = Field(None, ge=0, le=1)
+
+
+@router.post("/workspaces/{ws}/rag/extract", status_code=202)
+def rag_extract(body: ExtractIn, ws: str = Depends(workspace), s: Session = Depends(get_session),
+                p: Principal = Depends(require("editor"))):
+    by_doc = scoped_chunks(s, ws, products=body.products or None, versions=body.versions or None,
+                           latest_only=body.latest_only)
+    if body.max_chunks:
+        left, trimmed = body.max_chunks, {}
+        for d, cids in by_doc.items():
+            if left <= 0:
+                break
+            trimmed[d], left = cids[:left], left - len(cids[:left])
+        by_doc = trimmed
+    n = queue_extraction(s, ws, by_doc, p.sub, body.auto_approve_threshold)
+    total = sum(len(v) for v in by_doc.values())
+    audit(s, ws, p.sub, "rag.extract", "workspace", ws, chunks=total, jobs=n, **body.model_dump())
+    return {"jobs": n, "chunks": total,
+            "already_extracted": s.scalar(select(func.count()).select_from(ChunkRun).where(ChunkRun.workspace_id == ws))}
+
+
+@router.post("/workspaces/{ws}/graph/context", response_model=ContextResponse)
+def context(body: ContextRequest, ws: str = Depends(workspace), s: Session = Depends(get_session),
+            store: GraphStore = Depends(store_dep), _: Principal = Depends(require("viewer"))):
+    """For RAG chatbots: question and/or retrieved chunk ids -> verified facts + related chunks + prompt block."""
+    return graph_context(s, store, get_llm(), ws, body)
+
+
+class MultiContextIn(ContextRequest):
+    workspaces: list[str] = Field(min_length=1, max_length=50)
+
+
+@router.post("/rag/context")
+def multi_context(body: MultiContextIn, s: Session = Depends(get_session), store: GraphStore = Depends(store_dep),
+                  p: Principal = Depends(require("viewer"))):
+    """Fan out over several graphs (e.g. NX + Teamcenter for a cross-product question) and merge the results."""
+    llm = get_llm()
+    facts: list[ContextFact] = []
+    chunks, entities, per_ws = [], [], {}
+    req = ContextRequest(**body.model_dump(exclude={"workspaces"}))
+    for w in body.workspaces:
+        if s.get(Workspace, w) is None:
+            raise HTTPException(404, f"workspace {w} not found")
+        r = graph_context(s, store, llm, w, req)
+        for f in r.facts:
+            facts.append(f.model_copy(update={"id": f"F{len(facts) + 1}"}))
+        chunks += r.chunks
+        entities += [{**e, "workspace": w} for e in r.entities]
+        per_ws[w] = r.stats
+    facts = facts[: body.max_facts]
+    chunks = sorted(chunks, key=lambda c: -c.score)[: body.max_chunks]
+    lines = [f"[{f.id}] {f.text}" + (f"  [{'; '.join(f.applies_to)}]" if f.applies_to else "") for f in facts]
+    prompt = ("Verified facts from the knowledge graph (reviewed; cite as [F#]):\n" + "\n".join(lines)) if lines else ""
+    out: dict[str, Any] = {"entities": entities, "facts": facts, "chunks": chunks, "prompt": prompt,
+                           "stats": per_ws}
+    return out
+
+
+@router.post("/workspaces/{ws}/rag/index-entities", status_code=202)
+def index_entities(ws: str = Depends(workspace), s: Session = Depends(get_session),
+                   p: Principal = Depends(require("admin"))):
+    """Push the workspace's entities (with product/version scopes) to the Azure AI Search entity index."""
+    return {"job_id": jobs.enqueue(s, ws, "push_entities", {}, p.sub).id}

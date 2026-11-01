@@ -169,8 +169,11 @@ locals {
   registry = azurerm_container_registry.this.login_server
   base_env = {
     GB_ENV                    = var.env == "prod" ? "prod" : "dev"
-    GB_GRAPH_BACKEND          = "gremlin"
-    GB_GREMLIN_URL            = "ws://gremlin/gremlin"
+    GB_GRAPH_BACKEND          = var.graph_store == "cosmos" ? "cosmos" : "gremlin"
+    GB_GREMLIN_URL            = var.graph_store == "cosmos" ? "" : "ws://gremlin/gremlin"
+    GB_COSMOS_GREMLIN_HOST    = var.graph_store == "cosmos" ? "${azurerm_cosmosdb_account.graph[0].name}.gremlin.cosmos.azure.com" : ""
+    GB_COSMOS_DATABASE        = var.graph_store == "cosmos" ? "graphbuilder" : ""
+    GB_RAG_SOURCES_FILE       = "/data/inbox/rag-sources.yaml" # upload to the inbox file share
     GB_INLINE_WORKER          = "false"
     GB_LLM_PROVIDER           = var.llm_provider
     GB_LLM_MODEL              = var.llm_model
@@ -200,6 +203,9 @@ locals {
     var.anthropic_api_key != "" ? { "anthropic-api-key" = var.anthropic_api_key } : {},
     var.gemini_api_key != "" ? { "gemini-api-key" = var.gemini_api_key } : {},
     var.alert_webhook_url != "" ? { "alert-webhook" = var.alert_webhook_url } : {},
+    var.graph_store == "cosmos" ? { "cosmos-key" = azurerm_cosmosdb_account.graph[0].primary_key } : {},
+    var.azure_search_key != "" ? { "azure-search-key" = var.azure_search_key } : {},
+    var.vllm_api_key != "" ? { "vllm-api-key" = var.vllm_api_key } : {},
   )
   secret_env = merge(
     { GB_DATABASE_URL = "database-url", GB_SECRET_KEY = "secret-key", GB_LOCAL_USERS = "local-users" },
@@ -207,12 +213,58 @@ locals {
     var.anthropic_api_key != "" ? { GB_ANTHROPIC_API_KEY = "anthropic-api-key" } : {},
     var.gemini_api_key != "" ? { GB_GEMINI_API_KEY = "gemini-api-key" } : {},
     var.alert_webhook_url != "" ? { GB_ALERT_WEBHOOK_URL = "alert-webhook" } : {},
+    var.graph_store == "cosmos" ? { GB_COSMOS_KEY = "cosmos-key" } : {},
+    var.azure_search_key != "" ? { GB_AZURE_SEARCH_KEY = "azure-search-key" } : {},
+    var.vllm_api_key != "" ? { GB_VLLM_API_KEY = "vllm-api-key" } : {},
   )
   secret_names = nonsensitive(toset(keys(local.secrets)))
 }
 
+# ── Cosmos DB for Apache Gremlin (graph_store = "cosmos") ───────────────────
+resource "azurerm_cosmosdb_account" "graph" {
+  count               = var.graph_store == "cosmos" ? 1 : 0
+  name                = "gb-graph-${local.suffix}"
+  location            = azurerm_resource_group.this.location
+  resource_group_name = azurerm_resource_group.this.name
+  offer_type          = "Standard"
+  kind                = "GlobalDocumentDB"
+  tags                = local.tags
+  capabilities {
+    name = "EnableGremlin"
+  }
+  consistency_policy {
+    consistency_level = "Session" # read-your-own-writes (Cosmos Gremlin has no transactions)
+  }
+  geo_location {
+    location          = azurerm_resource_group.this.location
+    failover_priority = 0
+  }
+}
+
+resource "azurerm_cosmosdb_gremlin_database" "graph" {
+  count               = var.graph_store == "cosmos" ? 1 : 0
+  name                = "graphbuilder"
+  resource_group_name = azurerm_resource_group.this.name
+  account_name        = azurerm_cosmosdb_account.graph[0].name
+}
+
+resource "azurerm_cosmosdb_gremlin_graph" "graph" {
+  for_each              = var.graph_store == "cosmos" ? toset(var.cosmos_graphs) : toset([])
+  name                  = each.value
+  resource_group_name   = azurerm_resource_group.this.name
+  account_name          = azurerm_cosmosdb_account.graph[0].name
+  database_name         = azurerm_cosmosdb_gremlin_database.graph[0].name
+  partition_key_path    = "/pk" # GraphBuilder writes a hash bucket of the id here
+  partition_key_version = 2
+  autoscale_settings {
+    max_throughput = var.cosmos_max_throughput
+  }
+}
+
 # ── gremlin ──────────────────────────────────────────────────────────────────
 resource "azurerm_container_app" "gremlin" {
+  count = var.graph_store == "cosmos" ? 0 : 1
+
   name                         = "gremlin"
   container_app_environment_id = azurerm_container_app_environment.this.id
   resource_group_name          = azurerm_resource_group.this.name
@@ -337,7 +389,7 @@ resource "azurerm_container_app" "api" {
       storage_name = azurerm_container_app_environment_storage.share["ontocache"].name
     }
   }
-  depends_on = [azurerm_role_assignment.acr_pull, azurerm_container_app.gremlin]
+  depends_on = [azurerm_role_assignment.acr_pull, azurerm_container_app.gremlin, azurerm_cosmosdb_gremlin_graph.graph]
 }
 
 # ── worker ───────────────────────────────────────────────────────────────────
@@ -406,7 +458,7 @@ resource "azurerm_container_app" "worker" {
       storage_name = azurerm_container_app_environment_storage.share["ontocache"].name
     }
   }
-  depends_on = [azurerm_role_assignment.acr_pull, azurerm_container_app.gremlin]
+  depends_on = [azurerm_role_assignment.acr_pull, azurerm_container_app.gremlin, azurerm_cosmosdb_gremlin_graph.graph]
 }
 
 # ── web (public) ─────────────────────────────────────────────────────────────

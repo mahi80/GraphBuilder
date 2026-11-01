@@ -159,3 +159,40 @@ variable "extra_env" {
   default     = {}
   description = "Any additional GB_* settings for api and worker"
 }
+
+# ── graph store: Gremlin Server container (default) or Azure Cosmos DB for Apache Gremlin ───────
+variable "graph_store" {
+  type        = string
+  default     = "gremlin_server"
+  description = "gremlin_server (single container, small graphs) or cosmos (Azure Cosmos DB for Apache Gremlin)"
+  validation {
+    condition     = contains(["gremlin_server", "cosmos"], var.graph_store)
+    error_message = "graph_store must be gremlin_server or cosmos"
+  }
+}
+
+variable "cosmos_graphs" {
+  type        = list(string)
+  default     = []
+  description = "Graph containers to create (one per workspace/product), e.g. [\"teamcenter\", \"nx\", \"polarion\"]"
+}
+
+variable "cosmos_max_throughput" {
+  type        = number
+  default     = 4000
+  description = "Autoscale max RU/s per graph (bulk loads need more; lower it after the initial build)"
+}
+
+variable "azure_search_key" {
+  type        = string
+  default     = ""
+  sensitive   = true
+  description = "Query/admin key for the existing Azure AI Search indexes (empty = managed identity, role Search Index Data Reader)"
+}
+
+variable "vllm_api_key" {
+  type        = string
+  default     = ""
+  sensitive   = true
+  description = "API key of a self-hosted vLLM server (infra/azure/gpu)"
+}

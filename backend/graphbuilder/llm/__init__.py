@@ -33,6 +33,7 @@ DEFAULT_MODELS = {
     "anthropic": "claude-sonnet-5-5",
     "gemini": "",   # set GB_LLM_MODEL to a current Gemini model id
     "foundry": "",  # set GB_LLM_MODEL to your Foundry deployment name
+    "vllm": "openai/gpt-oss-120b",   # whatever `vllm serve <model>` was started with
 }
 
 
@@ -43,6 +44,13 @@ def build_provider(name: str, s, model: str, routes: dict[str, str] | None = Non
     if name == "openai":
         return OpenAICompatLLM(model, s.openai_base_url, s.openai_api_key, s.azure_api_version, s.embedding_model,
                                s.llm_timeout_s, s.llm_max_retries, _usage_sink, routes)
+    if name == "vllm":
+        # self-hosted open model (vLLM / SGLang / TGI / NVIDIA NIM: any OpenAI-compatible server), e.g. on AKS GPUs
+        if not s.vllm_base_url:
+            raise LLMError("set GB_VLLM_BASE_URL, e.g. http://vllm.graphbuilder.svc:8000/v1")
+        return OpenAICompatLLM(model, s.vllm_base_url, s.vllm_api_key or "none", "", s.vllm_embedding_model,
+                               max(s.llm_timeout_s, 300), s.llm_max_retries, _usage_sink, routes,
+                               extra_body=s.vllm_extra_body)
     if name == "gemini":
         if not model:
             raise LLMError("set GB_LLM_MODEL (or a gemini: route) to a Gemini model id")

@@ -84,10 +84,11 @@ class BedrockLLM(LLM):
 class OpenAICompatLLM(LLM):
     def __init__(self, model: str, base_url: str, api_key: str, azure_api_version: str = "",
                  embedding_model: str = "", timeout: float = 120, max_retries: int = 2, usage_sink=None,
-                 routes: dict[str, str] | None = None) -> None:
+                 routes: dict[str, str] | None = None, extra_body: dict[str, Any] | None = None) -> None:
         super().__init__(usage_sink, routes)
         self.model = model
         self.embedding_model = embedding_model
+        self._extra = dict(extra_body or {})   # e.g. vLLM: {"reasoning_effort": "low"} for gpt-oss
         self._azure = bool(azure_api_version)
         self._params = {"api-version": azure_api_version} if self._azure else {}
         headers = {"api-key": api_key} if self._azure else {"Authorization": f"Bearer {api_key}"}
@@ -117,6 +118,7 @@ class OpenAICompatLLM(LLM):
         }
         if not self._azure:
             body["model"] = model
+        body.update(self._extra)
         if json_schema is not None:
             body["response_format"] = {
                 "type": "json_schema",
