@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="polarion_link"><title>Linking Polarion requirements</title>
+  <conbody><p>Polarion work items can be linked to Teamcenter item revisions to trace requirements to design.</p></conbody>
+</concept>

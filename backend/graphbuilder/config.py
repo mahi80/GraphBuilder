@@ -24,18 +24,28 @@ class Settings(BaseSettings):
     aws_region: str = "ap-south-1"
 
     # LLM
-    llm_provider: Literal["bedrock", "openai", "ollama", "fake"] = "fake"
+    llm_provider: Literal["bedrock", "openai", "ollama", "anthropic", "gemini", "foundry", "fake"] = "fake"
     llm_model: str = ""  # empty = provider default (see llm.DEFAULT_MODELS)
     embedding_model: str = ""  # empty = lexical retrieval only
     openai_base_url: str = "https://api.openai.com/v1"
     openai_api_key: str = ""
     azure_api_version: str = ""  # set to use Azure OpenAI (base_url = https://<res>.openai.azure.com/openai/deployments/<dep>)
+    # Azure AI Foundry / Azure OpenAI (v1 API). Model = deployment name. No key -> keyless Entra ID.
+    foundry_base_url: str = ""          # https://<resource>.openai.azure.com/openai/v1
+    foundry_api_key: str = ""
+    foundry_scope: str = "https://cognitiveservices.azure.com/.default"
+    # Anthropic (Claude) and Google Gemini
+    anthropic_api_key: str = ""
+    anthropic_base_url: str = "https://api.anthropic.com"
+    gemini_api_key: str = ""
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     # Ollama (local models, e.g. in WSL). From Docker use http://host.docker.internal:11434
     ollama_base_url: str = "http://localhost:11434"
     ollama_num_ctx: int = 8192
     ollama_keep_alive: str = "30m"
-    # Per-task model routing, e.g. "extract=qwen2.5:7b,schema=qwen2.5:7b,nlquery=qwen2.5:7b,chat=llama3.1:8b"
-    # purposes: extract | schema | nlquery | chat
+    # Per-task model routing, e.g. "extract=qwen2.5:7b,schema=qwen2.5:7b,nlquery=qwen2.5:7b,chat=llama3.1:8b".
+    # Prefix a provider to mix providers: "schema=anthropic:claude-fable-5-1,extract=ollama:qwen2.5:14b"
+    # purposes: extract | schema | nlquery | chat | monitor
     llm_model_routes: str = ""
     llm_timeout_s: float = 120.0
     llm_max_retries: int = 2
@@ -54,6 +64,12 @@ class Settings(BaseSettings):
     auto_approve_threshold: float | None = None
     resolution_similarity: float = 0.92
 
+    # Build monitor agent
+    monitor_enabled: bool = True
+    monitor_interval_s: int = 60
+    monitor_autofix: bool = True           # safe fixes: requeue stalled/transient jobs, pause auto-approve on spikes
+    monitor_llm_diagnosis: bool = True     # ask the LLM (purpose "monitor") to explain new problems
+    alert_webhook_url: str = ""            # Slack / Teams incoming webhook for new warning/critical alerts
     # Workers
     inline_worker: bool = True
     worker_poll_s: float = 1.0

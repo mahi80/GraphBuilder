@@ -2,14 +2,14 @@
 
 import Link from 'next/link';
 import { useParams, usePathname } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
-import { Toaster } from '@/components/Toast';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast, Toaster } from '@/components/Toast';
 import UserMenu from '@/components/UserMenu';
 import { api, Stats } from '@/lib/api';
 
 const TABS = [
   ['ingest', 'Ingest'], ['review', 'Review'], ['ontology', 'Ontology'],
-  ['graph', 'Graph'], ['ask', 'Ask'], ['audit', 'Audit'],
+  ['graph', 'Graph'], ['ask', 'Ask'], ['monitor', 'Monitor'], ['audit', 'Audit'],
 ] as const;
 
 export default function WorkspaceLayout({ children }: { children: React.ReactNode }) {
@@ -17,9 +17,21 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
   const path = usePathname();
   const [stats, setStats] = useState<Stats | null>(null);
   const [error, setError] = useState('');
+  const [alertCount, setAlertCount] = useState(0);
+  const seenAlerts = useRef<Set<string> | null>(null);
 
   const refresh = useCallback(async () => {
     try { setStats(await api<Stats>(`/workspaces/${ws}/stats`)); setError(''); } catch (e) { setError(String(e)); }
+    try {
+      // build monitor: badge + pop-up for every NEW warning/critical alert
+      const r = await api<{ alerts: { id: string; severity: string; title: string; status: string }[] }>(`/workspaces/${ws}/alerts?status=open`);
+      const serious = r.alerts.filter((a) => a.severity !== 'info');
+      setAlertCount(serious.length);
+      if (seenAlerts.current) {
+        serious.filter((a) => !seenAlerts.current!.has(a.id)).forEach((a) => toast(`Monitor: ${a.title}`, 'err'));
+      }
+      seenAlerts.current = new Set(r.alerts.map((a) => a.id));
+    } catch { /* monitor unavailable */ }
   }, [ws]);
 
   useEffect(() => {
@@ -50,6 +62,7 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
             <Link key={slug} href={`/w/${ws}/${slug}`} className={path?.endsWith(`/${slug}`) ? 'tab active' : 'tab'}>
               {label}
               {slug === 'review' && stats?.candidates?.pending ? <span className="badge pulse">{stats.candidates.pending}</span> : null}
+              {slug === 'monitor' && alertCount > 0 ? <span className="badge alert-badge">{alertCount}</span> : null}
             </Link>
           ))}
         </nav>

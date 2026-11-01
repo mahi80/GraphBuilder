@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary//EN" "glossentry.dtd">
+<glossentry id="bom"><glossterm>Bill of materials (BOM)</glossterm>
+  <glossdef>A hierarchical list of the items and quantities that make up a product structure.</glossdef></glossentry>

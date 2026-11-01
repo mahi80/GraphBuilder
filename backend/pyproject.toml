@@ -23,6 +23,8 @@ dependencies = [
   "httpx>=0.27",
   "python-multipart>=0.0.9",
   "pyjwt[crypto]>=2.8",
+  "defusedxml>=0.7",
+  "azure-identity>=1.17",
 ]
 
 [project.optional-dependencies]

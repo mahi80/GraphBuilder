@@ -176,6 +176,55 @@ class AuditEvent(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
+class Alert(Base):
+    """A problem the build monitor detected (deduplicated by fingerprint, auto-resolved when it clears)."""
+
+    __tablename__ = "alerts"
+    __table_args__ = (Index("ix_alert_ws_status", "workspace_id", "status"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(String(64), index=True)
+    fingerprint: Mapped[str] = mapped_column(String(200), index=True)
+    kind: Mapped[str] = mapped_column(String(40))
+    severity: Mapped[str] = mapped_column(String(10))  # info|warning|critical
+    title: Mapped[str] = mapped_column(String(300))
+    detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    diagnosis: Mapped[str] = mapped_column(Text, default="")
+    suggestion: Mapped[str] = mapped_column(Text, default="")
+    auto_action: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(14), default="open")  # open|acknowledged|resolved
+    count: Mapped[int] = mapped_column(Integer, default=1)
+    first_seen: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_seen: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    resolved_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class WorkspaceFlag(Base):
+    """Small per-workspace switches set by people or the monitor (e.g. auto_approve_paused)."""
+
+    __tablename__ = "workspace_flags"
+    workspace_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+def get_flag(s: Session, ws: str, key: str) -> dict[str, Any] | None:
+    row = s.get(WorkspaceFlag, (ws, key))
+    return row.value if row else None
+
+
+def set_flag(s: Session, ws: str, key: str, value: dict[str, Any] | None) -> None:
+    row = s.get(WorkspaceFlag, (ws, key))
+    if value is None:
+        if row:
+            s.delete(row)
+        return
+    if row:
+        row.value = value
+    else:
+        s.add(WorkspaceFlag(workspace_id=ws, key=key, value=value))
+
+
 # ── engine / session ─────────────────────────────────────────────────────────
 
 _engine = None

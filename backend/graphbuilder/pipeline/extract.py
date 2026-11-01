@@ -64,13 +64,16 @@ Rules:
 - Dates as YYYY-MM-DD. Numbers without currency symbols or thousands separators.
 - Text like [PAN] or [EMAIL] is redacted data: never extract it as a value.
 - confidence: 0.9+ explicit and unambiguous; 0.6-0.9 stated but slightly ambiguous; below 0.6 omit the fact.
+- Text from structured documentation (DITA) starts with a header like "[Product > Section > Topic]  (task)".
+  Use it as context (product, scope); quote evidence from the body text, not from the header.
 - If nothing matches the ontology, return empty lists."""
 
 SCHEMA_SYSTEM = """You are an ontology engineer. Given an existing ontology and sample documents, propose the
 MINIMAL set of NEW classes and relations needed to capture the important domain facts in the documents.
 Rules: reuse existing classes wherever possible (use `parent` to specialise); classes PascalCase,
 properties and relations camelCase; every relation's domain/range must be an existing or proposed class;
-choose `view` = semantic (taxonomy/part-of), temporal (before/after/supersedes), causal (causes/creates/
+Entries marked "(glossary term)" are curated definitions and strong evidence for classes.
+Choose `view` = semantic (taxonomy/part-of), temporal (before/after/supersedes), causal (causes/creates/
 mitigates) or entity (all other associations). Do not repeat existing classes or relations."""
 
 

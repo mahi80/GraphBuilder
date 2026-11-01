@@ -158,3 +158,12 @@ kbd { background: #f1f5f9; border: 1px solid var(--line); border-bottom-width: 2
 .pack .desc { font-size: 13px; color: #334155; margin: 0; flex: 1; }
 .pack p { margin: 0; }
 .pack-preview { background: #f8fafc; border-radius: 6px; padding: 6px 8px; }
+.badge.alert-badge { background: #ef4444; color: #fff; }
+.sev-count { font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+.sev-count.critical { background: #fee2e2; color: #b91c1c; } .sev-count.warning { background: #ffedd5; color: #c2410c; } .sev-count.info { background: #dbeafe; color: #1d4ed8; }
+.banner { margin-top: 10px; padding: 8px 12px; border-radius: 8px; display: flex; gap: 10px; align-items: center; }
+.warn-banner { background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; }
+.alert { border-left: 5px solid var(--line); } .alert.critical { border-left-color: #ef4444; } .alert.warning { border-left-color: #f97316; } .alert.info { border-left-color: #3b82f6; }
+.alert.resolved { opacity: .6; }
+.alert-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.alert p { margin: 6px 0; } .diag { background: #f8fafc; padding: 6px 10px; border-radius: 6px; } .fixed { color: var(--ok); }

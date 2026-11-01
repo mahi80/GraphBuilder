@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="workflow">
+  <title>Workflow templates</title>
+  <shortdesc>A workflow template defines the tasks a change object passes through in <keyword keyref="product"/>.</shortdesc>
+  <prolog><metadata><audience type="administrator"/></metadata></prolog>
+  <conbody>
+    <p>Each <term>Engineering Change Notice</term> (ECN) is routed by a workflow template. Templates are designed in Workflow Designer.</p>
+    <note conref="../shared.dita#shared/license_note"/>
+    <draft-comment>TODO: screenshot</draft-comment>
+  </conbody>
+</concept>

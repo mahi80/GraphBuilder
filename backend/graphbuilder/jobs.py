@@ -19,13 +19,13 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .db import Chunk, Document, Job, audit, now, session_scope
+from .db import Chunk, Document, Job, audit, get_flag, now, session_scope
 from .graph import get_graph_store
 from .llm import get_llm
 from .ontology.model import Ontology
 from .ontology.service import get_active, save_version
 from .pipeline import extract as ex
-from .pipeline.documents import IngestError, ingest_bytes, iter_files
+from .pipeline.documents import ingest_tree
 from .pipeline.induce import induce_ontology
 from .pipeline.review import auto_approve
 
@@ -72,6 +72,9 @@ def _progress(job_id: str, p: float) -> None:
 def run_extract_document(job: Job) -> dict[str, Any]:
     settings = get_settings()
     threshold = job.params.get("auto_approve_threshold", settings.auto_approve_threshold)
+    with session_scope() as s:
+        if get_flag(s, job.workspace_id, "auto_approve_paused"):   # set by people or the build monitor
+            threshold = None
     ws, doc_id = job.workspace_id, job.params["document_id"]
     llm, store = get_llm(), get_graph_store()
     with session_scope() as s:
@@ -138,25 +141,13 @@ def inbox_path(sub: str = "") -> Path:
 
 def ingest_folder(ws: str, folder: Path, actor: str, *, recursive: bool = True, extract: bool = False,
                   auto_approve_threshold: float | None = None, job_id: str | None = None) -> dict[str, Any]:
-    files = iter_files(folder, recursive)
-    out = {"files": len(files), "ingested": 0, "duplicates": 0, "failed": 0, "chunks": 0, "errors": []}
-    for i, f in enumerate(files):
-        try:
-            with session_scope() as s:
-                r = ingest_bytes(s, ws, str(f.relative_to(folder)), f.read_bytes(), actor, extract=extract,
-                                 auto_approve_threshold=auto_approve_threshold)
-            if r["duplicate"]:
-                out["duplicates"] += 1
-            else:
-                out["ingested"] += 1
-                out["chunks"] += r["chunks"]
-        except (IngestError, OSError) as e:
-            out["failed"] += 1
-            if len(out["errors"]) < 50:
-                out["errors"].append(f"{f.name}: {e}")
-        if job_id and (i % 10 == 0 or i == len(files) - 1):
-            _progress(job_id, (i + 1) / max(len(files), 1))
-    return out
+    """Ingest PDFs/HTML/text and DITA (each top-level ditamap becomes one document)."""
+    def progress(i: int, n: int) -> None:
+        if job_id and (i % 10 == 0 or i == n):
+            _progress(job_id, i / max(n, 1))
+
+    return ingest_tree(session_scope, ws, folder, actor, recursive=recursive, extract=extract,
+                       auto_approve_threshold=auto_approve_threshold, progress=progress)
 
 
 def run_ingest_folder(job: Job) -> dict[str, Any]:
@@ -269,11 +260,21 @@ def worker_loop(stop: threading.Event | None = None, poll_s: float | None = None
     stop = stop or threading.Event()
     log.info("worker %s started", WORKER_ID)
     last_sweep = 0.0
+    last_monitor = 0.0
+    settings = get_settings()
     while not stop.is_set():
         _beat()
         if time.monotonic() - last_sweep > 60:
             requeue_stale()
             last_sweep = time.monotonic()
+        if settings.monitor_enabled and time.monotonic() - last_monitor > settings.monitor_interval_s:
+            last_monitor = time.monotonic()
+            try:
+                from .monitor import run_all
+
+                run_all()
+            except Exception:  # the monitor must never stop the worker
+                log.exception("build monitor cycle failed")
         jid = claim_next()
         if jid:
             run_job(jid)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
@@ -16,6 +17,7 @@ from . import jobs
 from .auth import Principal, require
 from .config import get_settings
 from .db import (
+    Alert,
     AuditEvent,
     Candidate,
     Chunk,
@@ -25,7 +27,10 @@ from .db import (
     LlmCall,
     Workspace,
     audit,
+    get_flag,
     get_session,
+    now,
+    set_flag,
 )
 from .graph import get_graph_store
 from .graph.base import GraphStore
@@ -127,7 +132,14 @@ def llm_info(_: Principal = Depends(require("viewer"))):
             models = llm.list_models()
             names = {m["name"] for m in models}
             info["available_models"] = models
-            wanted = {*info["routes"].values(), *([st.embedding_model] if st.embedding_model else [])}
+            from .llm.providers import split_route
+
+            local = []
+            for v in info["routes"].values():
+                prov, name = split_route(v)
+                if (prov or st.llm_provider) == "ollama":
+                    local.append(name)
+            wanted = {*local, *([st.embedding_model] if st.embedding_model and st.llm_provider == "ollama" else [])}
             info["missing_models"] = sorted(m for m in wanted
                                             if m not in names and f"{m}:latest" not in names)
             info["reachable"] = True
@@ -374,7 +386,27 @@ async def upload_document(file: UploadFile = File(...), extract: bool = Form(Tru
                           ws: str = Depends(workspace), s: Session = Depends(get_session),
                           p: Principal = Depends(require("editor"))):
     data = await file.read()
-    return _ingest(s, ws, file.filename or "upload.txt", file.content_type or "", data, p.sub, extract)
+    name = file.filename or "upload.txt"
+    if name.lower().endswith(".zip"):
+        # a documentation package (DITA maps + topics, or a bundle of PDFs): unpack into the inbox, ingest as a job
+        import uuid as _uuid
+
+        from .pipeline.documents import safe_extract_zip
+
+        st = get_settings()
+        if len(data) > st.max_upload_mb * 4 * 1024 * 1024:
+            raise HTTPException(413, f"zip exceeds {st.max_upload_mb * 4} MB; put large packages in the inbox folder")
+        sub = f"_uploads/{_uuid.uuid4().hex[:12]}"
+        dest = Path(st.inbox_dir) / sub
+        dest.mkdir(parents=True, exist_ok=True)
+        try:
+            n = safe_extract_zip(data, dest)
+        except IngestError as e:
+            raise HTTPException(e.status, str(e)) from e
+        job = jobs.enqueue(s, ws, "ingest_folder", {"path": sub, "extract": extract}, p.sub)
+        audit(s, ws, p.sub, "document.upload_zip", "job", job.id, filename=name, files=n)
+        return {"job_id": job.id, "zip": True, "files": n, "duplicate": False}
+    return _ingest(s, ws, name, file.content_type or "", data, p.sub, extract)
 
 
 class TextDocIn(BaseModel):
@@ -737,6 +769,66 @@ def plan_query(draft: QueryPlanDraft, ws: str = Depends(workspace), s: Session =
     except PlanError as e:
         raise HTTPException(422, str(e)) from e
     return {"plan": plan, "result": store.execute_plan(ws, plan)}
+
+
+# ── build monitor agent ─────────────────────────────────────────────────────
+def _alert(a: Alert) -> dict[str, Any]:
+    return {"id": a.id, "kind": a.kind, "severity": a.severity, "title": a.title, "detail": a.detail,
+            "diagnosis": a.diagnosis, "suggestion": a.suggestion, "auto_action": a.auto_action, "status": a.status,
+            "count": a.count, "first_seen": a.first_seen, "last_seen": a.last_seen, "resolved_at": a.resolved_at}
+
+
+@router.get("/workspaces/{ws}/alerts")
+def list_alerts(status: Literal["open", "active", "resolved", "all"] = "active", limit: int = Query(100, le=500),
+                ws: str = Depends(workspace), s: Session = Depends(get_session),
+                _: Principal = Depends(require("viewer"))):
+    q = select(Alert).where(Alert.workspace_id == ws)
+    if status == "active":
+        q = q.where(Alert.status != "resolved")
+    elif status != "all":
+        q = q.where(Alert.status == status)
+    rows = s.scalars(q.order_by(Alert.last_seen.desc()).limit(limit)).all()
+    order = {"critical": 0, "warning": 1, "info": 2}
+    rows = sorted(rows, key=lambda a: (a.status == "resolved", order.get(a.severity, 3)))
+    return {"alerts": [_alert(a) for a in rows], "auto_approve_paused": get_flag(s, ws, "auto_approve_paused")}
+
+
+@router.post("/workspaces/{ws}/alerts/{alert_id}/{action}")
+def alert_action(alert_id: str, action: Literal["ack", "resolve"], ws: str = Depends(workspace),
+                 s: Session = Depends(get_session), p: Principal = Depends(require("reviewer"))):
+    a = s.get(Alert, alert_id)
+    if not a or a.workspace_id != ws:
+        raise HTTPException(404, "alert not found")
+    a.status = "acknowledged" if action == "ack" else "resolved"
+    if action == "resolve":
+        a.resolved_at = now()
+    audit(s, ws, p.sub, f"alert.{action}", a.kind, a.id)
+    return _alert(a)
+
+
+@router.post("/workspaces/{ws}/monitor/run")
+def monitor_run(ws: str = Depends(workspace), _: Principal = Depends(require("viewer"))):
+    """Run the build monitor for this workspace now (it also runs automatically every GB_MONITOR_INTERVAL_S)."""
+    from . import monitor
+
+    return monitor.run_workspace(ws, endpoint_findings=monitor.check_llm_endpoint())
+
+
+@router.post("/workspaces/{ws}/monitor/resume-auto-approve")
+def resume_auto_approve(ws: str = Depends(workspace), s: Session = Depends(get_session),
+                        p: Principal = Depends(require("editor"))):
+    set_flag(s, ws, "auto_approve_paused", None)
+    audit(s, ws, p.sub, "monitor.resume_auto_approve", "workspace", ws)
+    return {"auto_approve_paused": None}
+
+
+@router.post("/workspaces/{ws}/ontology/versions/{version}/restore")
+def restore_ontology_version(version: int, ws: str = Depends(workspace), s: Session = Depends(get_session),
+                             p: Principal = Depends(require("editor"))):
+    old = onto_svc.get_version(s, ws, version)
+    if old is None:
+        raise HTTPException(404, "version not found")
+    return {"version": onto_svc.save_version(s, ws, old, p.sub, f"restored v{version}")}
 
 
 # ── audit & usage ────────────────────────────────────────────────────────────

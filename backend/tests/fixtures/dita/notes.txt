@@ -1,0 +1,1 @@
+Release notes: Teamcenter 2412 adds active workspace workflow viewer.

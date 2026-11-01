@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="handlers">
+  <title>Workflow handlers</title>
+  <refbody>
+    <simpletable>
+      <sthead><stentry>Handler</stentry><stentry>Type</stentry><stentry>Purpose</stentry></sthead>
+      <strow><stentry>EPM-check-signoff</stentry><stentry>Rule handler</stentry><stentry>Verifies all signoffs are complete</stentry></strow>
+      <strow><stentry>EPM-set-status</stentry><stentry>Action handler</stentry><stentry>Applies a release status to targets</stentry></strow>
+    </simpletable>
+  </refbody>
+</reference>

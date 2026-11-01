@@ -48,7 +48,8 @@ export default function IngestPage() {
         fd.append('file', f);
         fd.append('extract', 'true');
         const r = await api(`/workspaces/${ws}/documents`, { method: 'POST', body: fd });
-        const m = r.duplicate ? `${f.name}: already ingested` : `${f.name}: ${r.chunks} chunks queued${redactMsg(r.redactions)}`;
+        const m = r.zip ? `${f.name}: package with ${r.files} files unpacked — ingesting (DITA maps become one document each)`
+          : r.duplicate ? `${f.name}: already ingested` : `${f.name}: ${r.chunks} chunks queued${redactMsg(r.redactions)}`;
         setMsg(m); toast(m, r.duplicate ? 'info' : 'ok');
       }
       await load(); notifyChanged();
@@ -76,9 +77,9 @@ export default function IngestPage() {
         <label className={drag ? 'drop over' : 'drop'}
           onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); upload(e.dataTransfer.files); }}>
-          <input type="file" multiple accept=".pdf,.txt,.md,.html,.htm,.csv,.json" onChange={(e) => upload(e.target.files)} disabled={busy} />
+          <input type="file" multiple accept=".pdf,.txt,.md,.html,.htm,.csv,.json,.dita,.ditamap,.bookmap,.xml,.zip" onChange={(e) => upload(e.target.files)} disabled={busy} />
           <span className="drop-icon">⇪</span>
-          <span>{drag ? 'Release to upload' : 'Drag & drop PDF / TXT / MD / HTML files, or click to choose'}</span>
+          <span>{drag ? 'Release to upload' : 'Drag & drop PDF, HTML, TXT, DITA topics/maps or a .zip documentation package — or click to choose'}</span>
         </label>
         <input placeholder="Title (optional)" value={title} onChange={(e) => setTitle(e.target.value)} />
         <textarea rows={10} placeholder="…or paste text" value={text} onChange={(e) => setText(e.target.value)} />
@@ -125,6 +126,8 @@ export default function IngestPage() {
                 <td className="muted">
                   {j.kind === 'autobuild' && j.result?.extraction_jobs !== undefined
                     ? `ingested ${j.result.ingest?.ingested ?? 0}, ontology v${j.result.induce?.applied_version ?? '-'}, ${j.result.extraction_jobs} extraction jobs`
+                    : j.kind === 'ingest_folder' && j.result?.files !== undefined
+                    ? `${j.result.ingested} docs${j.result.maps ? ` (${j.result.maps} DITA maps, ${j.result.topics} topics, ${j.result.glossary_terms} glossary terms)` : ''}${j.result.failed ? `, ${j.result.failed} failed` : ''}`
                     : j.kind === 'extract_document' && j.result?.candidates !== undefined
                     ? `${j.result.candidates} candidates, ${j.result.auto_approved} auto-approved`
                     : j.error || ''}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="create_template">
+  <title>Creating a workflow template</title>
+  <taskbody>
+    <prereq><p>You must be a member of the dba group.</p></prereq>
+    <steps>
+      <step><cmd>Open Workflow Designer.</cmd></step>
+      <step><cmd>Choose <uicontrol>File</uicontrol> &gt; <uicontrol>New Root Template</uicontrol>.</cmd>
+        <info><p>The template is created in the Under Construction state.</p></info></step>
+      <step><cmd>Add an <b>EPM-check-signoff</b> handler to the review task.</cmd></step>
+    </steps>
+    <result><p>The template is available to change administrators after it is set to Available.</p></result>
+  </taskbody>
+</task>

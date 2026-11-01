@@ -5,7 +5,7 @@
 
 Turn documents into a **governed knowledge graph**. An LLM proposes facts that fit your ontology, a person reviews them with the source evidence alongside, and only approved facts reach the graph (Amazon Neptune in production, Gremlin Server locally). You can then explore the graph or ask it questions and get answers that cite their sources.
 
-Runs fully local with **Ollama** (llama / mistral / qwen), or with Bedrock / OpenAI / Azure.
+Runs fully local with **Ollama** (llama / mistral / qwen), or with **Azure AI Foundry**, **Claude**, **Gemini**, Bedrock or OpenAI, and can mix them per task. Ingests PDF, HTML, text and **DITA** (maps, topics, conref/keyref). A **build monitor agent** watches every build and flags or fixes problems.
 
 <p align="center">
   <a href="https://github.com/mahi80/GraphBuilder/blob/main/docs/demo/graphbuilder-walkthrough.mp4" title="Play the walkthrough">
@@ -57,7 +57,7 @@ flowchart LR
 | # | Step | What happens | Why it matters |
 |---|---|---|---|
 | 1 | **Ontology** | Pick the classes and relations you care about: start from the BFSI seed, import FIBO or your own OWL model, or let the LLM propose additions from your documents | The LLM extracts only what fits this schema, so the graph stays consistent |
-| 2 | **Upload** | PDF, TXT, MD, HTML, CSV or JSON. Text is split into chunks with page numbers kept | Every fact can be traced to a page |
+| 2 | **Upload** | PDF, TXT, MD, HTML, CSV, JSON, **DITA** (topics, ditamaps, bookmaps) or a **.zip** documentation package. Text is split into chunks; page numbers or DITA breadcrumbs are kept | Every fact can be traced to a page or topic |
 | 3 | **Redact** | PAN, Aadhaar, card numbers, phone numbers and emails are masked **before** the LLM sees anything | Safe to use on regulated data |
 | 4 | **Extract** | A background worker asks the LLM for entities and relationships, and the LLM must return JSON that matches the schema | Reliable output, even from 7B local models |
 | 5 | **Verify** | Each fact has to quote its evidence word for word, and the quote is checked against the source. Classes, properties, dates, numbers and relation directions are validated against the ontology | Made-up facts are flagged; invalid ones can't be approved |
@@ -66,7 +66,7 @@ flowchart LR
 | 8 | **Graph** | Approved facts are written to Neptune / Gremlin with provenance (quote, document, approver) on every node and edge | Auditable knowledge |
 | 9 | **Use** | Explore the graph visually, ask questions (answers cite facts like `[F3]`), run structured queries, export OWL / SHACL / RDF | Answers you can check |
 
-Every action is written to an **audit log**, and LLM token usage is tracked per task.
+Every action is written to an **audit log**, and LLM token usage is tracked per task. The **build monitor agent** ([section 3](#build-monitor-agent)) checks every build in the background.
 
 ---
 
@@ -161,7 +161,24 @@ Data lives in Docker volumes: `pgdata` (Postgres) and `graphdata` (graph). The l
 | **Ontology** | View classes and relations; **Import** FIBO / OWL / JSON-LD (preview first); **Learn from documents** to get suggested additions; edit the JSON; export OWL or SHACL; version history |
 | **Graph** | Opens with the whole graph when it's small. Search, toggle classes on and off, hover to highlight neighbours, double-click to expand, **Fit view**, click a node or edge to see its provenance; ask structured questions ("Which regulator regulates HDFC Bank?") |
 | **Ask** | Click a suggested question (built from your graph) or type your own. Every claim cites `[F#]`; hover a citation for the source quote. The subgraph used for the answer is drawn on the right |
+| **Monitor** | Problems the build monitor found, newest and most severe first: what went wrong, the likely cause (written by the LLM), the suggested fix, and any automatic fix already applied. One-click actions (restore ontology version, resume auto-approve). The tab shows a red badge, and new problems pop up wherever you are in the app |
 | **Audit** | Who did what and when, plus LLM calls and tokens per task |
+
+### Build monitor agent
+
+The monitor runs inside the worker every minute (`GB_MONITOR_INTERVAL_S`) and on demand (**Monitor → Run checks now**). Each cycle it **observes** jobs, documents, facts, LLM calls and ontology versions, **detects** problems, **diagnoses** new ones with the LLM, **fixes** what is safe to fix, and **notifies** you (UI, plus an optional Slack/Teams webhook). Alerts are de-duplicated and close themselves once the problem clears. Every action is audited as `agent:monitor`.
+
+| It detects | Example | What it does |
+|---|---|---|
+| Failed jobs | "extract_document failed: cannot reach Ollama" | Explains the cause (endpoint down, model not pulled, bad key, rate limit, invalid JSON, timeout, scanned PDF); **retries once automatically** if the error is transient |
+| Stalled jobs | No progress for 15+ minutes | **Requeues** the job |
+| LLM outages | 60% of calls failed in 30 min; Ollama unreachable; routed model not pulled | Critical alert naming the failing task and model |
+| Hallucination spike | 40% of new facts quote evidence that isn't in the source | **Pauses auto-approve** for the workspace until you resume it |
+| Ontology gaps | "unknown class 'Handler' (23 facts blocked)"; "'offers' domain is FinancialInstitution but documents use Regulator" | Tells you exactly which class or relation to add or widen |
+| Accidental ontology replace | "v7 has 13 classes, down from 995 in v6" | One-click **Restore v6** |
+| Zero-yield documents | "12 documents produced no facts" | Suggests a library pack or Learn from documents |
+| No consensus in ontology learning | All proposals below min support | Suggests more rounds, lower min support, or a stronger `schema` model |
+| Review backlog, slow extraction | 2,000 facts pending; 95 s per chunk | Practical tuning advice |
 
 **Try it:** create a workspace with seed `bfsi`, then paste this in Ingest:
 ```
@@ -200,7 +217,7 @@ Start from the `bfsi` seed (or an imported FIBO module) so the learned classes e
 ### Step by step (Docker)
 
 ```bash
-# 1. put your documents in the inbox (sub-folders are fine)
+# 1. put your documents in the inbox (sub-folders are fine; DITA maps + topics are detected automatically)
 mkdir -p data/inbox/loans && cp /path/to/pdfs/*.pdf data/inbox/loans/
 
 # 2. start the stack with several workers
@@ -268,6 +285,35 @@ Ways to speed it up:
 
 ---
 
+### DITA documentation (e.g. Siemens Teamcenter, NX, Capital, Polarion)
+
+Upload a **.zip** of a documentation set on the Ingest tab, or drop the folder into `data/inbox/` and use Bulk auto-build or the CLI.
+
+| DITA feature | How GraphBuilder uses it |
+|---|---|
+| ditamap / bookmap (incl. sub-maps) | Each **top-level map becomes one document**; topics referenced by a map aren't ingested twice |
+| Topic hierarchy | Every topic starts with a breadcrumb, e.g. `[Teamcenter Administration > Workflows > Creating a workflow template]  (task)`, so facts keep their place in the docs |
+| `conref`, `conkeyref`, `keyref` / `keydef` | Reused content and product-name keys are resolved |
+| `<task>` | Steps are numbered (`Step 2: Choose File > New Root Template.`) |
+| `<reference>` tables (`simpletable`, `table`, `properties`) | Rendered row by row (`EPM-set-status \| Action handler \| Applies a release status`) |
+| `<glossentry>` | Treated as curated definitions; strong evidence for ontology classes during learning |
+| `prodname`, `vrm` version, `audience`, `othermeta` | Recorded as document metadata |
+| Draft comments, index terms, external links | Skipped |
+
+XML is parsed with **defusedxml**, so external entities and DTD fetches are blocked, and zip extraction is protected against path traversal and zip bombs.
+
+**Recommended PLM setup**: a frontier model learns the ontology and a local model does the bulk extraction:
+```env
+GB_LLM_PROVIDER=ollama
+GB_LLM_MODEL_ROUTES=schema=foundry:gpt-ontology-prod,nlquery=foundry:gpt-ontology-prod,extract=ollama:qwen2.5:14b,chat=ollama:mistral:latest
+```
+```bash
+python -m graphbuilder.cli autobuild data/inbox/teamcenter-docs --ws tc-2412 --library iof-core --rounds 15 --auto-approve 0.9
+```
+Check with your security team before sending internal documentation to an external model API. Foundry, Bedrock or local models keep the data inside your tenant.
+
+---
+
 ## 5. Run without Docker (developers)
 
 Uses SQLite and an in-memory graph by default, so there's nothing else to install. The graph resets when the backend restarts; use Docker or `GB_GRAPH_BACKEND=gremlin` to keep it.
@@ -332,9 +378,12 @@ All settings are environment variables named `GB_*`. Put them in `.env`; see `.e
 
 | Variable | Default | Notes |
 |---|---|---|
-| `GB_LLM_PROVIDER` | `fake` | `ollama`, `bedrock` or `openai` (also Azure OpenAI and vLLM) |
+| `GB_LLM_PROVIDER` | `fake` | `ollama`, `foundry` (Azure AI Foundry / Azure OpenAI), `anthropic`, `gemini`, `bedrock` or `openai` (also vLLM) |
 | `GB_LLM_MODEL` | provider default | Fallback model |
-| `GB_LLM_MODEL_ROUTES` | | Model per task: `extract=…,schema=…,nlquery=…,chat=…` |
+| `GB_LLM_MODEL_ROUTES` | | Model per task: `extract=…,schema=…,nlquery=…,chat=…,monitor=…`. Prefix a provider to mix them: `schema=anthropic:claude-fable-5-1,extract=ollama:qwen2.5:14b` |
+| `GB_FOUNDRY_BASE_URL` / `GB_FOUNDRY_API_KEY` | | `https://<resource>.openai.azure.com/openai/v1`; model = deployment name; no key = keyless Entra ID (`Cognitive Services OpenAI User` role) |
+| `GB_ANTHROPIC_API_KEY` / `GB_GEMINI_API_KEY` | | Keys for Claude / Gemini |
+| `GB_MONITOR_*` / `GB_ALERT_WEBHOOK_URL` | enabled, 60 s | Build monitor interval, auto-fix, LLM diagnosis, Slack/Teams webhook |
 | `GB_EMBEDDING_MODEL` | | Turns on hybrid search, e.g. `nomic-embed-text` |
 | `GB_OLLAMA_BASE_URL` | `http://localhost:11434` | `http://host.docker.internal:11434` from Docker |
 | `GB_OLLAMA_NUM_CTX` | `8192` | Context window. Ollama's default silently cuts long prompts |
@@ -451,6 +500,10 @@ Private subnets need a NAT gateway or VPC endpoints (ECR, Secrets Manager, Cloud
 | Extraction is slow | Large model or chunks, or no GPU in use | qwen2.5:7b for `extract`, `GB_CHUNK_SIZE=1500`, check `nvidia-smi` while it runs |
 | Few or no facts extracted | The ontology doesn't cover your text | Add a library pack or seed, run **Learn from documents**, or try `qwen2.5:14b`. Check the backend / worker logs |
 | Library import says "imports not reachable" | Some FIBO modules import OMG Commons from omg.org | Harmless; the import still succeeds. Allow access to `www.omg.org` to resolve them |
+| Foundry returns 401 with Entra ID | The identity lacks a role on the resource | Grant **Cognitive Services OpenAI User** to the managed identity / user, or set `GB_FOUNDRY_API_KEY` |
+| Foundry returns 404 | Wrong URL or deployment name | Base URL must end with `/openai/v1`; `GB_LLM_MODEL` must be the **deployment** name, not the model name |
+| DITA topics missing or text says "unresolved" | Map references files outside the upload, or a conref target id is wrong | Zip the whole documentation folder (maps + topics + shared files); see the ingest job result for unresolved refs |
+| Monitor shows "Auto-approve is paused" | It detected a hallucination spike | Fix the cause (model / chunk size), then **Resume auto-approve** on the Monitor tab |
 | Graph lost after restart (no Docker) | The default graph backend is in-memory | Use Docker, or `GB_GRAPH_BACKEND=gremlin` with a Gremlin Server |
 
 ---

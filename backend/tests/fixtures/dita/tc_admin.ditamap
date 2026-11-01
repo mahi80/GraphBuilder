@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">
+<map id="tc_admin">
+  <title>Teamcenter Administration</title>
+  <topicmeta><prodinfo><prodname>Teamcenter</prodname><vrmlist><vrm version="2412"/></vrmlist></prodinfo></topicmeta>
+  <keydef keys="product"><topicmeta><keywords><keyword>Teamcenter</keyword></keywords></topicmeta></keydef>
+  <keydef keys="shared" href="shared.dita"/>
+  <topicref href="concepts/workflow.dita">
+    <topicmeta><navtitle>Workflows</navtitle></topicmeta>
+    <topicref href="tasks/create_template.dita"/>
+  </topicref>
+  <topicref href="reference/handlers.dita"/>
+  <topicref href="https://docs.example.com/external.html" scope="external" format="html"/>
+  <mapref href="glossary.ditamap"/>
+</map>
