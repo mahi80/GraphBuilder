@@ -78,18 +78,21 @@ jobs:
       - name: API, graph and DB are healthy
         run: |
           curl -fsS localhost:8000/api/health | tee /dev/stderr | grep -q '"graph":true'
-      - name: UI proxies /api to the backend
+      - name: UI proxies /api to the backend; login is required (demo / demo)
         run: |
           curl -fsS localhost:3000/ | grep -q GraphBuilder
           curl -fsS localhost:3000/api/health | grep -q '"status":"ok"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:3000/api/workspaces)" = 401
+          curl -fsS -c jar -X POST localhost:3000/api/auth/login -H 'content-type: application/json' \
+            -d '{"username":"demo","password":"demo"}' | grep -q '"user":"demo"'
       - name: Create a workspace, import an ontology, read it back via the UI proxy
         run: |
-          curl -fsS -X POST localhost:3000/api/workspaces -H 'content-type: application/json' \
+          curl -fsS -b jar -X POST localhost:3000/api/workspaces -H 'content-type: application/json' \
             -d '{"id":"smoke","name":"Smoke","seed":"bfsi"}'
-          curl -fsS -X POST localhost:3000/api/workspaces/smoke/ontology/import \
+          curl -fsS -b jar -X POST localhost:3000/api/workspaces/smoke/ontology/import \
             -F files=@backend/tests/fixtures/mini_fibo.ttl -F mode=merge | grep -q '"version":2'
-          curl -fsS localhost:3000/api/workspaces/smoke/stats | grep -q '"version":2'
-          curl -fsS localhost:8000/api/llm | grep -q '"provider":"ollama"'
+          curl -fsS -b jar localhost:3000/api/workspaces/smoke/stats | grep -q '"version":2'
+          curl -fsS -b jar localhost:8000/api/llm | grep -q '"provider":"ollama"'
       - name: Graph survives a Gremlin restart (volume persistence)
         run: |
           docker compose exec -T api python -c "

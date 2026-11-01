@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useParams, usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import { Toaster } from '@/components/Toast';
+import UserMenu from '@/components/UserMenu';
 import { api, Stats } from '@/lib/api';
 
 const TABS = [
@@ -20,7 +22,23 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
     try { setStats(await api<Stats>(`/workspaces/${ws}/stats`)); setError(''); } catch (e) { setError(String(e)); }
   }, [ws]);
 
-  useEffect(() => { refresh(); const t = setInterval(refresh, 5000); return () => clearInterval(t); }, [refresh]);
+  useEffect(() => {
+    refresh();
+    const t = setInterval(refresh, 4000);
+    const onChange = () => refresh();
+    window.addEventListener('gb-changed', onChange);
+    return () => { clearInterval(t); window.removeEventListener('gb-changed', onChange); };
+  }, [refresh]);
+
+  // guided flow: each step lights up as the workspace progresses
+  const steps = stats ? [
+    { slug: 'ontology', label: 'Ontology', done: stats.ontology.classes > 0, hint: `${stats.ontology.classes} classes` },
+    { slug: 'ingest', label: 'Add documents', done: stats.documents > 0, hint: `${stats.documents} docs` },
+    { slug: 'review', label: 'Review facts', done: (stats.candidates.approved ?? 0) > 0, hint: `${stats.candidates.pending ?? 0} pending` },
+    { slug: 'graph', label: 'Explore graph', done: stats.graph.nodes > 0, hint: `${stats.graph.nodes} nodes` },
+    { slug: 'ask', label: 'Ask questions', done: false, hint: 'cited answers' },
+  ] : [];
+  const next = steps.find((s) => !s.done);
 
   return (
     <div className="app">
@@ -31,7 +49,7 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
           {TABS.map(([slug, label]) => (
             <Link key={slug} href={`/w/${ws}/${slug}`} className={path?.endsWith(`/${slug}`) ? 'tab active' : 'tab'}>
               {label}
-              {slug === 'review' && stats?.candidates?.pending ? <span className="badge">{stats.candidates.pending}</span> : null}
+              {slug === 'review' && stats?.candidates?.pending ? <span className="badge pulse">{stats.candidates.pending}</span> : null}
             </Link>
           ))}
         </nav>
@@ -42,9 +60,22 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
             <span>{stats.documents} docs</span><span>ontology v{stats.ontology.version}</span>
           </div>
         )}
+        <UserMenu />
       </header>
+      {steps.length > 0 && (
+        <div className="stepper">
+          {steps.map((s, i) => (
+            <Link key={s.slug} href={`/w/${ws}/${s.slug}`}
+              className={`step ${s.done ? 'done' : ''} ${next?.slug === s.slug ? 'next' : ''} ${path?.endsWith(`/${s.slug}`) ? 'here' : ''}`}>
+              <span className="dot">{s.done ? '✓' : i + 1}</span>
+              <span className="lbl">{s.label}<small>{s.hint}</small></span>
+            </Link>
+          ))}
+        </div>
+      )}
       {error && <div className="error">{error}</div>}
       <main>{children}</main>
+      <Toaster />
     </div>
   );
 }

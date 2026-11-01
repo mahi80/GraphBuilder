@@ -5,12 +5,13 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from . import auth as auth_mod
 from . import jobs
 from .auth import Principal, require
 from .config import get_settings
@@ -67,6 +68,48 @@ def health(s: Session = Depends(get_session), store: GraphStore = Depends(store_
     st = get_settings()
     return {"status": "ok" if graph_ok else "degraded", "graph_backend": st.graph_backend,
             "graph": graph_ok, "llm_provider": st.llm_provider}
+
+
+# ── auth ─────────────────────────────────────────────────────────────────────
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=200)
+
+
+@router.get("/auth/config")
+def auth_config():
+    st = get_settings()
+    demo = st.auth_mode == "local" and any(
+        u == "demo" and pw == "demo" for u, (pw, _) in auth_mod.local_users().items())
+    return {"mode": st.auth_mode, "demo_hint": "demo / demo" if demo else None}
+
+
+@router.post("/auth/login")
+def login(body: LoginIn, response: Response, request: Request, s: Session = Depends(get_session)):
+    st = get_settings()
+    if st.auth_mode != "local":
+        raise HTTPException(400, f"login is not used in auth_mode={st.auth_mode}")
+    p = auth_mod.authenticate(body.username, body.password)
+    if p is None:
+        audit(s, "", body.username[:100], "auth.login_failed", "user", body.username[:64])
+        raise HTTPException(401, "invalid username or password")
+    token = auth_mod.issue_session(p)
+    secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+    response.set_cookie(auth_mod.SESSION_COOKIE, token, httponly=True, samesite="lax", secure=secure,
+                        max_age=st.session_hours * 3600, path="/")
+    audit(s, "", p.sub, "auth.login", "user", p.sub)
+    return {"user": p.sub, "roles": p.roles}
+
+
+@router.post("/auth/logout")
+def logout(response: Response):
+    response.delete_cookie(auth_mod.SESSION_COOKIE, path="/")
+    return {"ok": True}
+
+
+@router.get("/auth/me")
+def me(p: Principal = Depends(auth_mod.get_principal)):
+    return {"user": p.sub, "roles": p.roles, "mode": get_settings().auth_mode}
 
 
 @router.get("/llm")

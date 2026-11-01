@@ -57,7 +57,14 @@ class Settings(BaseSettings):
     worker_poll_s: float = 1.0
 
     # Auth
-    auth_mode: Literal["none", "oidc"] = "none"
+    #   none  — no login (local dev only; refused when env=prod)
+    #   local — username/password login against GB_LOCAL_USERS, session cookie (signed JWT)
+    #   oidc  — bearer tokens from Cognito / Entra ID
+    auth_mode: Literal["none", "local", "oidc"] = "none"
+    # "user:password:role,user2:password2:role2" — passwords may be plain (demo) or pbkdf2$<iter>$<salt>$<hex>
+    local_users: str = "demo:demo:admin"
+    secret_key: str = "change-me-in-production-use-a-long-random-value"
+    session_hours: int = 12
     oidc_jwks_url: str = ""
     oidc_issuer: str = ""
     oidc_audience: str = ""

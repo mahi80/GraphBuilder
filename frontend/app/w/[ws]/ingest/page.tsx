@@ -1,9 +1,10 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import BulkPanel from '@/components/BulkPanel';
-import { api, Job, post } from '@/lib/api';
+import { toast } from '@/components/Toast';
+import { api, Job, notifyChanged, post, SAMPLE_TEXT } from '@/lib/api';
 
 type Doc = { id: string; filename: string; status: string; error: string; chunks: number; created_at: string };
 
@@ -16,10 +17,23 @@ export default function IngestPage() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [llm, setLlm] = useState<any>(null);
+  const [drag, setDrag] = useState(false);
 
+  const seen = useRef<Record<string, string>>({});
   const load = useCallback(async () => {
     const [d, j] = await Promise.all([api<Doc[]>(`/workspaces/${ws}/documents`), api<Job[]>(`/workspaces/${ws}/jobs`)]);
     setDocs(d); setJobs(j);
+    // announce jobs that just finished
+    for (const job of j) {
+      const before = seen.current[job.id];
+      if (before && before !== job.status && (job.status === 'done' || job.status === 'failed')) {
+        if (job.status === 'failed') toast(`${job.kind} failed: ${job.error}`, 'err');
+        else if (job.kind === 'extract_document') toast(`Extraction done: ${job.result?.candidates ?? 0} facts proposed${job.result?.auto_approved ? `, ${job.result.auto_approved} auto-approved` : ''} → Review`);
+        else toast(`${job.kind} finished`);
+        notifyChanged();
+      }
+      seen.current[job.id] = job.status;
+    }
   }, [ws]);
 
   useEffect(() => { api('/llm').then(setLlm).catch(() => {}); }, []);
@@ -34,10 +48,11 @@ export default function IngestPage() {
         fd.append('file', f);
         fd.append('extract', 'true');
         const r = await api(`/workspaces/${ws}/documents`, { method: 'POST', body: fd });
-        setMsg(r.duplicate ? `${f.name}: already ingested` : `${f.name}: ${r.chunks} chunks queued${redactMsg(r.redactions)}`);
+        const m = r.duplicate ? `${f.name}: already ingested` : `${f.name}: ${r.chunks} chunks queued${redactMsg(r.redactions)}`;
+        setMsg(m); toast(m, r.duplicate ? 'info' : 'ok');
       }
-      await load();
-    } catch (e) { setMsg(String(e)); } finally { setBusy(false); }
+      await load(); notifyChanged();
+    } catch (e) { setMsg(String(e)); toast(String(e), 'err'); } finally { setBusy(false); }
   }
 
   async function submitText() {
@@ -45,10 +60,11 @@ export default function IngestPage() {
     setBusy(true); setMsg('');
     try {
       const r = await post(`/workspaces/${ws}/documents/text`, { title: title || 'pasted', text });
-      setMsg(r.duplicate ? 'Already ingested' : `${r.chunks} chunks queued${redactMsg(r.redactions)}`);
+      const m = r.duplicate ? 'Already ingested' : `${r.chunks} chunk(s) queued for extraction${redactMsg(r.redactions)}`;
+      setMsg(m); toast(m, r.duplicate ? 'info' : 'ok');
       setText(''); setTitle('');
-      await load();
-    } catch (e) { setMsg(String(e)); } finally { setBusy(false); }
+      await load(); notifyChanged();
+    } catch (e) { setMsg(String(e)); toast(String(e), 'err'); } finally { setBusy(false); }
   }
 
   return (
@@ -57,13 +73,19 @@ export default function IngestPage() {
       <BulkPanel ws={ws} />
       <section className="card">
         <h3>Add documents</h3>
-        <label className="drop">
+        <label className={drag ? 'drop over' : 'drop'}
+          onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+          onDrop={(e) => { e.preventDefault(); setDrag(false); upload(e.dataTransfer.files); }}>
           <input type="file" multiple accept=".pdf,.txt,.md,.html,.htm,.csv,.json" onChange={(e) => upload(e.target.files)} disabled={busy} />
-          <span>Drop or choose PDF / TXT / MD / HTML files</span>
+          <span className="drop-icon">⇪</span>
+          <span>{drag ? 'Release to upload' : 'Drag & drop PDF / TXT / MD / HTML files, or click to choose'}</span>
         </label>
         <input placeholder="Title (optional)" value={title} onChange={(e) => setTitle(e.target.value)} />
         <textarea rows={10} placeholder="…or paste text" value={text} onChange={(e) => setText(e.target.value)} />
-        <button onClick={submitText} disabled={busy || !text.trim()}>Extract</button>
+        <div className="row">
+          <button onClick={submitText} disabled={busy || !text.trim()}>{busy ? 'Working…' : 'Extract facts'}</button>
+          <button className="ghost" onClick={() => { setText(SAMPLE_TEXT); setTitle('hdfc-sample'); }}>Load sample text</button>
+        </div>
         {msg && <p className="muted">{msg}</p>}
         {llm && (
           <div className="llm-box">

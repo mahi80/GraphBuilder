@@ -1,7 +1,7 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import GraphCanvas from '@/components/GraphCanvas';
 import { api, GEdge, GNode, post, Subgraph, VIEW_COLORS } from '@/lib/api';
 
@@ -17,6 +17,8 @@ export default function GraphPage() {
   const [sel, setSel] = useState<GNode | GEdge | null>(null);
   const [nl, setNl] = useState('');
   const [msg, setMsg] = useState('');
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const [fit, setFit] = useState(0);
 
   function merge(sub: Subgraph, replace = false) {
     setNodes((cur) => { const m = new Map((replace ? [] : cur).map((n) => [n.id, n])); sub.nodes.forEach((n) => m.set(n.id, n)); return [...m.values()]; });
@@ -34,6 +36,20 @@ export default function GraphPage() {
     merge(sub, replace);
     setHighlight([id]);
   }
+
+  // open with the whole graph when it is small enough to read
+  useEffect(() => {
+    api<Subgraph>(`/workspaces/${ws}/graph/export?format=json&limit=300`).then((g) => {
+      if (g.nodes.length && g.nodes.length <= 300) { merge(g, true); }
+    }).catch(() => {});
+  }, [ws]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const classes = useMemo(() => {
+    const c: Record<string, number> = {};
+    nodes.forEach((n) => { c[n.class_name] = (c[n.class_name] ?? 0) + 1; });
+    return Object.entries(c).sort((a, b) => b[1] - a[1]);
+  }, [nodes]);
+  const visibleNodes = useMemo(() => nodes.filter((n) => !hidden.has(n.class_name)), [nodes, hidden]);
 
   async function loadAll() {
     const sub = await api<Subgraph>(`/workspaces/${ws}/graph/export?format=json&limit=500`);
@@ -70,8 +86,19 @@ export default function GraphPage() {
         {msg && <p className="muted small">{msg}</p>}
         <div className="row">
           <button className="ghost" onClick={loadAll}>Show all (500)</button>
+          <button className="ghost" onClick={() => setFit((f) => f + 1)}>Fit view</button>
           <button className="ghost" onClick={() => { setNodes([]); setEdges([]); setSel(null); }}>Clear</button>
         </div>
+        {classes.length > 0 && (
+          <div className="chips">
+            {classes.map(([c, n]) => (
+              <button key={c} className={hidden.has(c) ? 'chip off' : 'chip'}
+                onClick={() => setHidden((h) => { const x = new Set(h); x.has(c) ? x.delete(c) : x.add(c); return x; })}>
+                {c} <small>{n}</small>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="legend">
           {Object.entries(VIEW_COLORS).map(([k, c]) => <span key={k}><i style={{ background: c }} />{k}</span>)}
         </div>
@@ -80,7 +107,7 @@ export default function GraphPage() {
       </aside>
       <section className="card canvas-card">
         {nodes.length === 0 ? <div className="empty">Search for an entity or show the whole graph.</div> : (
-          <GraphCanvas nodes={nodes} edges={edges} highlight={highlight}
+          <GraphCanvas nodes={visibleNodes} edges={edges} highlight={highlight} fitSignal={fit}
             onSelectNode={setSel} onSelectEdge={setSel} onExpand={(n) => expand(n.id)} />
         )}
       </section>

@@ -34,7 +34,13 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
   const t = token();
   if (t) headers.set('Authorization', `Bearer ${t}`);
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json');
-  const r = await fetch(`/api${path}`, { ...init, headers, cache: 'no-store' });
+  const r = await fetch(`/api${path}`, { ...init, headers, cache: 'no-store', credentials: 'same-origin' });
+  if (r.status === 401 && typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')
+      && !path.startsWith('/auth/')) {
+    // session missing/expired -> sign in, then come back here
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+    throw new Error('Please sign in');
+  }
   const ct = r.headers.get('content-type') ?? '';
   const body = ct.includes('json') ? await r.json() : await r.text();
   if (!r.ok) {
@@ -52,3 +58,20 @@ export const patch = <T = any>(path: string, data: unknown) => api<T>(path, { me
 export const VIEW_COLORS: Record<string, string> = {
   semantic: '#7c3aed', temporal: '#0284c7', causal: '#dc2626', entity: '#64748b',
 };
+
+/** Tell the workspace shell (stats, stepper, badges) to refresh now. */
+export function notifyChanged() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('gb-changed'));
+}
+
+export const SAMPLE_TEXT = `HDFC Bank Ltd is a private sector bank headquartered in Mumbai. HDFC Bank is regulated by the Reserve Bank of India (RBI).
+
+HDFC Bank offers the Regalia Credit Card, a premium card product.
+
+The RBI issued the Master Direction on Credit Cards on 2022-04-21. This direction applies to HDFC Bank.`;
+
+export type Me = { user: string; roles: string[]; mode: string };
+export const getMe = () => api<Me>('/auth/me');
+export async function logout() {
+  try { await post('/auth/logout'); } finally { window.location.href = '/login'; }
+}

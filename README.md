@@ -4,6 +4,10 @@ Turn documents into a **governed knowledge graph**. An LLM proposes facts that f
 
 Runs fully local with **Ollama** (llama / mistral / qwen), or with Bedrock / OpenAI / Azure.
 
+▶ **[Watch the 2-minute walkthrough](docs/demo/graphbuilder-walkthrough.mp4)** · sign in with **demo / demo**
+
+![Review screen catching an invented fact](docs/demo/review-caught-hallucination.jpg)
+
 ---
 
 ## Contents
@@ -102,7 +106,7 @@ docker compose ps                         # all services should be "running" / "
 
 | Open | URL |
 |---|---|
-| App | http://localhost:3000 |
+| App | http://localhost:3000 (sign in: **demo / demo**) |
 | API docs (Swagger) | http://localhost:8000/api/docs |
 | LLM status | http://localhost:8000/api/llm (`"reachable": true`, `"missing_models": []`) |
 
@@ -125,12 +129,14 @@ Data lives in Docker volumes: `pgdata` (Postgres) and `graphdata` (graph). The l
 
 | Screen | What you do |
 |---|---|
+| **Login** | Sign in (demo / demo by default). Sessions use an httpOnly cookie; **Sign out** is top right |
+| **Step tracker** | The bar under the header lights up as you go: Ontology → Documents → Review → Graph → Ask, and highlights the next step |
 | **Home** | Create a workspace (for example `kyc-pilot`) and choose **seed: bfsi** or an empty ontology. Workspaces are isolated from each other |
 | **Ingest** | Drop files or paste text, then **Extract**. Watch the job progress. The LLM box shows which model handles each task and warns if one isn't pulled |
-| **Review** | Proposed facts, sorted by confidence. ✓ verified = the quote was found in the source. Click a row to see the highlighted source text, edit it, then **Approve** or **Reject**. **Select clean** picks every verified, error-free fact for bulk approval |
+| **Review** | Proposed facts with confidence bars. ✓ verified = the quote was found in the source. Click a row (or move with `j`/`k`) to see the highlighted source text. Approve with ✓ or `a`, reject with ✗ or `r`, select with `x`, edit with `e`. **Select clean** picks every verified, error-free fact for bulk approval. Notifications confirm each action |
 | **Ontology** | View classes and relations; **Import** FIBO / OWL / JSON-LD (preview first); **Learn from documents** to get suggested additions; edit the JSON; export OWL or SHACL; version history |
-| **Graph** | Search an entity, double-click to expand its neighbours, click a node or edge to see its provenance; ask structured questions ("Which regulator regulates HDFC Bank?") |
-| **Ask** | Chat over approved facts. Every claim cites `[F#]`; hover a citation for the source quote. The subgraph used for the answer is drawn on the right |
+| **Graph** | Opens with the whole graph when it's small. Search, toggle classes on and off, hover to highlight neighbours, double-click to expand, **Fit view**, click a node or edge to see its provenance; ask structured questions ("Which regulator regulates HDFC Bank?") |
+| **Ask** | Click a suggested question (built from your graph) or type your own. Every claim cites `[F#]`; hover a citation for the source quote. The subgraph used for the answer is drawn on the right |
 | **Audit** | Who did what and when, plus LLM calls and tokens per task |
 
 **Try it:** create a workspace with seed `bfsi`, then paste this in Ingest:
@@ -276,7 +282,9 @@ All settings are environment variables named `GB_*`. Put them in `.env`; see `.e
 | `GB_DATABASE_URL` | SQLite | PostgreSQL in Docker / production |
 | `GB_REDACT_PII` | `true` | |
 | `GB_AUTO_APPROVE_THRESHOLD` | unset | e.g. `0.95`; unset means a person reviews every fact |
-| `GB_AUTH_MODE` | `none` | `oidc` in production (Cognito / Entra ID; roles viewer < reviewer < editor < admin) |
+| `GB_AUTH_MODE` | `local` in `.env.example` | `local` = username/password login (`GB_LOCAL_USERS`, default `demo:demo:admin`); `oidc` = Cognito / Entra ID; `none` = no login (dev only). Roles: viewer < reviewer < editor < admin |
+| `GB_LOCAL_USERS` | `demo:demo:admin` | `user:password:role,…`. Use hashed passwords for real users (see `.env.example`) |
+| `GB_SECRET_KEY` | | Signs session cookies; set a long random value (`openssl rand -hex 32`) |
 
 ### Choosing local models
 
@@ -326,6 +334,7 @@ Private subnets need a NAT gateway or VPC endpoints (ECR, Secrets Manager, Cloud
 
 | Symptom | Fix |
 |---|---|
+| Sent back to the login page | Session expired or `GB_SECRET_KEY` changed. Sign in again |
 | UI shows **"Error: Not Found"** | The frontend is calling the wrong backend. Docker: check `docker compose ps`. Without Docker: set `BACKEND_URL` in `frontend/.env.local` to the backend port and restart `npm run dev` |
 | `Address already in use` | Another app is using the port. Use `API_PORT=8010` / `WEB_PORT=3001` (Docker) or `--port 8010` (uvicorn) |
 | `/api/llm` shows `"reachable": false` | Ollama isn't running or can't be reached. Run `OLLAMA_HOST=0.0.0.0 ollama serve`; from Docker use `host.docker.internal:11434` |

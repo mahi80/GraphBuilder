@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { api, post, setToken } from '@/lib/api';
+import UserMenu from '@/components/UserMenu';
+import { api, post } from '@/lib/api';
 
 export default function Home() {
   const router = useRouter();
@@ -33,7 +34,7 @@ export default function Home() {
 
   return (
     <div className="home">
-      <h1>⬢ GraphBuilder</h1>
+      <div className="row"><h1>⬢ GraphBuilder</h1><div className="spacer" /><UserMenu dark={false} /></div>
       <p className="muted">Governed knowledge graphs from documents — LLM extraction, human review, Amazon Neptune.</p>
       {error && <div className="error">{error}</div>}
       <section className="card">
@@ -57,9 +58,6 @@ export default function Home() {
           <button type="submit">Create</button>
         </div>
       </form>
-      <button className="ghost" onClick={() => { setToken(prompt('OIDC access token (empty to clear):') ?? ''); load(); }}>
-        🔑 Set auth token
-      </button>
     </div>
   );
 }

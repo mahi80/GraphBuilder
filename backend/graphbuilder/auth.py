@@ -9,6 +9,9 @@ Roles (hierarchical): viewer < reviewer < editor < admin
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import time
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -35,12 +38,81 @@ def _jwks() -> jwt.PyJWKClient:
     return jwt.PyJWKClient(get_settings().oidc_jwks_url, cache_keys=True, lifespan=3600)
 
 
+SESSION_COOKIE = "gb_session"
+DEFAULT_SECRET = "change-me-in-production-use-a-long-random-value"
+
+
+def hash_password(password: str, iterations: int = 240_000, salt: str | None = None) -> str:
+    """pbkdf2 hash for GB_LOCAL_USERS: python -c "from graphbuilder.auth import hash_password as h; print(h('pw'))" """
+    import secrets
+
+    salt = salt or secrets.token_hex(8)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), iterations).hex()
+    return f"pbkdf2${iterations}${salt}${dk}"
+
+
+def _check_password(stored: str, given: str) -> bool:
+    if stored.startswith("pbkdf2$"):
+        try:
+            _, it, salt, _dk = stored.split("$", 3)
+            return hmac.compare_digest(hash_password(given, int(it), salt), stored)
+        except ValueError:
+            return False
+    return hmac.compare_digest(stored.encode(), given.encode())
+
+
+def local_users() -> dict[str, tuple[str, str]]:
+    """username -> (password-or-hash, role). pbkdf2 hashes contain '$' but no ':'."""
+    out: dict[str, tuple[str, str]] = {}
+    for entry in get_settings().local_users.split(","):
+        parts = entry.strip().split(":")
+        if len(parts) >= 2 and parts[0]:
+            out[parts[0]] = (parts[1], parts[2] if len(parts) > 2 else "viewer")
+    return out
+
+
+def authenticate(username: str, password: str) -> Principal | None:
+    u = local_users().get(username)
+    if u and _check_password(u[0], password):
+        return Principal(sub=username, roles=[u[1]])
+    _check_password("pbkdf2$1000$x$0", password)  # similar work for unknown users (timing)
+    return None
+
+
+def _secret() -> str:
+    s = get_settings()
+    if s.env == "prod" and s.secret_key == DEFAULT_SECRET:
+        raise HTTPException(500, "set GB_SECRET_KEY in production")
+    return s.secret_key
+
+
+def issue_session(p: Principal) -> str:
+    now = int(time.time())
+    return jwt.encode({"sub": p.sub, "roles": p.roles, "iat": now,
+                       "exp": now + get_settings().session_hours * 3600, "iss": "graphbuilder"},
+                      _secret(), algorithm="HS256")
+
+
+def _local_principal(request: Request) -> Principal:
+    header = request.headers.get("authorization", "")
+    token = header.split(" ", 1)[1] if header.lower().startswith("bearer ") else request.cookies.get(SESSION_COOKIE)
+    if not token:
+        raise HTTPException(401, "not signed in")
+    try:
+        claims = jwt.decode(token, _secret(), algorithms=["HS256"], issuer="graphbuilder")
+    except jwt.PyJWTError as e:
+        raise HTTPException(401, "session expired or invalid") from e
+    return Principal(sub=claims["sub"], roles=list(claims.get("roles") or []))
+
+
 def get_principal(request: Request) -> Principal:
     s = get_settings()
     if s.auth_mode == "none":
         if s.env == "prod":
             raise HTTPException(500, "auth_mode=none is not allowed in prod")
         return Principal(sub=request.headers.get("x-dev-user", "dev-user"), roles=["admin"])
+    if s.auth_mode == "local":
+        return _local_principal(request)
     header = request.headers.get("authorization", "")
     if not header.lower().startswith("bearer "):
         raise HTTPException(401, "missing bearer token", headers={"WWW-Authenticate": "Bearer"})

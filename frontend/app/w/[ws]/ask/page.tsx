@@ -1,9 +1,9 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import GraphCanvas from '@/components/GraphCanvas';
-import { Fact, post, Subgraph } from '@/lib/api';
+import { api, Fact, post, Subgraph } from '@/lib/api';
 
 type Turn = { q: string; answer: string; facts: Fact[]; views: string[]; subgraph: Subgraph; seeds: string[] };
 
@@ -23,14 +23,33 @@ export default function AskPage() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [suggest, setSuggest] = useState<string[]>([]);
 
-  async function ask(e: React.FormEvent) {
-    e.preventDefault();
-    if (!q.trim()) return;
+  // suggested questions built from what is actually in the graph
+  useEffect(() => {
+    api<Subgraph>(`/workspaces/${ws}/graph/export?format=json&limit=200`).then((g) => {
+      const deg: Record<string, number> = {};
+      g.edges.forEach((e) => { deg[e.source] = (deg[e.source] ?? 0) + 1; deg[e.target] = (deg[e.target] ?? 0) + 1; });
+      const top = [...g.nodes].sort((a, b) => (deg[b.id] ?? 0) - (deg[a.id] ?? 0)).slice(0, 4);
+      const qs: string[] = [];
+      top.forEach((n) => {
+        if (/Institution|Organization|Bank/.test(n.class_name)) qs.push(`Who regulates ${n.name}?`, `What does ${n.name} offer?`);
+        else if (/Regulation/.test(n.class_name)) qs.push(`Who issued ${n.name} and who does it apply to?`);
+        else qs.push(`Tell me about ${n.name}`);
+      });
+      setSuggest([...new Set(qs)].slice(0, 5));
+    }).catch(() => {});
+  }, [ws]);
+
+  async function ask(e?: React.FormEvent, preset?: string) {
+    e?.preventDefault();
+    const question = preset ?? q;
+    if (!question.trim()) return;
     setBusy(true); setErr('');
     try {
-      const r = await post(`/workspaces/${ws}/chat`, { question: q });
-      setTurns((t) => [{ q, ...r }, ...t]);
+      if (preset) setQ(preset);
+      const r = await post(`/workspaces/${ws}/chat`, { question });
+      setTurns((t) => [{ q: question, ...r }, ...t]);
       setQ('');
     } catch (e2) { setErr(String(e2)); } finally { setBusy(false); }
   }
@@ -43,6 +62,12 @@ export default function AskPage() {
           <input placeholder="Ask the graph… (answers cite approved facts only)" value={q} onChange={(e) => setQ(e.target.value)} />
           <button disabled={busy}>{busy ? 'Thinking…' : 'Ask'}</button>
         </form>
+        {suggest.length > 0 && turns.length === 0 && (
+          <div className="chips">
+            {suggest.map((s) => <button key={s} className="chip" disabled={busy} onClick={() => ask(undefined, s)}>{s}</button>)}
+          </div>
+        )}
+        {busy && <div className="thinking"><span /><span /><span /> searching the graph and composing a cited answer…</div>}
         {err && <div className="error">{err}</div>}
         {turns.map((t, i) => (
           <div key={i} className="turn">
