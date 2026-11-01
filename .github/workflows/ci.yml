@@ -25,7 +25,8 @@ jobs:
           docker run -d --name gremlin -p 8182:8182 \
             -v "$PWD/infra/gremlin-server/tinkergraph-empty.properties:/opt/gremlin-server/conf/tinkergraph-empty.properties:ro" \
             tinkerpop/gremlin-server:3.7.3
-          for i in $(seq 1 30); do nc -z localhost 8182 && break; sleep 2; done
+          for i in $(seq 1 60); do docker logs gremlin 2>&1 | grep -q "Channel started" && break; sleep 2; done
+          docker logs gremlin 2>&1 | tail -3
       - name: Tests (unit, API e2e, graph-store contract incl. live Gremlin)
         env:
           GB_TEST_GREMLIN_URL: ws://localhost:8182/gremlin

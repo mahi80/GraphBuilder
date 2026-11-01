@@ -50,7 +50,17 @@ def claim_next(worker: str = WORKER_ID) -> str | None:
     return None
 
 
+def _beat() -> None:
+    """Liveness signal for container healthchecks (written between jobs and after every chunk)."""
+    try:
+        with open(os.environ.get("GB_WORKER_HEARTBEAT", "/tmp/graphbuilder-worker.heartbeat"), "w") as fh:
+            fh.write(str(time.time()))
+    except OSError:
+        pass
+
+
 def _progress(job_id: str, p: float) -> None:
+    _beat()
     with session_scope() as s:
         s.execute(update(Job).where(Job.id == job_id).values(progress=round(p, 3), updated_at=now()))
 
@@ -153,6 +163,7 @@ def worker_loop(stop: threading.Event | None = None, poll_s: float | None = None
     log.info("worker %s started", WORKER_ID)
     last_sweep = 0.0
     while not stop.is_set():
+        _beat()
         if time.monotonic() - last_sweep > 60:
             requeue_stale()
             last_sweep = time.monotonic()
