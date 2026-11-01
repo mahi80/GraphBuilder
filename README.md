@@ -381,7 +381,7 @@ All settings are environment variables named `GB_*`. Put them in `.env`; see `.e
 | `GB_LLM_PROVIDER` | `fake` | `ollama`, `foundry` (Azure AI Foundry / Azure OpenAI), `anthropic`, `gemini`, `bedrock` or `openai` (also vLLM) |
 | `GB_LLM_MODEL` | provider default | Fallback model |
 | `GB_LLM_MODEL_ROUTES` | | Model per task: `extract=…,schema=…,nlquery=…,chat=…,monitor=…`. Prefix a provider to mix them: `schema=anthropic:claude-fable-5-1,extract=ollama:qwen2.5:14b` |
-| `GB_FOUNDRY_BASE_URL` / `GB_FOUNDRY_API_KEY` | | `https://<resource>.openai.azure.com/openai/v1`; model = deployment name; no key = keyless Entra ID (`Cognitive Services OpenAI User` role) |
+| `GB_FOUNDRY_BASE_URL` / `GB_FOUNDRY_API_KEY` | | `https://<resource>.openai.azure.com/openai/v1`; model = deployment name; no key = keyless Entra ID (role **Azure AI User** on a Foundry resource, or **Cognitive Services OpenAI User** on an Azure OpenAI resource); `GB_FOUNDRY_SCOPE` overrides the token scope |
 | `GB_ANTHROPIC_API_KEY` / `GB_GEMINI_API_KEY` | | Keys for Claude / Gemini |
 | `GB_MONITOR_*` / `GB_ALERT_WEBHOOK_URL` | enabled, 60 s | Build monitor interval, auto-fix, LLM diagnosis, Slack/Teams webhook |
 | `GB_EMBEDDING_MODEL` | | Turns on hybrid search, e.g. `nomic-embed-text` |
@@ -500,7 +500,7 @@ Private subnets need a NAT gateway or VPC endpoints (ECR, Secrets Manager, Cloud
 | Extraction is slow | Large model or chunks, or no GPU in use | qwen2.5:7b for `extract`, `GB_CHUNK_SIZE=1500`, check `nvidia-smi` while it runs |
 | Few or no facts extracted | The ontology doesn't cover your text | Add a library pack or seed, run **Learn from documents**, or try `qwen2.5:14b`. Check the backend / worker logs |
 | Library import says "imports not reachable" | Some FIBO modules import OMG Commons from omg.org | Harmless; the import still succeeds. Allow access to `www.omg.org` to resolve them |
-| Foundry returns 401 with Entra ID | The identity lacks a role on the resource | Grant **Cognitive Services OpenAI User** to the managed identity / user, or set `GB_FOUNDRY_API_KEY` |
+| Foundry returns 401 with Entra ID | The identity lacks a role on the resource, or the token scope doesn't match the endpoint | Grant **Azure AI User** (Foundry resource) or **Cognitive Services OpenAI User** (Azure OpenAI resource) to the managed identity / user. For `*.services.ai.azure.com` endpoints, try `GB_FOUNDRY_SCOPE=https://ai.azure.com/.default`. Or set `GB_FOUNDRY_API_KEY` |
 | Foundry returns 404 | Wrong URL or deployment name | Base URL must end with `/openai/v1`; `GB_LLM_MODEL` must be the **deployment** name, not the model name |
 | DITA topics missing or text says "unresolved" | Map references files outside the upload, or a conref target id is wrong | Zip the whole documentation folder (maps + topics + shared files); see the ingest job result for unresolved refs |
 | Monitor shows "Auto-approve is paused" | It detected a hallucination spike | Fix the cause (model / chunk size), then **Resume auto-approve** on the Monitor tab |
