@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     max_upload_mb: int = 25
     # Server-side folder for bulk ingestion (mounted at /data/inbox in Docker). Jobs can only read inside it.
     inbox_dir: str = "./data/inbox"
+    # Download cache for the open ontology library (FIBO, IOF, …)
+    ontology_cache_dir: str = "./data/ontology-cache"
     redact_pii: bool = True
     # If set (0..1), candidates with verified evidence, no validation errors and confidence >= threshold
     # are committed automatically. None = every candidate needs human review.

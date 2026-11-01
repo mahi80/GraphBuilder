@@ -2,6 +2,7 @@
 
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import OntologyLibrary from '@/components/OntologyLibrary';
 import { api, Job, Ontology, post, put, VIEW_COLORS } from '@/lib/api';
 
 type Version = { version: number; note: string; created_by: string; created_at: string; classes: number; relations: number };
@@ -14,7 +15,7 @@ export default function OntologyPage() {
   const [versions, setVersions] = useState<Version[]>([]);
   const [seeds, setSeeds] = useState<string[]>([]);
   const [json, setJson] = useState('');
-  const [mode, setMode] = useState<'view' | 'json' | 'import'>('view');
+  const [mode, setMode] = useState<'view' | 'json' | 'import' | 'library'>('view');
   const [filter, setFilter] = useState('');
   const [msg, setMsg] = useState('');
   const [proposal, setProposal] = useState<{ job: Job; pick: Set<string> } | null>(null);
@@ -109,7 +110,8 @@ export default function OntologyPage() {
           <input placeholder="filter…" value={filter} onChange={(e) => setFilter(e.target.value)} />
           <div className="spacer" />
           <button className={mode === 'view' ? '' : 'ghost'} onClick={() => setMode('view')}>View</button>
-          <button className={mode === 'import' ? '' : 'ghost'} onClick={() => setMode('import')}>Import</button>
+          <button className={mode === 'library' ? '' : 'ghost'} onClick={() => setMode('library')}>📚 Library</button>
+          <button className={mode === 'import' ? '' : 'ghost'} onClick={() => setMode('import')}>Import file</button>
           <button className={mode === 'json' ? '' : 'ghost'} onClick={() => setMode('json')}>Edit JSON</button>
         </div>
         {msg && <p className="muted">{msg}</p>}
@@ -181,6 +183,8 @@ export default function OntologyPage() {
             )}
           </div>
         )}
+
+        {mode === 'library' && <OntologyLibrary ws={ws} onImported={() => { load(); setMode('view'); }} />}
 
         {mode === 'json' && (
           <>

@@ -1,0 +1,11 @@
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <https://spec.example.org/onto/LOAN/Loans/> .
+@prefix pty: <https://spec.example.org/onto/FND/Parties/> .
+<https://spec.example.org/onto/LOAN/Loans/> a owl:Ontology ;
+    owl:imports <https://spec.example.org/onto/FND/Parties/> , <https://commons.example.org/Missing/> .
+ex:Loan a owl:Class ; rdfs:label "loan"@en .
+ex:ConsumerLoan a owl:Class ; rdfs:subClassOf ex:Loan .
+ex:hasBorrower a owl:ObjectProperty ; rdfs:domain ex:Loan ; rdfs:range pty:Party .
+ex:hasPrincipal a owl:DatatypeProperty ; rdfs:domain ex:Loan ; rdfs:range xsd:decimal .

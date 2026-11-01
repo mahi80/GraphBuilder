@@ -16,3 +16,4 @@ frontend/next-env.d.ts
 frontend/.env.local
 data/inbox/*
 !data/inbox/README
+data/ontology-cache/

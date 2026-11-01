@@ -30,7 +30,7 @@ dev = ["pytest>=8", "ruff>=0.5"]
 include = ["graphbuilder*"]
 
 [tool.setuptools.package-data]
-graphbuilder = ["ontology/seeds/*.json"]
+graphbuilder = ["ontology/seeds/*.json", "ontology/catalog.json"]
 
 [tool.ruff]
 line-length = 130

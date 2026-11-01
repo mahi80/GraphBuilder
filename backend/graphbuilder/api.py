@@ -279,6 +279,50 @@ async def import_ontology(
     return {"dry_run": False, "version": v, "report": report}
 
 
+# ── open ontology library (FIBO, IOF, SOSA/SSN, GS1, schema.org …) ─────────
+@router.get("/ontology/library")
+def ontology_library(_: Principal = Depends(require("viewer"))):
+    from .ontology.library import list_packs
+
+    return list_packs()
+
+
+class LibraryImportIn(BaseModel):
+    mode: Literal["merge", "replace"] = "merge"
+    dry_run: bool = False
+    max_classes: int = Field(5000, ge=1, le=20000)
+
+
+@router.post("/workspaces/{ws}/ontology/library/{pack_id}")
+def import_library_pack(pack_id: str, body: LibraryImportIn | None = None, ws: str = Depends(workspace),
+                        s: Session = Depends(get_session), p: Principal = Depends(require("editor"))):
+    """Download a standard ontology (following owl:imports), map it, and merge it into the workspace ontology."""
+    from .ontology.library import import_pack
+
+    body = body or LibraryImportIn()
+    try:
+        onto, rep, fr = import_pack(pack_id, max_classes=body.max_classes)
+    except KeyError as e:
+        raise HTTPException(404, f"unknown pack {pack_id}") from e
+    except (OntologyImportError, ValueError) as e:
+        raise HTTPException(422, str(e)) from e
+    _, cur = onto_svc.get_active(s, ws)
+    try:
+        result = cur.merge(onto) if (body.mode == "merge" and cur.classes) else onto
+    except ValueError as e:
+        raise HTTPException(422, f"merge failed: {e}") from e
+    report = {"pack": pack_id, "files": len(fr.files), "unresolved_imports": len(fr.unresolved),
+              "classes": rep.classes, "relations": rep.relations, "datatype_properties": rep.datatype_properties,
+              "generic_relations": rep.generic_relations, "warnings": rep.warnings[:20],
+              "resulting_classes": len(result.classes), "resulting_relations": len(result.relations)}
+    if body.dry_run:
+        top = sorted(onto.classes, key=lambda c: -sum(1 for x in onto.classes if x.parent == c.name))[:20]
+        return {"dry_run": True, "report": report, "sample_classes": [c.name for c in top],
+                "sample_relations": [f"{r.domain} -{r.name}-> {r.range}" for r in onto.relations[:15]]}
+    v = onto_svc.save_version(s, ws, result, p.sub, f"library {body.mode}: {pack_id}")
+    return {"dry_run": False, "version": v, "report": report}
+
+
 class ProposeIn(BaseModel):
     document_ids: list[str] = Field(default_factory=list)
 

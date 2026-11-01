@@ -1,0 +1,190 @@
+{
+  "resolvers": [
+    {"prefix": "https://spec.edmcouncil.org/fibo/ontology/", "template": "https://raw.githubusercontent.com/edmcouncil/fibo/master/{path}.rdf"},
+    {"prefix": "https://spec.industrialontologies.org/ontology/", "template": "https://raw.githubusercontent.com/iofoundry/ontology/master/{path}.rdf"},
+    {"prefix": "https://www.omg.org/spec/Commons/", "template": "https://raw.githubusercontent.com/iofoundry/ontology/master/cache/CMNS/{path}.rdf"},
+    {"prefix": "http://purl.obolibrary.org/obo/bfo/2020/bfo.owl", "template": "https://raw.githubusercontent.com/iofoundry/ontology/master/cache/bfo/2020/bfo.rdf"},
+    {"prefix": "http://purl.obolibrary.org/obo/bfo/2020/bfo-core.owl", "template": "https://raw.githubusercontent.com/iofoundry/ontology/master/cache/bfo/2020/bfo.rdf"}
+  ],
+  "packs": [
+    {
+      "id": "fibo-parties",
+      "name": "FIBO · Parties & Legal Entities",
+      "domain": "Finance",
+      "publisher": "EDM Council (FIBO)",
+      "license": "MIT",
+      "homepage": "https://github.com/edmcouncil/fibo",
+      "description": "Parties, roles, formal organizations, legal persons and corporate bodies — the foundation for KYC, onboarding and counterparty data.",
+      "entry": [
+        "https://spec.edmcouncil.org/fibo/ontology/FND/Parties/Parties/",
+        "https://spec.edmcouncil.org/fibo/ontology/FND/Organizations/FormalOrganizations/",
+        "https://spec.edmcouncil.org/fibo/ontology/BE/LegalEntities/LegalPersons/",
+        "https://spec.edmcouncil.org/fibo/ontology/BE/LegalEntities/CorporateBodies/"
+      ],
+      "follow_imports": true, "max_files": 60
+    },
+    {
+      "id": "fibo-banking",
+      "name": "FIBO · Banking Entities, Products & Accounts",
+      "domain": "Finance",
+      "publisher": "EDM Council (FIBO)",
+      "license": "MIT",
+      "homepage": "https://github.com/edmcouncil/fibo",
+      "description": "Banks and other financial service providers, financial products and services, clients and accounts.",
+      "entry": [
+        "https://spec.edmcouncil.org/fibo/ontology/FBC/FunctionalEntities/FinancialServicesEntities/",
+        "https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/FinancialProductsAndServices/",
+        "https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/ClientsAndAccounts/"
+      ],
+      "follow_imports": true, "max_files": 80
+    },
+    {
+      "id": "fibo-loans",
+      "name": "FIBO · Loans",
+      "domain": "Finance",
+      "publisher": "EDM Council (FIBO)",
+      "license": "MIT",
+      "homepage": "https://github.com/edmcouncil/fibo",
+      "description": "Loans, loan applications and events, consumer, commercial and card products — for credit, lending and collections documents.",
+      "entry": [
+        "https://spec.edmcouncil.org/fibo/ontology/LOAN/LoansGeneral/Loans/",
+        "https://spec.edmcouncil.org/fibo/ontology/LOAN/LoansGeneral/LoanApplications/",
+        "https://spec.edmcouncil.org/fibo/ontology/LOAN/LoansSpecific/ConsumerLoans/",
+        "https://spec.edmcouncil.org/fibo/ontology/LOAN/LoansSpecific/CommercialLoans/",
+        "https://spec.edmcouncil.org/fibo/ontology/LOAN/LoansSpecific/CardAccounts/"
+      ],
+      "follow_imports": true, "max_files": 100
+    },
+    {
+      "id": "fibo-contracts",
+      "name": "FIBO · Agreements & Contracts",
+      "domain": "Finance",
+      "publisher": "EDM Council (FIBO)",
+      "license": "MIT",
+      "homepage": "https://github.com/edmcouncil/fibo",
+      "description": "Agreements, contracts, contract parties, terms and commitments.",
+      "entry": [
+        "https://spec.edmcouncil.org/fibo/ontology/FND/Agreements/Agreements/",
+        "https://spec.edmcouncil.org/fibo/ontology/FND/Agreements/Contracts/"
+      ],
+      "follow_imports": true, "max_files": 60
+    },
+    {
+      "id": "fibo-securities",
+      "name": "FIBO · Securities (Equity, Debt, Funds)",
+      "domain": "Finance",
+      "publisher": "EDM Council (FIBO)",
+      "license": "MIT",
+      "homepage": "https://github.com/edmcouncil/fibo",
+      "description": "Equity instruments, bonds and debt instruments, funds and collective investment vehicles.",
+      "entry": [
+        "https://spec.edmcouncil.org/fibo/ontology/SEC/Equities/EquityInstruments/",
+        "https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/",
+        "https://spec.edmcouncil.org/fibo/ontology/SEC/Funds/Funds/"
+      ],
+      "follow_imports": true, "max_files": 120
+    },
+    {
+      "id": "iof-core",
+      "name": "IOF Core (Industrial Ontologies Foundry)",
+      "domain": "Manufacturing",
+      "publisher": "Industrial Ontologies Foundry",
+      "license": "MIT",
+      "homepage": "https://github.com/iofoundry/ontology",
+      "description": "Core manufacturing concepts — products, materials, equipment, processes, plans and capabilities (built on BFO 2020).",
+      "entry": ["https://spec.industrialontologies.org/ontology/core/Core/"],
+      "follow_imports": true, "max_files": 20
+    },
+    {
+      "id": "iof-supply-chain",
+      "name": "IOF · Supply Chain",
+      "domain": "Manufacturing",
+      "publisher": "Industrial Ontologies Foundry",
+      "license": "MIT",
+      "homepage": "https://github.com/iofoundry/ontology",
+      "description": "Suppliers, customers, logistics, procurement and supply-chain processes.",
+      "entry": ["https://spec.industrialontologies.org/ontology/supplychain/SupplyChain/"],
+      "follow_imports": true, "max_files": 20
+    },
+    {
+      "id": "iof-maintenance",
+      "name": "IOF · Maintenance",
+      "domain": "Manufacturing",
+      "publisher": "Industrial Ontologies Foundry",
+      "license": "MIT",
+      "homepage": "https://github.com/iofoundry/ontology",
+      "description": "Assets, failures, maintenance activities and work orders — for maintenance logs and reliability reports.",
+      "entry": ["https://spec.industrialontologies.org/ontology/maintenance/Maintenance/"],
+      "follow_imports": true, "max_files": 20
+    },
+    {
+      "id": "iof-production-planning",
+      "name": "IOF · Production Planning",
+      "domain": "Manufacturing",
+      "publisher": "Industrial Ontologies Foundry",
+      "license": "MIT",
+      "homepage": "https://github.com/iofoundry/ontology",
+      "description": "Production plans, schedules, resources and orders.",
+      "entry": ["https://spec.industrialontologies.org/ontology/productionplanning/ProductionPlanning/"],
+      "follow_imports": true, "max_files": 20
+    },
+    {
+      "id": "iof-biopharma",
+      "name": "IOF · Biopharma Manufacturing",
+      "domain": "Pharma",
+      "publisher": "Industrial Ontologies Foundry",
+      "license": "MIT",
+      "homepage": "https://github.com/iofoundry/ontology",
+      "description": "GMP manufacturing execution, equipment, materials, recipes, deviations and risk management for biopharma.",
+      "entry": [
+        "https://raw.githubusercontent.com/iofoundry/ontology/master/biopharma/BiopharmaManufacturingExecution.rdf",
+        "https://raw.githubusercontent.com/iofoundry/ontology/master/biopharma/BiopharmaEquipment.rdf",
+        "https://raw.githubusercontent.com/iofoundry/ontology/master/biopharma/BiopharmaMaterial.rdf",
+        "https://raw.githubusercontent.com/iofoundry/ontology/master/biopharma/BiopharmaDeviationManagement.rdf",
+        "https://raw.githubusercontent.com/iofoundry/ontology/master/biopharma/BiopharmaRiskManagement.rdf"
+      ],
+      "follow_imports": true, "max_files": 40
+    },
+    {
+      "id": "sosa-ssn",
+      "name": "W3C SOSA / SSN (Sensors & Observations)",
+      "domain": "IoT / Manufacturing",
+      "publisher": "W3C / OGC",
+      "license": "W3C Software and Document License",
+      "homepage": "https://github.com/w3c/sdw-sosa-ssn",
+      "description": "Sensors, observations, actuators, samples and the features and properties they observe — for plant telemetry and test reports.",
+      "entry": [
+        "https://raw.githubusercontent.com/w3c/sdw-sosa-ssn/gh-pages/ssn/rdf/ontology/core/sosa.ttl",
+        "https://raw.githubusercontent.com/w3c/sdw-sosa-ssn/gh-pages/ssn/rdf/ontology/core/sosa-common.ttl",
+        "https://raw.githubusercontent.com/w3c/sdw-sosa-ssn/gh-pages/ssn/rdf/ontology/core/sosa-observation.ttl",
+        "https://raw.githubusercontent.com/w3c/sdw-sosa-ssn/gh-pages/ssn/rdf/ontology/core/sosa-actuation.ttl",
+        "https://raw.githubusercontent.com/w3c/sdw-sosa-ssn/gh-pages/ssn/rdf/ontology/core/sosa-sampling.ttl",
+        "https://raw.githubusercontent.com/w3c/sdw-sosa-ssn/gh-pages/ssn/rdf/ontology/core/ssn.ttl"
+      ],
+      "follow_imports": false, "max_files": 10
+    },
+    {
+      "id": "gs1-webvoc",
+      "name": "GS1 Web Vocabulary (Products & Supply Chain)",
+      "domain": "Retail / Supply chain",
+      "publisher": "GS1",
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/gs1/WebVoc",
+      "description": "Products, trade items, organizations, locations, packaging and certifications as used across global supply chains.",
+      "entry": ["https://raw.githubusercontent.com/gs1/WebVoc/master/v1.16/gs1Voc.ttl"],
+      "follow_imports": false, "max_files": 1
+    },
+    {
+      "id": "schema-org",
+      "name": "schema.org (general purpose)",
+      "domain": "General",
+      "publisher": "schema.org",
+      "license": "CC BY-SA 3.0",
+      "homepage": "https://github.com/schemaorg/schemaorg",
+      "description": "Broad everyday vocabulary — organizations, people, places, products, events, creative works. Large (~800 classes); prompts are narrowed automatically.",
+      "entry": ["https://raw.githubusercontent.com/schemaorg/schemaorg/main/data/releases/30.1/schemaorg-current-https.ttl"],
+      "include_namespaces": ["https://schema.org/"],
+      "follow_imports": false, "max_files": 1
+    }
+  ]
+}

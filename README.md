@@ -25,7 +25,7 @@ Runs fully local with **Ollama** (llama / mistral / qwen), or with Bedrock / Ope
 4. [Build automatically from thousands of PDFs](#4-build-automatically-from-thousands-of-pdfs)
 5. [Run without Docker (developers)](#5-run-without-docker-developers)
 6. [Configuration](#6-configuration)
-7. [Import FIBO or your own ontology](#7-import-fibo-or-your-own-ontology)
+7. [Open ontology library (FIBO, manufacturing …) & your own OWL](#7-open-ontology-library--your-own-owl)
 8. [Deploy to AWS (Neptune)](#8-deploy-to-aws-neptune)
 9. [Troubleshooting](#9-troubleshooting)
 10. [Development & tests](#10-development--tests)
@@ -307,9 +307,38 @@ Qwen is the most reliable small model for JSON extraction. Measure quality with 
 
 ---
 
-## 7. Import FIBO or your own ontology
+## 7. Open ontology library & your own OWL
 
-**Ontology → Import**, or `POST /api/workspaces/{ws}/ontology/import`. Accepts Turtle, RDF/XML (`.owl`, `.rdf`), JSON-LD, N-Triples and GraphBuilder JSON. Select several files to import FIBO modules together, and **Preview** before importing.
+### One-click open ontologies
+
+**Ontology → 📚 Library**, or `python -m graphbuilder.cli library import <pack> --ws <workspace>`. GraphBuilder downloads the modules from the publisher's GitHub repository, follows `owl:imports` so a domain comes with everything it builds on, maps them, and merges them into your ontology as a new version. **Preview** first to see class and relation counts.
+
+| Pack id | Domain | What it covers | Publisher · licence |
+|---|---|---|---|
+| `fibo-parties` | Finance | Parties, roles, legal persons, corporate bodies (KYC / onboarding) | EDM Council FIBO · MIT |
+| `fibo-banking` | Finance | Banks & financial service providers, products, clients, accounts | EDM Council FIBO · MIT |
+| `fibo-loans` | Finance | Loans, applications, events, consumer / commercial / card loans | EDM Council FIBO · MIT |
+| `fibo-contracts` | Finance | Agreements, contracts, parties, commitments | EDM Council FIBO · MIT |
+| `fibo-securities` | Finance | Equity, bonds & debt instruments, funds | EDM Council FIBO · MIT |
+| `iof-core` | Manufacturing | Products, materials, equipment, processes, plans (BFO 2020 based) | Industrial Ontologies Foundry · MIT |
+| `iof-supply-chain` | Manufacturing | Suppliers, customers, logistics, procurement | IOF · MIT |
+| `iof-maintenance` | Manufacturing | Assets, failures, maintenance activities, work orders | IOF · MIT |
+| `iof-production-planning` | Manufacturing | Production plans, schedules, resources, orders | IOF · MIT |
+| `iof-biopharma` | Pharma | GMP manufacturing execution, equipment, materials, deviations, risk | IOF · MIT |
+| `sosa-ssn` | IoT / plant data | Sensors, observations, actuators, samples | W3C / OGC |
+| `gs1-webvoc` | Supply chain / retail | Products, trade items, organisations, locations, packaging | GS1 · Apache-2.0 |
+| `schema-org` | General | Organisations, people, places, products, events (~940 classes) | schema.org · CC BY-SA 3.0 |
+
+Tips:
+- **Combine packs** with the BFSI seed or with each other. Merging keeps existing names and adds the new classes and relations.
+- **Large ontologies are fine.** FIBO Loans is about 1,000 classes. Each extraction prompt only includes the classes relevant to that chunk, while validation uses the full ontology.
+- **Auto-build on top of a standard:** `cli autobuild ./pdfs --ws loans --library fibo-loans --auto-approve 0.9` imports FIBO first, then learns only the additions your documents need.
+- **Downloads are cached** (`GB_ONTOLOGY_CACHE_DIR`, a Docker volume), so re-imports are instant. A few FIBO imports point at OMG Commons on omg.org. If that site isn't reachable they're reported as "imports not reachable" and the import still succeeds, with those parent classes attached to `Thing`.
+- **Add your own pack** by appending an entry to `backend/graphbuilder/ontology/catalog.json`: entry IRIs or URLs, a licence, and an optional resolver mapping IRIs to raw files.
+
+### Import your own OWL / RDF file
+
+**Ontology → Import file**, or `POST /api/workspaces/{ws}/ontology/import`. Accepts Turtle, RDF/XML (`.owl`, `.rdf`), JSON-LD, N-Triples and GraphBuilder JSON. Select several files to import FIBO modules together, and **Preview** before importing.
 
 | OWL / RDF | becomes |
 |---|---|

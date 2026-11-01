@@ -4,6 +4,8 @@
   python -m graphbuilder.cli ingest ./pdfs --ws loans [--extract]
   python -m graphbuilder.cli induce --ws loans --rounds 12 --min-support 3 --apply
   python -m graphbuilder.cli extract --ws loans --auto-approve 0.9
+  python -m graphbuilder.cli library list                # open ontologies: FIBO, IOF, SOSA/SSN, GS1, schema.org
+  python -m graphbuilder.cli library import fibo-loans --ws loans
   python -m graphbuilder.cli work                       # run a worker in the foreground
   python -m graphbuilder.cli status --ws loans [--watch]
   python -m graphbuilder.cli export --ws loans --format ttl -o graph.ttl
@@ -99,6 +101,9 @@ def cmd_extract(a) -> None:
 
 def cmd_autobuild(a) -> None:
     _ensure_ws(a.ws, a.seed, True)
+    for pack in a.library:
+        print(f"importing ontology pack {pack} …")
+        cmd_library(argparse.Namespace(action="import", pack=pack, ws=a.ws, replace=False, dry_run=False))
     print("1/3 ingesting …")
     cmd_ingest(argparse.Namespace(ws=a.ws, seed=None, create=False, folder=a.folder, no_recursive=a.no_recursive,
                                   extract=False, auto_approve=None))
@@ -157,6 +162,28 @@ def cmd_export(a) -> None:
         print(f"wrote {len(sub.nodes)} nodes, {len(sub.edges)} edges to {a.output}")
 
 
+def cmd_library(a) -> None:
+    from .ontology.library import import_pack, list_packs
+
+    if a.action == "list":
+        for p in list_packs():
+            print(f"{p['id']:24s} {p['domain']:22s} {p['license']:12s} {p['name']}")
+        return
+    if not a.pack or not a.ws:
+        sys.exit("usage: library import <pack-id> --ws WORKSPACE [--replace] [--dry-run]")
+    onto, rep, fr = import_pack(a.pack)
+    print(f"{a.pack}: {len(fr.files)} files, {rep.classes} classes, {rep.relations} relations, "
+          f"{rep.datatype_properties} properties, {len(fr.unresolved)} unresolved imports")
+    if a.dry_run:
+        return
+    _ensure_ws(a.ws, None, True)
+    with session_scope() as s:
+        _, cur = onto_svc.get_active(s, a.ws)
+        result = onto if (a.replace or not cur.classes) else cur.merge(onto)
+        v = onto_svc.save_version(s, a.ws, result, ACTOR, f"library {'replace' if a.replace else 'merge'}: {a.pack}")
+    print(f"saved ontology v{v} for workspace {a.ws} ({len(result.classes)} classes)")
+
+
 def cmd_work(a) -> None:
     from .worker import main as worker_main
 
@@ -200,6 +227,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("folder")
     ws_arg(p)
     p.add_argument("--seed", help="start from a seed ontology (e.g. bfsi); omit to learn from scratch")
+    p.add_argument("--library", action="append", default=[],
+                   help="also import an open ontology pack first, e.g. --library fibo-loans (repeatable)")
     p.add_argument("--rounds", type=int, default=10)
     p.add_argument("--chunks-per-round", type=int, default=6)
     p.add_argument("--min-support", type=int, default=2)
@@ -220,6 +249,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--limit", type=int, default=100000)
     p.add_argument("-o", "--output")
     p.set_defaults(fn=cmd_export)
+
+    p = sub.add_parser("library", help="open ontology library: list | import <pack> (FIBO, IOF, SOSA, GS1, schema.org)")
+    p.add_argument("action", choices=["list", "import"])
+    p.add_argument("pack", nargs="?")
+    p.add_argument("--ws")
+    p.add_argument("--replace", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    p.set_defaults(fn=cmd_library)
 
     p = sub.add_parser("work", help="run a background worker in the foreground")
     p.set_defaults(fn=cmd_work)

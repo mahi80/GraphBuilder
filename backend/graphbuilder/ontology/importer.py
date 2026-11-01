@@ -39,6 +39,9 @@ XSD_TYPES = {
     "date": "date", "dateTime": "date", "dateTimeStamp": "date", "gYear": "date", "gYearMonth": "date",
 }
 DCT_DESC = URIRef("http://purl.org/dc/terms/description")
+SDO_HTTPS, SDO_HTTP = "https://schema.org/", "http://schema.org/"
+SDO_DATATYPES = {"Text": "string", "URL": "string", "Number": "float", "Float": "float", "Integer": "integer",
+                 "Boolean": "boolean", "Date": "date", "DateTime": "date", "Time": "string"}
 VIEW_RULES = [
     ("causal", re.compile(r"caus|result|lead|trigger|enable|prevent|mitigat|impose|creat|produc|influenc", re.I)),
     ("temporal", re.compile(r"before|after|precede|follow|supersed|replac|start|end|during|since|until", re.I)),
@@ -142,14 +145,17 @@ def from_rdf(g: Graph, *, include_namespaces: list[str] | None = None, max_class
 
     # ── classes ────────────────────────────────────────────────────────────
     class_iris = sorted({s for t in (OWL.Class, RDFS.Class) for s in g.subjects(RDF.type, t)
-                         if isinstance(s, URIRef) and wanted(s)}, key=str)
+                         if isinstance(s, URIRef) and wanted(s)
+                         and not (str(s).startswith((SDO_HTTPS, SDO_HTTP)) and _local(str(s)) in {*SDO_DATATYPES, "DataType"})},
+                        key=str)
     # ancestors of kept classes are always included (even outside the namespace filter) so the hierarchy
     # stays intact, e.g. keeping a FIBO module also keeps its Commons superclasses
     seen = set(class_iris)
     i = 0
     while i < len(class_iris):
         for o in g.objects(class_iris[i], RDFS.subClassOf):
-            if isinstance(o, URIRef) and not str(o).startswith(BUILTIN_NS) and o not in seen:
+            if isinstance(o, URIRef) and not str(o).startswith(BUILTIN_NS) and o not in seen and not (
+                    str(o).startswith((SDO_HTTPS, SDO_HTTP)) and _local(str(o)) in {*SDO_DATATYPES, "DataType"}):
                 seen.add(o)
                 class_iris.append(o)
         i += 1
@@ -218,10 +224,55 @@ def from_rdf(g: Graph, *, include_namespaces: list[str] | None = None, max_class
                                                      description=_text(g, p, SKOS.definition, RDFS.comment)[:200]))
             rep.datatype_properties += 1
 
-    # ── object properties ──────────────────────────────────────────────────
+    # ── schema.org-style rdf:Property with domainIncludes / rangeIncludes ──
     rel_names: dict[URIRef, str] = {}
     rels: list[RelationDef] = []
     rused: set[str] = set()
+    owl_props = set(g.subjects(RDF.type, OWL.DatatypeProperty)) | set(g.subjects(RDF.type, OWL.ObjectProperty))
+    for p in sorted({s for s in g.subjects(RDF.type, RDF.Property) if isinstance(s, URIRef)} - owl_props, key=str):
+        if inc and not wanted(p) or str(p).startswith(BUILTIN_NS):
+            continue
+        dom_iris = [o for ns_ in (SDO_HTTPS, SDO_HTTP) for o in g.objects(p, URIRef(ns_ + "domainIncludes"))]
+        dom_iris += list(g.objects(p, RDFS.domain))
+        rng_iris = [o for ns_ in (SDO_HTTPS, SDO_HTTP) for o in g.objects(p, URIRef(ns_ + "rangeIncludes"))]
+        rng_iris += list(g.objects(p, RDFS.range))
+        doms = sorted({names[d] for d in dom_iris if isinstance(d, URIRef) and d in names})
+        if not doms:
+            rep.skip("property_without_known_domain")
+            continue
+        def is_dtype(r) -> bool:
+            return (str(r).startswith((SDO_HTTPS, SDO_HTTP)) and _local(str(r)) in SDO_DATATYPES) or \
+                str(r).startswith(str(XSD))
+        dtypes = [SDO_DATATYPES.get(_local(str(r))) or XSD_TYPES.get(_local(str(r)), "string")
+                  for r in rng_iris if is_dtype(r)]
+        cls_rngs = sorted({names[r] for r in rng_iris if isinstance(r, URIRef) and r in names and not is_dtype(r)})
+        pname = _camel(_local(str(p)))
+        if dtypes and dtypes[0] and not cls_rngs:
+            if pname in {"id", "name", "label", "ws"}:
+                pname = "has" + pname.capitalize()
+            for d in doms[:25]:
+                if not any(x.name == pname for x in classes[d].properties):
+                    classes[d].properties.append(PropertyDef(name=pname, datatype=dtypes[0], iri=str(p),
+                                                             description=_text(g, p, RDFS.comment)[:200]))
+                    rep.datatype_properties += 1
+            continue
+        if not cls_rngs:
+            rep.skip("property_without_known_range")
+            continue
+        dom = doms[0] if len(doms) == 1 else "Thing"
+        rng = cls_rngs[0] if len(cls_rngs) == 1 else "Thing"
+        if not generic_relations and "Thing" in (dom, rng):
+            rep.skip("object_property_without_named_domain_or_range")
+            continue
+        if "Thing" in (dom, rng):
+            thing_needed = True
+            rep.generic_relations += 1
+        rname = _unique(pname, rused)
+        rel_names[p] = rname
+        rels.append(RelationDef(name=rname, domain=dom, range=rng, view=_view_for(rname), iri=str(p),
+                                label=_text(g, p, RDFS.label), description=_text(g, p, RDFS.comment)[:300]))
+
+    # ── object properties ──────────────────────────────────────────────────
     for p in sorted({s for s in g.subjects(RDF.type, OWL.ObjectProperty) if isinstance(s, URIRef)}, key=str):
         if inc and not wanted(p):
             continue

@@ -1,0 +1,11 @@
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix schema: <https://schema.org/> .
+schema:Thing a rdfs:Class .
+schema:Organization a rdfs:Class ; rdfs:subClassOf schema:Thing .
+schema:Person a rdfs:Class ; rdfs:subClassOf schema:Thing .
+schema:Text a schema:DataType, rdfs:Class .
+schema:URL a rdfs:Class ; rdfs:subClassOf schema:Text .
+schema:legalName a rdf:Property ; schema:domainIncludes schema:Organization ; schema:rangeIncludes schema:Text .
+schema:founder a rdf:Property ; schema:domainIncludes schema:Organization ; schema:rangeIncludes schema:Person .
+schema:url a rdf:Property ; schema:domainIncludes schema:Thing ; schema:rangeIncludes schema:URL .

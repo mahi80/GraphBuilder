@@ -150,3 +150,11 @@ kbd { background: #f1f5f9; border: 1px solid var(--line); border-bottom-width: 2
 .login label input { margin-left: 0; width: 100%; }
 .login-brand { font-size: 22px; font-weight: 800; }
 .demo-btn b { color: var(--accent); }
+.library h4 { margin: 16px 0 8px; }
+.pack-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.pack { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; transition: box-shadow .15s, border-color .15s; }
+.pack:hover { border-color: var(--accent); box-shadow: 0 4px 16px rgba(29,78,216,.08); }
+.pack-head { display: flex; justify-content: space-between; gap: 8px; align-items: start; }
+.pack .desc { font-size: 13px; color: #334155; margin: 0; flex: 1; }
+.pack p { margin: 0; }
+.pack-preview { background: #f8fafc; border-radius: 6px; padding: 6px 8px; }

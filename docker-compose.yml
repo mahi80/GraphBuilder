@@ -16,6 +16,7 @@ x-app-env: &app-env
   GB_GRAPH_BACKEND: gremlin
   GB_GREMLIN_URL: ws://gremlin:8182/gremlin
   GB_INBOX_DIR: /data/inbox
+  GB_ONTOLOGY_CACHE_DIR: /data/ontology-cache   # downloaded FIBO / IOF / … modules
 
 # Drop PDFs into ./data/inbox (sub-folders allowed) for bulk auto-build
 x-inbox: &inbox ./data/inbox:/data/inbox:ro
@@ -54,7 +55,7 @@ services:
       GB_INLINE_WORKER: "false"
       GB_CORS_ORIGINS: http://localhost:${WEB_PORT:-3000}
     extra_hosts: ["host.docker.internal:host-gateway"]   # reach Ollama running on the host / in WSL
-    volumes: [*inbox]
+    volumes: [*inbox, "ontocache:/data/ontology-cache"]
     ports: ["${API_PORT:-8000}:8000"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -104,6 +105,7 @@ services:
               capabilities: [gpu]
 
 volumes:
+  ontocache:
   pgdata:
   graphdata:
   ollama:
