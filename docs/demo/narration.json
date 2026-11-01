@@ -105,6 +105,21 @@
   "vo": "Before any model runs, you see the real size: chunks, savings from deduplication, tokens and hours. Start with a pilot, then extract the latest versions, and watch the progress and the review backlog."
  },
  {
+  "img": "m1_mapping",
+  "cap": "Index metadata \u2192 graph \u00b7 one mapping, no LLM",
+  "vo": "If your indexes already carry metadata, like application, task environment, command context and topic type, one mapping in the sources file turns it into graph facts, for all fifty indexes with the same schema."
+ },
+ {
+  "img": "m2_sync",
+  "cap": "Sync adds metadata facts \u00b7 approved, with the chunk as evidence",
+  "vo": "The sync builds that layer directly: here, twenty three entities and fifty nine relations from thirteen chunks, approved automatically with each chunk as evidence. Missing classes are added to the ontology."
+ },
+ {
+  "img": "m3_graph",
+  "cap": "Products, applications, commands and topics, linked",
+  "vo": "Products, applications, task environments, commands and topics, already linked. The LLM is then only needed for what the metadata does not say, like prerequisites, settings and steps."
+ },
+ {
   "img": "r3_graph",
   "cap": "Extraction + review build the product graph",
   "vo": "Extraction and review turn the sample docs into a product graph, with tasks, prerequisites, preferences, clients and components."
