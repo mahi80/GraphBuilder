@@ -216,7 +216,19 @@ def run_autobuild(job: Job) -> dict[str, Any]:
     return out
 
 
+def run_rebuild_graph(job: Job) -> dict[str, Any]:
+    from .pipeline.review import rebuild_graph
+
+    with session_scope() as s:
+        _, onto = get_active(s, job.workspace_id)
+        res = rebuild_graph(s, get_graph_store(), onto, job.workspace_id, clear=job.params.get("clear", False),
+                            llm=get_llm())
+        audit(s, job.workspace_id, job.created_by or "system", "graph.rebuild", "workspace", job.workspace_id, **res)
+    return res
+
+
 HANDLERS = {
+    "rebuild_graph": run_rebuild_graph,
     "extract_document": run_extract_document, "propose_schema": run_propose_schema,
     "ingest_folder": run_ingest_folder, "induce_ontology": run_induce_ontology, "autobuild": run_autobuild,
 }

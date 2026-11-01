@@ -1,0 +1,34 @@
+# Copy to terraform.tfvars and fill in. Then: ../../deploy/aws.sh   (or terraform init && terraform apply)
+
+region = "ap-south-1"
+env    = "dev" # dev | prod  (prod enables deletion protection, Multi-AZ RDS, final snapshots)
+
+# Bring your own VPC: 2+ private subnets (Neptune, RDS, ECS tasks) and 2+ public subnets (ALB)
+vpc_id             = "vpc-0123456789abcdef0"
+private_subnet_ids = ["subnet-aaaa", "subnet-bbbb"]
+public_subnet_ids  = ["subnet-cccc", "subnet-dddd"]
+
+# Who may reach the app, and HTTPS (strongly recommended outside dev)
+allowed_cidrs   = ["0.0.0.0/0"]
+certificate_arn = "" # arn:aws:acm:...  (empty = HTTP only)
+
+# LLM — Bedrock by default (no keys needed; the ECS task role is allowed to invoke Bedrock)
+llm_provider    = "bedrock"
+llm_model       = "anthropic.claude-3-5-sonnet-20240620-v1:0"
+embedding_model = "amazon.titan-embed-text-v2:0"
+# llm_model_routes     = "schema=bedrock:<strong-model>,extract=bedrock:<cheaper-model>"
+# auto_approve_threshold = "0.95"
+
+# Neptune sizing (serverless v2 scales between these NCUs)
+neptune_serverless = true
+neptune_min_ncu    = 1
+neptune_max_ncu    = 16
+
+# Login: empty = built-in username/password (user "admin", generated password; see the admin_login output)
+oidc_issuer   = "" # e.g. https://cognito-idp.ap-south-1.amazonaws.com/<pool-id>
+oidc_audience = ""
+
+# Any other GB_* setting
+extra_env = {
+  # GB_CHUNK_SIZE = "2000"
+}

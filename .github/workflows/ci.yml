@@ -53,9 +53,12 @@ jobs:
 
   terraform:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        cloud: [aws, azure]
     defaults:
       run:
-        working-directory: infra/terraform
+        working-directory: infra/${{ matrix.cloud }}
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
@@ -63,6 +66,9 @@ jobs:
         continue-on-error: true
       - run: terraform init -backend=false
       - run: terraform validate
+      - name: deploy script syntax
+        working-directory: .
+        run: bash -n deploy/${{ matrix.cloud }}.sh && bash -n scripts/use-profile.sh
 
   compose-smoke:
     name: docker compose smoke test
@@ -70,6 +76,8 @@ jobs:
     needs: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
+      - name: Build the Gremlin Server image used on Azure
+        run: docker build -t graphbuilder-gremlin infra/gremlin-server
       - name: Start the full stack exactly as the README describes
         run: |
           cp .env.example .env

@@ -17,3 +17,6 @@ frontend/.env.local
 data/inbox/*
 !data/inbox/README
 data/ontology-cache/
+infra/*/terraform.tfvars
+.env.backup.*
+frontend/tsconfig.tsbuildinfo

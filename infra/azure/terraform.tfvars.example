@@ -1,0 +1,36 @@
+# Copy to terraform.tfvars and fill in. Then run: ./deploy/azure.sh
+# (needs: az login, terraform >= 1.6. Images are built in the cloud with `az acr build`, so no local Docker is needed.)
+
+subscription_id = "00000000-0000-0000-0000-000000000000"
+location        = "centralindia"
+env             = "dev" # dev | prod
+
+# ── Microsoft Foundry (Azure AI Foundry / Azure OpenAI) ─────────────────────
+llm_provider     = "foundry"
+foundry_base_url = "https://<resource>.openai.azure.com/openai/v1"
+llm_model        = "gpt-ontology-prod" # your DEPLOYMENT name
+# embedding_model = "text-embedding-3-large"   # embeddings deployment name (optional)
+# llm_model_routes = "schema=foundry:gpt-large-deployment,extract=foundry:gpt-mini-deployment"
+
+# Keyless (recommended): give the app's managed identity a role on your Foundry resource
+foundry_resource_id = "/subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.CognitiveServices/accounts/<resource>"
+foundry_role        = "Azure AI User" # or "Cognitive Services OpenAI User" for a classic Azure OpenAI resource
+# foundry_api_key   = ""              # only if you can't use keyless
+
+# ── Access ──────────────────────────────────────────────────────────────────
+allowed_cidrs = [] # e.g. ["203.0.113.0/24"] to limit who can open the app
+# Entra ID sign-in instead of the built-in admin login:
+# oidc_issuer   = "https://login.microsoftonline.com/<tenant-id>/v2.0"
+# oidc_jwks_url = "https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys"
+# oidc_audience = "<app-registration-client-id>"
+
+# alert_webhook_url = "https://<teams-or-slack-incoming-webhook>"
+# auto_approve_threshold = "0.95"
+
+# ── Sizing ──────────────────────────────────────────────────────────────────
+postgres_sku    = "B_Standard_B1ms" # GP_Standard_D2ds_v5 for production
+worker_replicas = 1
+
+extra_env = {
+  # GB_CHUNK_SIZE = "2000"
+}

@@ -21,3 +21,13 @@ output "ecr_web" {
 output "database_url_secret_arn" {
   value = aws_secretsmanager_secret.db_url.arn
 }
+
+output "admin_login" {
+  value       = "user: admin  ·  password: aws secretsmanager get-secret-value --secret-id ${aws_secretsmanager_secret.app.name} --query SecretString --output text"
+  description = "How to read the generated admin password (also in the GB_LOCAL_USERS field)"
+}
+
+output "admin_password" {
+  value     = random_password.admin.result
+  sensitive = true
+}

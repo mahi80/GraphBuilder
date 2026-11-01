@@ -73,14 +73,39 @@ variable "db_instance_class" {
   default = "db.t4g.medium"
 }
 
-variable "bedrock_model" {
-  type    = string
-  default = "anthropic.claude-3-5-sonnet-20240620-v1:0"
+variable "llm_provider" {
+  type        = string
+  default     = "bedrock"
+  description = "bedrock | foundry | anthropic | openai | gemini (set API keys via extra_env or Secrets Manager)"
 }
 
-variable "bedrock_embedding_model" {
+variable "llm_model" {
+  type        = string
+  default     = "anthropic.claude-3-5-sonnet-20240620-v1:0"
+  description = "Default model (Bedrock model id, or deployment/model name for other providers)"
+}
+
+variable "embedding_model" {
   type    = string
   default = "amazon.titan-embed-text-v2:0"
+}
+
+variable "llm_model_routes" {
+  type        = string
+  default     = ""
+  description = "Optional per-task models, e.g. schema=bedrock:<model>,extract=bedrock:<cheaper-model>"
+}
+
+variable "auto_approve_threshold" {
+  type        = string
+  default     = ""
+  description = "e.g. \"0.95\"; empty = every fact needs human review"
+}
+
+variable "extra_env" {
+  type        = map(string)
+  default     = {}
+  description = "Any additional GB_* settings for api and worker, e.g. { GB_CHUNK_SIZE = \"2000\" }"
 }
 
 variable "oidc_issuer" {

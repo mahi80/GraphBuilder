@@ -3,6 +3,7 @@
 import { useParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import GraphCanvas from '@/components/GraphCanvas';
+import { toast } from '@/components/Toast';
 import { api, GEdge, GNode, post, Subgraph, VIEW_COLORS } from '@/lib/api';
 
 type Hit = { id: string; name: string; class_name: string; score: number };
@@ -88,6 +89,11 @@ export default function GraphPage() {
           <button className="ghost" onClick={loadAll}>Show all (500)</button>
           <button className="ghost" onClick={() => setFit((f) => f + 1)}>Fit view</button>
           <button className="ghost" onClick={() => { setNodes([]); setEdges([]); setSel(null); }}>Clear</button>
+          <button className="ghost" title="Replay all approved facts into the graph (admin)" onClick={async () => {
+            if (!confirm('Rebuild the graph from all approved facts? Safe to run any time.')) return;
+            try { await post(`/workspaces/${ws}/graph/rebuild`); toast('Graph rebuild queued; it runs in the background'); }
+            catch (e) { toast(String(e), 'err'); }
+          }}>Rebuild</button>
         </div>
         {classes.length > 0 && (
           <div className="chips">

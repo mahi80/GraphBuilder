@@ -152,6 +152,28 @@ resource "aws_db_instance" "pg" {
   performance_insights_enabled = true
 }
 
+resource "random_password" "session" {
+  length  = 64
+  special = false
+}
+
+resource "random_password" "admin" {
+  length  = 20
+  special = false
+}
+
+resource "aws_secretsmanager_secret" "app" {
+  name = "${local.name}/app"
+}
+
+resource "aws_secretsmanager_secret_version" "app" {
+  secret_id = aws_secretsmanager_secret.app.id
+  secret_string = jsonencode({
+    secret_key  = random_password.session.result
+    local_users = "admin:${random_password.admin.result}:admin"
+  })
+}
+
 resource "aws_secretsmanager_secret" "db_url" {
   name = "${local.name}/database-url"
 }
@@ -195,7 +217,7 @@ resource "aws_iam_role_policy" "execution_secrets" {
   role = aws_iam_role.execution.id
   policy = jsonencode({
     Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [aws_secretsmanager_secret.db_url.arn] }]
+    Statement = [{ Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [aws_secretsmanager_secret.db_url.arn, aws_secretsmanager_secret.app.arn] }]
   })
 }
 
@@ -310,23 +332,31 @@ resource "aws_lb_listener_rule" "api" {
 }
 
 locals {
-  app_env = [
-    { name = "GB_ENV", value = var.env == "prod" ? "prod" : "dev" },
-    { name = "GB_GRAPH_BACKEND", value = "neptune" },
-    { name = "GB_NEPTUNE_ENDPOINT", value = aws_neptune_cluster.this.endpoint },
-    { name = "GB_NEPTUNE_IAM_AUTH", value = "true" },
-    { name = "GB_AWS_REGION", value = var.region },
-    { name = "GB_LLM_PROVIDER", value = "bedrock" },
-    { name = "GB_LLM_MODEL", value = var.bedrock_model },
-    { name = "GB_EMBEDDING_MODEL", value = var.bedrock_embedding_model },
-    { name = "GB_INLINE_WORKER", value = "false" },
-    { name = "GB_AUTH_MODE", value = var.oidc_issuer == "" ? "none" : "oidc" },
-    { name = "GB_OIDC_ISSUER", value = var.oidc_issuer },
-    { name = "GB_OIDC_JWKS_URL", value = var.oidc_issuer == "" ? "" : "${var.oidc_issuer}/.well-known/jwks.json" },
-    { name = "GB_OIDC_AUDIENCE", value = var.oidc_audience },
-    { name = "GB_REDACT_PII", value = "true" },
+  base_env = {
+    GB_ENV                    = var.env == "prod" ? "prod" : "dev"
+    GB_GRAPH_BACKEND          = "neptune"
+    GB_NEPTUNE_ENDPOINT       = aws_neptune_cluster.this.endpoint
+    GB_NEPTUNE_IAM_AUTH       = "true"
+    GB_AWS_REGION             = var.region
+    GB_LLM_PROVIDER           = var.llm_provider
+    GB_LLM_MODEL              = var.llm_model
+    GB_EMBEDDING_MODEL        = var.embedding_model
+    GB_LLM_MODEL_ROUTES       = var.llm_model_routes
+    GB_INLINE_WORKER          = "false"
+    GB_AUTH_MODE              = var.oidc_issuer == "" ? "local" : "oidc"
+    GB_OIDC_ISSUER            = var.oidc_issuer
+    GB_OIDC_JWKS_URL          = var.oidc_issuer == "" ? "" : "${var.oidc_issuer}/.well-known/jwks.json"
+    GB_OIDC_AUDIENCE          = var.oidc_audience
+    GB_REDACT_PII             = "true"
+    GB_AUTO_APPROVE_THRESHOLD = var.auto_approve_threshold
+  }
+  # extra_env lets you set any GB_* option without touching this file
+  app_env = [for k, v in merge(local.base_env, var.extra_env) : { name = k, value = v } if v != ""]
+  app_secrets = [
+    { name = "GB_DATABASE_URL", valueFrom = aws_secretsmanager_secret.db_url.arn },
+    { name = "GB_SECRET_KEY", valueFrom = "${aws_secretsmanager_secret.app.arn}:secret_key::" },
+    { name = "GB_LOCAL_USERS", valueFrom = "${aws_secretsmanager_secret.app.arn}:local_users::" },
   ]
-  app_secrets = [{ name = "GB_DATABASE_URL", valueFrom = aws_secretsmanager_secret.db_url.arn }]
   log_cfg = {
     logDriver = "awslogs"
     options   = { awslogs-group = aws_cloudwatch_log_group.app.name, awslogs-region = var.region }

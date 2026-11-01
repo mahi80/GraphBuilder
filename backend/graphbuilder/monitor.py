@@ -243,6 +243,29 @@ def check_ontology(s: Session, ws: str) -> list[Finding]:
     return out
 
 
+def check_graph_sync(s: Session, ws: str) -> list[Finding]:
+    """Approved facts exist but the graph is (nearly) empty: the graph volume was lost or the backend switched."""
+    from .graph import get_graph_store
+
+    approved = s.scalar(select(func.count()).select_from(Candidate).where(
+        Candidate.workspace_id == ws, Candidate.status == "approved", Candidate.kind == "entity")) or 0
+    if approved < 5:
+        return []
+    running = s.scalar(select(func.count()).select_from(Job).where(
+        Job.workspace_id == ws, Job.kind == "rebuild_graph", Job.status.in_(["queued", "running"]))) or 0
+    try:
+        nodes = get_graph_store().stats(ws).get("nodes", 0)
+    except Exception:
+        return []   # graph unreachable is reported by the endpoint / job checks
+    if nodes >= approved * 0.5 or running:
+        return []
+    return [Finding("graph_out_of_sync", "critical",
+                    f"Graph has {nodes} nodes but {approved} entities are approved",
+                    "The graph store lost data (e.g. a recreated Gremlin volume) or the graph backend changed. "
+                    "Rebuild it from the approved facts: Graph → Rebuild, or `cli rebuild-graph --ws <ws>`.",
+                    f"graph_sync:{ws}", {"nodes": nodes, "approved": approved}, fix="rebuild_graph")]
+
+
 def check_backlog(s: Session, ws: str) -> list[Finding]:
     pending = s.scalar(select(func.count()).select_from(Candidate).where(
         Candidate.workspace_id == ws, Candidate.status == "pending")) or 0
@@ -292,6 +315,11 @@ def apply_fix(s: Session, ws: str, f: Finding) -> str:
             j.result = {**(j.result or {}), "monitor_retries": 1}
             return "Transient error — retried the job once automatically."
         return ""
+    if f.fix == "rebuild_graph":
+        from .jobs import enqueue
+
+        enqueue(s, ws, "rebuild_graph", {"clear": False}, ACTOR)
+        return "Queued a graph rebuild from the approved facts."
     if f.fix == "pause_auto_approve":
         if not get_flag(s, ws, "auto_approve_paused"):
             set_flag(s, ws, "auto_approve_paused", {"reason": f.title, "at": now().isoformat()})
@@ -349,7 +377,7 @@ def run_workspace(ws: str, *, endpoint_findings: list[Finding] | None = None) ->
             threshold = next((p.get("auto_approve_threshold") for p in recent
                               if p.get("auto_approve_threshold") is not None), None)
         findings = [*check_jobs(s, ws), *check_llm(s, ws), *check_quality(s, ws, threshold),
-                    *check_documents(s, ws), *check_ontology(s, ws), *check_backlog(s, ws),
+                    *check_documents(s, ws), *check_ontology(s, ws), *check_backlog(s, ws), *check_graph_sync(s, ws),
                     *(endpoint_findings or [])]
         seen = set()
         for f in findings:

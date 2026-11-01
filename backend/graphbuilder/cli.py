@@ -184,6 +184,17 @@ def cmd_library(a) -> None:
     print(f"saved ontology v{v} for workspace {a.ws} ({len(result.classes)} classes)")
 
 
+def cmd_rebuild(a) -> None:
+    from .graph import get_graph_store
+    from .pipeline.review import rebuild_graph
+
+    with session_scope() as s:
+        _, onto = onto_svc.get_active(s, a.ws)
+        res = rebuild_graph(s, get_graph_store(), onto, a.ws, clear=a.clear)
+        audit(s, a.ws, ACTOR, "graph.rebuild", "workspace", a.ws, **res)
+    print(f"rebuilt graph for {a.ws}: {res['nodes']} nodes, {res['edges']} edges ({res['skipped']} skipped)")
+
+
 def cmd_work(a) -> None:
     from .worker import main as worker_main
 
@@ -257,6 +268,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--replace", action="store_true")
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(fn=cmd_library)
+
+    p = sub.add_parser("rebuild-graph", help="replay approved facts into the graph (recovery / migrate to Neptune)")
+    ws_arg(p)
+    p.add_argument("--clear", action="store_true", help="empty the workspace graph first")
+    p.set_defaults(fn=cmd_rebuild)
 
     p = sub.add_parser("work", help="run a background worker in the foreground")
     p.set_defaults(fn=cmd_work)

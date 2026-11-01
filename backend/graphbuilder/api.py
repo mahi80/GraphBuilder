@@ -722,6 +722,13 @@ def graph_delete_node(node_id: str, ws: str = Depends(workspace), s: Session = D
     return {"deleted": node_id}
 
 
+@router.post("/workspaces/{ws}/graph/rebuild", status_code=202)
+def graph_rebuild(clear: bool = False, ws: str = Depends(workspace), s: Session = Depends(get_session),
+                  p: Principal = Depends(require("admin"))):
+    """Replay all approved facts into the graph (after a lost graph volume, or when moving to Neptune / another cloud)."""
+    return {"job_id": jobs.enqueue(s, ws, "rebuild_graph", {"clear": clear}, p.sub).id}
+
+
 @router.get("/workspaces/{ws}/graph/export")
 def graph_export(format: Literal["json", "ttl"] = "json", limit: int = Query(5000, le=50000),
                  ws: str = Depends(workspace), s: Session = Depends(get_session),

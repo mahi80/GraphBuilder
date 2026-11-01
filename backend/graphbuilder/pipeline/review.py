@@ -152,3 +152,40 @@ def auto_approve(s: Session, store: GraphStore, onto: Ontology, ws: str, cands: 
             except ReviewError:
                 continue
     return n
+
+
+def rebuild_graph(s: Session, store: GraphStore, onto: Ontology, ws: str, *, clear: bool = False,
+                  llm: LLM | None = None) -> dict[str, int]:
+    """Replay every approved fact from the relational store into the graph (disaster recovery / migration).
+
+    Postgres keeps the full governed history, so the graph can always be rebuilt: after a lost Gremlin volume,
+    when moving from the local Gremlin Server to Neptune, or when switching clouds. Idempotent."""
+    if clear:
+        store.clear(ws)
+    out = {"nodes": 0, "edges": 0, "skipped": 0}
+    approved = s.scalars(select(Candidate).where(Candidate.workspace_id == ws, Candidate.status == "approved")
+                         .order_by(Candidate.reviewed_at)).all()
+    for c in [c for c in approved if c.kind == "entity"]:
+        p = c.payload
+        props, errors = validate_entity(onto, p["class_name"], p["name"], p.get("properties") or {})
+        if errors:   # ontology changed since approval: keep the fact, drop properties that no longer validate
+            props = {}
+        node = store.upsert_node(ws, GraphNode(
+            id=c.entity_id, class_name=p["class_name"], name=p["name"], properties=props,
+            aliases=p.get("aliases") or [], sources=[_source(c, c.reviewer or "system")],
+        ))
+        _index_entity(s, ws, node, llm)
+        out["nodes"] += 1
+    for c in [c for c in approved if c.kind == "relation"]:
+        p = c.payload
+        try:
+            rdef = onto.rel(p["relation"])
+            store.upsert_edge(ws, GraphEdge(
+                id=c.entity_id, source=p["source"]["entity_id"], target=p["target"]["entity_id"],
+                relation=p["relation"], view=rdef.view if rdef else p.get("view", "entity"),
+                confidence=c.confidence, sources=[_source(c, c.reviewer or "system")],
+            ))
+            out["edges"] += 1
+        except KeyError:
+            out["skipped"] += 1
+    return out

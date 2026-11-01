@@ -1,0 +1,161 @@
+variable "subscription_id" {
+  type        = string
+  default     = ""
+  description = "Azure subscription id (or set ARM_SUBSCRIPTION_ID / use `az account set`)"
+}
+
+variable "location" {
+  type    = string
+  default = "centralindia"
+}
+
+variable "env" {
+  type    = string
+  default = "dev"
+}
+
+variable "resource_group_name" {
+  type        = string
+  default     = ""
+  description = "Empty = rg-gb-<env>"
+}
+
+variable "image_tag" {
+  type    = string
+  default = "latest"
+}
+
+# ── LLM ─────────────────────────────────────────────────────────────────────
+variable "llm_provider" {
+  type        = string
+  default     = "foundry"
+  description = "foundry | anthropic | gemini | openai | ollama (self-hosted endpoint)"
+}
+
+variable "llm_model" {
+  type        = string
+  default     = ""
+  description = "Foundry: your deployment name (e.g. gpt-ontology-prod)"
+}
+
+variable "embedding_model" {
+  type        = string
+  default     = ""
+  description = "Foundry embeddings deployment name (optional; enables hybrid search)"
+}
+
+variable "llm_model_routes" {
+  type        = string
+  default     = ""
+  description = "Per-task models, e.g. schema=foundry:gpt-large,extract=foundry:gpt-mini"
+}
+
+variable "foundry_base_url" {
+  type        = string
+  default     = ""
+  description = "https://<resource>.openai.azure.com/openai/v1"
+}
+
+variable "foundry_resource_id" {
+  type        = string
+  default     = ""
+  description = "Resource id of the Foundry / Azure OpenAI account; the app identity gets foundry_role on it (keyless)"
+}
+
+variable "foundry_role" {
+  type        = string
+  default     = "Azure AI User"
+  description = "'Azure AI User' for a Foundry resource, 'Cognitive Services OpenAI User' for an Azure OpenAI resource"
+}
+
+variable "foundry_api_key" {
+  type        = string
+  default     = ""
+  sensitive   = true
+  description = "Leave empty to use keyless Entra ID (recommended)"
+}
+
+variable "anthropic_api_key" {
+  type      = string
+  default   = ""
+  sensitive = true
+}
+
+variable "gemini_api_key" {
+  type      = string
+  default   = ""
+  sensitive = true
+}
+
+variable "auto_approve_threshold" {
+  type    = string
+  default = ""
+}
+
+# ── access ──────────────────────────────────────────────────────────────────
+variable "allowed_cidrs" {
+  type        = list(string)
+  default     = []
+  description = "Restrict the public web app to these ranges (empty = open to the internet)"
+}
+
+variable "oidc_issuer" {
+  type        = string
+  default     = ""
+  description = "Entra ID issuer, e.g. https://login.microsoftonline.com/<tenant-id>/v2.0 (empty = built-in login)"
+}
+
+variable "oidc_jwks_url" {
+  type        = string
+  default     = ""
+  description = "e.g. https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys"
+}
+
+variable "oidc_audience" {
+  type    = string
+  default = ""
+}
+
+variable "alert_webhook_url" {
+  type        = string
+  default     = ""
+  sensitive   = true
+  description = "Teams/Slack incoming webhook for monitor alerts"
+}
+
+# ── sizing ──────────────────────────────────────────────────────────────────
+variable "postgres_sku" {
+  type    = string
+  default = "B_Standard_B1ms"
+}
+
+variable "gremlin_cpu" {
+  type    = number
+  default = 1
+}
+
+variable "gremlin_memory" {
+  type    = string
+  default = "2Gi"
+}
+
+variable "api_max_replicas" {
+  type    = number
+  default = 3
+}
+
+variable "worker_replicas" {
+  type    = number
+  default = 1
+}
+
+variable "web_max_replicas" {
+  type    = number
+  default = 3
+}
+
+variable "extra_env" {
+  type        = map(string)
+  default     = {}
+  description = "Any additional GB_* settings for api and worker"
+}
