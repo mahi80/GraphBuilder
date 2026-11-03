@@ -507,6 +507,10 @@ python -m graphbuilder.cli rag index-entities --ws teamcenter       # entity ind
 ```
 Workers do the extraction: `docker compose up -d --scale worker=8` (or more Container Apps worker replicas). Every step is resumable: synced chunks are skipped unless their text changed, extracted chunks are recorded, and re-running a job continues where it stopped.
 
+**Implementation plan for 50+ techdocs indexes** (Cosmos layout, managed identity and Key Vault, build and validation,
+retrieval flow with Cohere on Azure AI Foundry, rollout across dev / int / uat / preprod / prod):
+[docs/plan/GraphBuilder_Siemens_PLM_Implementation_Plan_v1.1.docx](docs/plan/GraphBuilder_Siemens_PLM_Implementation_Plan_v1.1.docx).
+
 **Retrieval only (no generation).** One call returns the chunks that best match a question, from the right
 product / version index and the graph, grouped by parent topic. No LLM writes anything:
 ```bash
@@ -521,7 +525,7 @@ curl -X POST $GB/api/rag/retrieve -d '{"question": "how do I create a hole", "pr
 | Fuse | Weighted RRF of index and graph order (`GB_FUSION_INDEX_WEIGHT`, `GB_FUSION_GRAPH_WEIGHT`) |
 | Group | One result per parent topic (`parents`); siblings fetched and ordered by `chunk_id`; hit ± `window` neighbours, or the whole topic if it has ≤ `whole_topic_max` chunks; at most `max_per_book` results per book. If `parents` isn't filterable in the index, GraphBuilder's own parent → chunk map is used |
 
-| Judge (optional) | One reranker scores index **and** graph chunks against the question on one scale, then decides the order: `rerank: semantic` (Azure semantic ranker over the merged chunk ids, 0–4) or `rerank: cohere` (any `/rerank` endpoint in `GB_RERANK_URL` / `GB_RERANK_MODEL`: Cohere Rerank, a Cohere deployment in Microsoft Foundry, or bge-reranker on vLLM). Default `GB_RETRIEVE_RERANK=off`; top `GB_RETRIEVE_RERANK_CANDIDATES` (50) merged chunks are judged; if the reranker fails the fused order is kept |
+| Judge (optional) | One reranker scores index **and** graph chunks against the question on one scale, then decides the order: `rerank: semantic` (Azure semantic ranker over the merged chunk ids, 0–4) or `rerank: cohere` (any `/rerank` endpoint in `GB_RERANK_URL` / `GB_RERANK_MODEL`: Cohere Rerank, a Cohere deployment in Microsoft Foundry, or bge-reranker on vLLM). Default `GB_RETRIEVE_RERANK=auto`: Cohere as soon as `GB_RERANK_URL` + `GB_RERANK_MODEL` are set, otherwise off; top `GB_RETRIEVE_RERANK_CANDIDATES` (50) merged chunks are judged; if the reranker fails the fused order is kept |
 
 Every response has `stats.compare`: for chunks found by the Azure index only, the graph only, or both, how many were
 candidates, how many made the results and their average reranker score. That is the per-question answer to "which side
@@ -707,7 +711,9 @@ All settings are environment variables named `GB_*`. Put them in `.env`; see `.e
 | `GB_GRAPH_BACKEND=cosmos` + `GB_COSMOS_*` | | Azure Cosmos DB for Apache Gremlin: `GB_COSMOS_GREMLIN_HOST`, `GB_COSMOS_KEY`, `GB_COSMOS_DATABASE`, `GB_COSMOS_GRAPHS` (workspace → graph container) |
 | `GB_RAG_SOURCES_FILE` | `config/rag-sources.yaml` | Existing Azure AI Search / OpenSearch indexes to import (section 6) |
 | `GB_FUSION_INDEX_WEIGHT` / `GB_FUSION_GRAPH_WEIGHT` | `1.0` / `1.0` | RRF weights of index hits vs graph-supporting chunks in `/graph/context` (tune with `rag eval`) |
-| `GB_RERANK_URL` / `GB_RERANK_MODEL` / `GB_RERANK_API_KEY` | | Optional cross-encoder rerank of the fused chunks (`/rerank` API: vLLM, Cohere, Foundry) |
+| `GB_RERANK_URL` / `GB_RERANK_MODEL` / `GB_RERANK_API_KEY` | | Reranker (`/rerank` API): Cohere Rerank v3.5 on Azure AI Foundry (Target URL; `/v2/rerank` is added), the Cohere API, or bge-reranker on vLLM |
+| `GB_RETRIEVE_RERANK` / `GB_RETRIEVE_RERANK_CANDIDATES` | `auto` / `50` | Final judge in `rag retrieve`: `auto` (Cohere when configured), `off`, `semantic` (Azure semantic ranker on the merged ids), `cohere` |
+| `GB_COSMOS_CONCURRENCY` / `GB_COSMOS_PK_LOOKUPS` | `8` / `true` | Parallel Cosmos requests (bulk writes); single-vertex reads and writes carry the partition key |
 | `GB_ENTITY_SEARCH` | `db` | `azure_search` moves entity search (BM25 + vector + RRF) to an Azure AI Search index (`GB_ENTITY_SEARCH_ENDPOINT`) for millions of entities |
 | `GB_SOURCES` | `{}` | Named database connections for the Data tab, JSON: `{"core": "postgresql+psycopg://user:pass@host/db"}`. Passwords stay here, never in the app DB |
 | `GB_OPENMETADATA_URL` / `GB_OPENMETADATA_TOKEN` | | OpenMetadata server and bot JWT, used to read schemas with glossary terms and PII tags |
@@ -858,6 +864,9 @@ CI (GitHub Actions) runs the backend tests (including graph-store contract tests
 | Cosmos DB Gremlin | Adapter tested against a fake that speaks Cosmos' JSON shape; run `rag cosmos-check` against your account before the first big load |
 | Scanned PDFs | Add OCR (Textract / Tesseract) |
 | PLM ontologies | Starter core PLM ontology + per-product extensions; importers for the Teamcenter BMIDE data model and OSLC (Polarion) |
+| Docs hierarchy in the graph | Composite keys for metadata entities, so Chapter (book + chapter) and Release (product + version) become nodes |
+| Keyless Cosmos / PostgreSQL | Entra token auth for Cosmos Gremlin (after a driver spike) and PostgreSQL, removing the last two secrets |
+| Retrieval at scale | Per-index embedding model in the catalog (if indexes use different models); RU per element in job stats; Terraform private networking (private endpoints, DNS, internal Container Apps) |
 | Very large views | Server-side precomputed layouts for whole-graph views beyond 100k nodes (the WebGL view lays out in the browser) |
 
 ---
