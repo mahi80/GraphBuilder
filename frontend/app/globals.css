@@ -232,3 +232,9 @@ a.button.disabled { opacity: .5; pointer-events: auto; cursor: not-allowed; }
 .preflight li .pf-mark { display: inline-block; width: 18px; font-weight: 700; color: var(--ok); }
 .preflight li.pf-warn .pf-mark { color: var(--warn); } .preflight li.pf-fail .pf-mark { color: var(--danger); }
 .preflight li b { margin-right: 6px; }
+
+.ret-out { margin-top: 8px; }
+.ret-row { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; background: var(--card); }
+.ret-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cid { white-space: nowrap; margin-right: 4px; padding: 0 4px; border-radius: 4px; background: rgba(127,127,127,.12); font-size: 11px; }
+.cid.hit { background: rgba(47,85,151,.22); font-weight: 600; }

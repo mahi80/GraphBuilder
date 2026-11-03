@@ -170,6 +170,9 @@ class SourcesFile(BaseModel):
     library: str = ""                   # or an open-library pack id, e.g. iof-core
     seed: str = ""                      # or a seed name, e.g. bfsi
     indexes: list[SourceDef] = Field(default_factory=list)
+    # Retrieval (rag retrieve / POST /api/rag/retrieve)
+    aliases: dict[str, list[str]] = Field(default_factory=dict)   # product -> other names, e.g. {Teamcenter: [TC]}
+    query_filter: str = ""              # OData filter added to every retrieval query, e.g. "access ne 'internal'"
 
     def get(self, name: str) -> SourceDef:
         for s in self.indexes:

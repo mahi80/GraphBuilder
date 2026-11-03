@@ -18,6 +18,7 @@ from .llm import get_llm
 from .ontology import service as onto_svc
 from .rag.context import ContextFact, ContextRequest, ContextResponse, graph_context
 from .rag.importer import estimate, queue_extraction, scoped_chunks
+from .rag.retrieve import RetrieveError, RetrieveRequest, RetrieveResponse, Scope, resolve_scope, retrieve
 
 router = APIRouter(prefix="/api", tags=["rag"])
 
@@ -125,6 +126,27 @@ def rag_extract(body: ExtractIn, ws: str = Depends(workspace), s: Session = Depe
     audit(s, ws, p.sub, "rag.extract", "workspace", ws, chunks=total, jobs=n, **body.model_dump())
     return {"jobs": n, "chunks": total,
             "already_extracted": s.scalar(select(func.count()).select_from(ChunkRun).where(ChunkRun.workspace_id == ws))}
+
+
+@router.post("/rag/retrieve", response_model=RetrieveResponse)
+def rag_retrieve(body: RetrieveRequest, s: Session = Depends(get_session), store: GraphStore = Depends(store_dep),
+                 _: Principal = Depends(require("viewer"))):
+    """Retrieval only: question (+ optional product / version) -> best-matching chunks, grouped by parent topic,
+    from the right index(es) and the graph. Nothing is generated."""
+    try:
+        return retrieve(_cfg(), body, session=s, store=store, llm=get_llm())
+    except RetrieveError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@router.get("/rag/scope", response_model=Scope)
+def rag_scope(question: str = Query(..., min_length=1), product: str | None = None, version: str | None = None,
+              _: Principal = Depends(require("viewer"))):
+    """Which index(es) a question would be searched in, and why."""
+    try:
+        return resolve_scope(_cfg(), question, product, version)
+    except RetrieveError as e:
+        raise HTTPException(400, str(e)) from e
 
 
 @router.post("/workspaces/{ws}/graph/context", response_model=ContextResponse)

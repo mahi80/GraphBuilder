@@ -1,0 +1,463 @@
+"""Retrieval only: a question -> the chunks that best match it, from the right product/version index and the graph.
+
+1 scope   product + version from the request, or detected in the question (catalog products, aliases, versions);
+          no version -> latest; a version that is not indexed -> nearest older one. Up to `max_targets` indexes
+          (version comparisons, cross-product questions).
+2 search  hybrid search on each target index: BM25 + the index's OWN vectors (+ semantic ranker), filtered by scope.
+3 graph   graph context with the hit chunk ids -> verified facts and the chunks that support them (strict scope).
+4 fuse    weighted RRF of each index's order and the graph's order (GB_FUSION_INDEX_WEIGHT / _GRAPH_WEIGHT).
+5 group   by parent topic; siblings fetched and put in chunk order; the hit chunks +- `window` neighbours, or the
+          whole topic when it is short. At most `max_per_book` results from one book in the top k.
+
+Nothing is generated: the response is a ranked list (chunk ids, parent id, breadcrumb, url, text, facts, reasons).
+Azure AI Search and JSONL sources are supported (JSONL: BM25 over the file, for pilots and tests).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+import httpx
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..db import ExternalChunk, Workspace
+from ..retrieval import bm25, rrf, tokens
+from .sources import FieldMap, SourceDef, SourcesFile, _breadcrumb, _odata_str, _str, _Token, _values, meta_map
+
+log = logging.getLogger(__name__)
+_token = _Token()
+
+
+class RetrieveError(ValueError):
+    pass
+
+
+# ── models ──────────────────────────────────────────────────────────────────
+class Target(BaseModel):
+    index: str
+    product: str = ""
+    version: str = ""
+    workspace: str = ""
+
+
+class Scope(BaseModel):
+    targets: list[Target] = Field(default_factory=list)
+    detected: dict[str, list[str]] = Field(default_factory=dict)   # what was found in the question
+    notes: list[str] = Field(default_factory=list)
+    ambiguous: bool = False
+    candidates: list[str] = Field(default_factory=list)            # products to choose from when ambiguous
+
+
+class RetrieveRequest(BaseModel):
+    question: str = Field(min_length=1)
+    product: str | None = None
+    version: str | None = None
+    indexes: list[str] = Field(default_factory=list, description="explicit index names (skip scope detection)")
+    k: int = Field(8, ge=1, le=50, description="results (parent topics) to return")
+    k_index: int = Field(50, ge=1, le=100, description="hits per index from hybrid search")
+    window: int = Field(1, ge=0, le=5, description="neighbour chunks kept around each hit")
+    whole_topic_max: int = Field(4, ge=0, le=50, description="return the whole topic when it has <= N chunks")
+    max_per_book: int = Field(2, ge=0, le=50, description="0 = no cap")
+    max_targets: int = Field(3, ge=1, le=10)
+    use_graph: bool = True
+    include_text: bool = True
+
+
+class Result(BaseModel):
+    rank: int
+    score: float
+    reasons: list[str]
+    index: str
+    product: str = ""
+    version: str = ""
+    workspace: str = ""
+    parent_id: str = ""
+    chunk_ids: list[str]
+    hit_chunk_ids: list[str]
+    breadcrumb: str = ""
+    title: str = ""
+    url: str = ""
+    text: str = ""
+    facts: list[str] = Field(default_factory=list)
+
+
+class RetrieveResponse(BaseModel):
+    scope: Scope
+    results: list[Result]
+    stats: dict[str, Any]
+
+
+# ── scope ───────────────────────────────────────────────────────────────────
+def natural_key(v: str) -> list[tuple[int, Any]]:
+    """'2406' < '2412', 'v14.1' < 'v14.10', 'c2' < 'c10' (numbers compare as numbers)."""
+    return [(0, int(x)) if x.isdigit() else (1, x) for x in re.findall(r"\d+|[a-z]+", str(v).lower())]
+
+
+def _mentions(text: str, name: str) -> bool:
+    return bool(name) and re.search(rf"(?<![a-z0-9]){re.escape(name.lower())}(?![a-z0-9])", text) is not None
+
+
+def resolve_scope(cfg: SourcesFile, question: str, product: str | None = None, version: str | None = None,
+                  indexes: list[str] | None = None, max_targets: int = 3) -> Scope:
+    enabled = [x for x in cfg.indexes if x.enabled]
+    if indexes:
+        try:
+            srcs = [cfg.get(n) for n in indexes]
+        except KeyError as e:
+            raise RetrieveError(str(e)) from e
+        return Scope(targets=[Target(index=x.name, product=x.product, version=x.version, workspace=x.ws)
+                              for x in srcs[:max_targets]])
+    products = sorted({x.product for x in enabled if x.product})
+    lookup = {p.lower(): p for p in products}
+    for p, al in cfg.aliases.items():
+        for a in al:
+            lookup.setdefault(a.lower(), p)
+    q = question.lower()
+    scope = Scope()
+    if product:
+        p = lookup.get(product.lower())
+        if p is None:
+            raise RetrieveError(f"unknown product '{product}' (catalog: {', '.join(products) or 'none'})")
+        chosen = [p]
+    else:
+        chosen = list(dict.fromkeys(p for name, p in sorted(lookup.items(), key=lambda kv: -len(kv[0]))
+                                    if _mentions(q, name)))
+        if chosen:
+            scope.detected["product"] = chosen
+    if not chosen:
+        if len(products) == 1:
+            chosen = products
+        elif not products:                        # catalog without products: every enabled index
+            return Scope(targets=[Target(index=x.name, workspace=x.ws) for x in enabled[:max_targets]])
+        else:
+            return Scope(ambiguous=True, candidates=products,
+                         notes=["no product in the question: pass `product` (or name it in the question)"])
+    for p in chosen:
+        idx = [x for x in enabled if x.product == p]
+        versions = sorted({x.version for x in idx}, key=natural_key)
+        if version:
+            vs = [version] if version in versions else []
+            if not vs:
+                older = [v for v in versions if natural_key(v) <= natural_key(version)]
+                if older:
+                    vs = [older[-1]]
+                    scope.notes.append(f"{p} {version} is not indexed: using {older[-1]}")
+                else:
+                    scope.notes.append(f"{p} {version} is not indexed and there is no older version")
+        else:
+            found = [v for v in versions if v and _mentions(q, v)]
+            if found:
+                scope.detected.setdefault("version", []).extend(found)
+            vs = found or versions[-1:]
+            if not found and versions and versions[-1]:
+                scope.notes.append(f"no {p} version given: using the latest ({versions[-1]})")
+        for v in vs:
+            scope.targets += [Target(index=x.name, product=p, version=v, workspace=x.ws)
+                              for x in idx if x.version == v]
+    if len(scope.targets) > max_targets:
+        scope.notes.append(f"{len(scope.targets)} indexes matched: searching the first {max_targets}")
+        scope.targets = scope.targets[:max_targets]
+    return scope
+
+
+# ── index access (Azure AI Search, JSONL) ───────────────────────────────────
+def _fields(cfg: SourcesFile, src: SourceDef) -> FieldMap:
+    return src.fields or cfg.fields
+
+
+def _select(cfg: SourcesFile, src: SourceDef) -> list[str]:
+    f = _fields(cfg, src)
+    mm = meta_map(cfg, src)
+    return list(dict.fromkeys(f.select() + (list(mm.skip_if) if mm else [])))
+
+
+def _skipped(doc: dict[str, Any], cfg: SourcesFile, src: SourceDef) -> bool:
+    mm = meta_map(cfg, src)
+    return bool(mm) and any(set(_values(doc.get(fld))) & set(bad) for fld, bad in mm.skip_if.items())
+
+
+def _scope_filters(cfg: SourcesFile, src: SourceDef, t: Target) -> list[str]:
+    f = _fields(cfg, src)
+    out = [x for x in (src.filter, cfg.query_filter) if x]
+    for fld, val in ((f.product, t.product), (f.version, t.version)):
+        if fld and val:
+            out.append(f"{fld} eq {_odata_str(val)}")
+    return out
+
+
+def _and(filters: list[str]) -> str:
+    return " and ".join(f"({x})" for x in filters if x)
+
+
+class Index:
+    """One target index: hybrid search, siblings of a parent, documents by id."""
+
+    def __init__(self, cfg: SourcesFile, src: SourceDef, target: Target, client: httpx.Client | None = None,
+                 session: Session | None = None):
+        if src.opensearch_index:
+            raise RetrieveError(f"{src.name}: retrieve supports Azure AI Search and JSONL sources")
+        self.cfg, self.src, self.t, self.f = cfg, src, target, _fields(cfg, src)
+        self.client, self.s = client, session
+        self.base = _scope_filters(cfg, src, target)
+
+    # Azure plumbing
+    def _post(self, body: dict[str, Any]) -> list[dict[str, Any]]:
+        endpoint = (self.src.endpoint or self.cfg.endpoint).rstrip("/")
+        key = os.environ.get(self.cfg.api_key_env, "") if self.cfg.api_key_env else ""
+        headers = {"api-key": key} if key else _token.header()
+        http = self.client or httpx.Client(timeout=60)
+        r = http.post(f"{endpoint}/indexes/{self.src.index}/docs/search", params={"api-version": self.cfg.api_version},
+                      json=body, headers=headers)
+        r.raise_for_status()
+        return [d for d in r.json().get("value", []) if not _skipped(d, self.cfg, self.src)]
+
+    def _jsonl(self) -> list[dict[str, Any]]:
+        p = Path(self.src.jsonl)
+        docs = _load_jsonl(str(p), p.stat().st_mtime)
+        f, t = self.f, self.t
+        return [d for d in docs if not _skipped(d, self.cfg, self.src)
+                and (not f.product or not t.product or _str(d.get(f.product)) == t.product)
+                and (not f.version or not t.version or _str(d.get(f.version)) == t.version)]
+
+    def search(self, question: str, k: int, qvec: list[float] | None) -> list[tuple[dict[str, Any], float]]:
+        if self.src.jsonl:
+            docs = {str(i): d for i, d in enumerate(self._jsonl())}
+            toks = {i: tokens(f"{_str(d.get(self.f.title))} {_str(d.get(self.f.text))}") for i, d in docs.items()}
+            sc = bm25(tokens(question), toks)
+            top = sorted((x for x in sc.items() if x[1] > 0), key=lambda x: -x[1])[:k]
+            return [(docs[i], s) for i, s in top]
+        body: dict[str, Any] = {"search": question, "top": k, "select": ",".join(_select(self.cfg, self.src))}
+        if self.base:
+            body["filter"] = _and(self.base)
+        if self.src.vector_field and (self.src.vectorizer or qvec):
+            vq: dict[str, Any] = {"k": k, "fields": self.src.vector_field}
+            vq.update({"kind": "text", "text": question} if self.src.vectorizer else {"kind": "vector", "vector": qvec})
+            body["vectorQueries"] = [vq]
+            body["vectorFilterMode"] = "preFilter"
+        if self.src.semantic_config:
+            body.update({"queryType": "semantic", "semanticConfiguration": self.src.semantic_config})
+        return [(d, float(d.get("@search.rerankerScore") or d.get("@search.score") or 0)) for d in self._post(body)]
+
+    def by_ids(self, ids: list[str]) -> list[dict[str, Any]]:
+        ids = [i for i in dict.fromkeys(ids) if i]
+        if not ids:
+            return []
+        if self.src.jsonl:
+            want = set(ids)
+            return [d for d in self._jsonl() if _str(d.get(self.f.id)) in want]
+        out: list[dict[str, Any]] = []
+        for i in range(0, len(ids), 100):
+            part = ids[i:i + 100]
+            flt = f"search.in({self.f.id}, {_odata_str('|'.join(part))}, '|')"
+            out += self._post({"search": "*", "filter": _and([*self.base, flt]), "top": len(part),
+                               "select": ",".join(_select(self.cfg, self.src))})
+        return out
+
+    def siblings(self, parent: str) -> list[dict[str, Any]]:
+        """All chunks of one parent topic, in chunk order."""
+        if not parent or not self.f.parent:
+            return []
+        if self.src.jsonl:
+            docs = [d for d in self._jsonl() if _str(d.get(self.f.parent)) == parent]
+        else:
+            try:
+                docs = self._post({"search": "*", "top": 200, "select": ",".join(_select(self.cfg, self.src)),
+                                   "filter": _and([*self.base, f"{self.f.parent} eq {_odata_str(parent)}"])})
+            except httpx.HTTPStatusError as e:      # parent field not filterable: use the imported parent map
+                if e.response.status_code != 400 or self.s is None:
+                    raise
+                ids = list(self.s.scalars(select(ExternalChunk.external_id).where(
+                    ExternalChunk.source == self.src.name, ExternalChunk.parent_id == parent,
+                    ExternalChunk.status == "active")))
+                docs = self.by_ids(ids)
+        return sorted(docs, key=lambda d: natural_key(_str(d.get(self.f.id))))
+
+
+@lru_cache(maxsize=16)
+def _load_jsonl(path: str, mtime: float) -> list[dict[str, Any]]:
+    with open(path, encoding="utf-8") as fh:
+        return [json.loads(ln) for ln in fh if ln.strip()]
+
+
+# ── retrieve ────────────────────────────────────────────────────────────────
+def _qvec(llm, question: str, srcs: list[SourceDef], stats: dict[str, Any]) -> list[float] | None:
+    if llm is None or not any(x.vector_field and not x.vectorizer and not x.jsonl for x in srcs):
+        return None
+    try:
+        got = llm.embed([question])       # must be the model the indexes were embedded with
+        return got[0] if got else None
+    except Exception as e:                 # embedding outage: keyword + semantic ranking still work
+        stats["notes"].append(f"query embedding failed ({type(e).__name__}): keyword search only")
+        return None
+
+
+def retrieve(cfg: SourcesFile, req: RetrieveRequest, *, session: Session | None = None, store=None, llm=None,
+             client: httpx.Client | None = None) -> RetrieveResponse:
+    from ..config import get_settings
+
+    st = get_settings()
+    t0 = time.monotonic()
+    stats: dict[str, Any] = {"notes": [], "ms": {}}
+    scope = resolve_scope(cfg, req.question, req.product, req.version, req.indexes, req.max_targets)
+    stats["ms"]["scope"] = round((time.monotonic() - t0) * 1000)
+    if not scope.targets:
+        return RetrieveResponse(scope=scope, results=[], stats=stats)
+
+    targets = [(t, cfg.get(t.index)) for t in scope.targets]
+    idx = {t.index: Index(cfg, src, t, client, session) for t, src in targets}
+    qvec = _qvec(llm, req.question, [src for _, src in targets], stats)
+
+    # 2 hybrid search per index
+    t1 = time.monotonic()
+    docs: dict[tuple[str, str], dict[str, Any]] = {}
+    lists: list[list[tuple[str, str]]] = []
+    weights: list[float] = []
+    for t, _src in targets:
+        f = idx[t.index].f
+        hits = idx[t.index].search(req.question, req.k_index, qvec)
+        ranked = []
+        for d, _ in hits:
+            key = (t.index, _str(d.get(f.id)))
+            if key[1]:
+                docs.setdefault(key, d)
+                ranked.append(key)
+        lists.append(ranked)
+        weights.append(st.fusion_index_weight)
+    stats["index_hits"] = sum(len(x) for x in lists)
+    stats["ms"]["search"] = round((time.monotonic() - t1) * 1000)
+
+    # 3 graph: facts + chunks that support them
+    t2 = time.monotonic()
+    facts_of: dict[tuple[str, str], list[str]] = {}
+    graph_keys: set[tuple[str, str]] = set()
+    stats["facts"] = 0
+    if req.use_graph and session is not None and store is not None:
+        from .context import ContextRequest, graph_context
+
+        by_ws: dict[str, list[Target]] = {}
+        for t, _ in targets:
+            by_ws.setdefault(t.workspace, []).append(t)
+        for ws, ts in by_ws.items():
+            if session.get(Workspace, ws) is None:
+                stats["notes"].append(f"workspace {ws} not built yet: index results only")
+                continue
+            names = {t.index for t in ts}
+            for t in ts:
+                given = [f"{i}:{c}" for lst in lists for (i, c) in lst[:20] if i == t.index]
+                try:
+                    ctx = graph_context(session, store, llm, ws, ContextRequest(
+                        question=req.question, chunk_ids=given, product=t.product or None, version=t.version or None,
+                        strict_scope=True, index_search=False, max_chunks=min(50, req.k * 3), max_facts=40))
+                except Exception as e:     # graph outage must not break retrieval
+                    stats["notes"].append(f"graph context failed for {ws} ({type(e).__name__})")
+                    continue
+                stats["facts"] += len(ctx.facts)
+                for fact in ctx.facts:
+                    for c in fact.chunks:
+                        facts_of.setdefault((c.index, c.chunk_id), []).append(fact.text)
+                ranked = [(c.index, c.chunk_id) for c in ctx.chunks if c.index in names]
+                graph_keys.update(ranked)
+                lists.append(ranked)
+                weights.append(st.fusion_graph_weight)
+    stats["ms"]["graph"] = round((time.monotonic() - t2) * 1000)
+
+    # 4 fuse
+    fused = rrf([[f"{i}\x1f{c}" for i, c in lst] for lst in lists], weights=weights)
+    order = sorted(fused.items(), key=lambda kv: -kv[1])
+    index_keys = {k for lst in lists[:len(targets)] for k in lst}
+
+    # parents for chunks that came only from the graph (no search document yet)
+    missing: dict[str, list[str]] = {}
+    for key, _ in order:
+        i, c = key.split("\x1f", 1)
+        if (i, c) not in docs:
+            missing.setdefault(i, []).append(c)
+    for i, ids in missing.items():
+        for d in idx[i].by_ids(ids[:200]):
+            docs.setdefault((i, _str(d.get(idx[i].f.id))), d)
+
+    # 5 group by parent, cap per book
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    for key, score in order:
+        i, c = key.split("\x1f", 1)
+        d = docs.get((i, c))
+        if d is None:
+            continue
+        f = idx[i].f
+        parent = _str(d.get(f.parent)) if f.parent else ""
+        g = groups.setdefault((i, parent or f"\x00{c}"), {"index": i, "parent": parent, "score": score, "hits": [],
+                                                           "reasons": set(), "doc": d})
+        g["hits"].append(c)
+        if (i, c) in index_keys:
+            g["reasons"].add("index")
+            g.setdefault("index_hits", []).append(c)
+        if (i, c) in graph_keys:
+            g["reasons"].add("graph")
+    ranked_groups = list(groups.values())
+    chosen, overflow, per_book = [], [], {}
+    for g in ranked_groups:
+        book = _breadcrumb(g["doc"], idx[g["index"]].f).split(" > ")[0]
+        if req.max_per_book and book and per_book.get(book, 0) >= req.max_per_book:
+            overflow.append(g)
+            continue
+        per_book[book] = per_book.get(book, 0) + 1
+        chosen.append(g)
+        if len(chosen) >= req.k:
+            break
+    chosen += overflow[: req.k - len(chosen)]
+
+    # expand each parent to its sibling window
+    t3 = time.monotonic()
+
+    def expand(g: dict[str, Any]) -> list[dict[str, Any]]:
+        if not req.include_text and req.window == 0:
+            return []
+        try:
+            return idx[g["index"]].siblings(g["parent"]) if g["parent"] else []
+        except Exception as e:
+            stats["notes"].append(f"sibling fetch failed for {g['index']} ({type(e).__name__})")
+            return []
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        sibs = list(pool.map(expand, chosen))
+    stats["ms"]["expand"] = round((time.monotonic() - t3) * 1000)
+
+    results: list[Result] = []
+    tmap = {t.index: t for t, _ in targets}
+    for n, (g, sib) in enumerate(zip(chosen, sibs, strict=True), start=1):
+        f = idx[g["index"]].f
+        hits = g.get("index_hits") or g["hits"]       # window around what search found; graph-only otherwise
+        if sib:
+            ids = [_str(d.get(f.id)) for d in sib]
+            pos = [ids.index(h) for h in hits if h in ids]
+            if len(sib) <= req.whole_topic_max or not pos:
+                keep = list(range(len(sib)))
+            else:
+                keep = sorted({j for p in pos for j in range(p - req.window, p + req.window + 1) if 0 <= j < len(sib)})
+            parts = [sib[j] for j in keep]
+        else:
+            parts = sorted([docs[(g["index"], h)] for h in hits if (g["index"], h) in docs],
+                           key=lambda d: natural_key(_str(d.get(f.id))))
+        head = parts[0] if parts else g["doc"]
+        t = tmap[g["index"]]
+        chunk_ids = [_str(d.get(f.id)) for d in parts]
+        facts = list(dict.fromkeys(x for h in g["hits"] for x in facts_of.get((g["index"], h), [])))
+        results.append(Result(
+            rank=n, score=round(g["score"], 5), reasons=sorted(g["reasons"]), index=g["index"], product=t.product,
+            version=t.version, workspace=t.workspace, parent_id=g["parent"], chunk_ids=chunk_ids,
+            hit_chunk_ids=[h for h in hits if h in chunk_ids] or hits, breadcrumb=_breadcrumb(head, f),
+            title=_str(head.get(f.title)) if f.title else "", url=_str(head.get(f.url)) if f.url else "",
+            text="\n\n".join(_str(d.get(f.text)) for d in parts) if req.include_text else "", facts=facts[:10]))
+    stats["results"] = len(results)
+    stats["ms"]["total"] = round((time.monotonic() - t0) * 1000)
+    return RetrieveResponse(scope=scope, results=results, stats=stats)

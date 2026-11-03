@@ -47,6 +47,10 @@ metadata:
   skip_if: {access: [internal]}        # chunks with these values are not imported at all (adjust to your values)
   review: false                        # true: metadata facts wait in the review queue instead
 
+# Retrieval (rag retrieve / POST /api/rag/retrieve)
+aliases: {Teamcenter: [TC], Solid Edge: [SE]}   # other names users type for a product
+query_filter: "access ne 'internal'"             # added to every retrieval query (match your access field)
+
 ontology_from: plm-master              # optional: shared core PLM ontology; the mapping adds what is missing
 
 # One graph (workspace) per product line, all versions inside it.
@@ -56,6 +60,7 @@ indexes:
     version: "2027"
     workspace: solid-edge
     vector_field: embedding            # reuse the index's own vectors for hybrid search at query time
+    semantic_config: default           # the index's semantic ranker configuration (optional)
   # - index: techdocs_designcenter_solid_edge_2026_index
   #   product: Solid Edge
   #   version: "2026"

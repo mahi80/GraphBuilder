@@ -507,6 +507,25 @@ python -m graphbuilder.cli rag index-entities --ws teamcenter       # entity ind
 ```
 Workers do the extraction: `docker compose up -d --scale worker=8` (or more Container Apps worker replicas). Every step is resumable: synced chunks are skipped unless their text changed, extracted chunks are recorded, and re-running a job continues where it stopped.
 
+**Retrieval only (no generation).** One call returns the chunks that best match a question, from the right
+product / version index and the graph, grouped by parent topic. No LLM writes anything:
+```bash
+python -m graphbuilder.cli rag retrieve -q "how do I create a hole in Solid Edge 2027" --k 8
+curl -X POST $GB/api/rag/retrieve -d '{"question": "how do I create a hole", "product": "Solid Edge"}'
+```
+| Step | What happens |
+|---|---|
+| Scope | `product` / `version` from the request, or detected in the question (catalog products, `aliases:`, versions). No version → latest; a version that isn't indexed → nearest older. Comparisons and cross-product questions search up to 3 indexes. No product and several in the catalog → `ambiguous` with the choices. `GET /api/rag/scope?question=…` shows the decision |
+| Search | Hybrid search per index: BM25 + the index's **own** vectors (`vector_field`, prefiltered by scope) + semantic ranker (`semantic_config`). The question is embedded with `GB_EMBEDDING_MODEL` (same model as the index) unless the index has a vectorizer. `query_filter:` (e.g. `access ne 'internal'`) is added to every query; `skip_if` values are dropped as well |
+| Graph | Graph context with the hit chunk ids, strict scope: facts plus the chunks that support them |
+| Fuse | Weighted RRF of index and graph order (`GB_FUSION_INDEX_WEIGHT`, `GB_FUSION_GRAPH_WEIGHT`) |
+| Group | One result per parent topic (`parents`); siblings fetched and ordered by `chunk_id`; hit ± `window` neighbours, or the whole topic if it has ≤ `whole_topic_max` chunks; at most `max_per_book` results per book. If `parents` isn't filterable in the index, GraphBuilder's own parent → chunk map is used |
+
+Each result: `rank`, `score`, `reasons` (`index`, `graph`), `index`, `product`, `version`, `parent_id`, `chunk_ids`,
+`hit_chunk_ids`, `breadcrumb`, `title`, `url`, `text`, `facts`. The AI Search tab has a **Retrieval tester** for the same
+call. Measure it with `rag eval --retrieve --file eval.jsonl --k 8` (chunk and parent-topic recall / MRR, latency;
+`--no-graph` for the index-only baseline). Every `rag eval` mode now also reports parent-level recall and MRR.
+
 **Calling it from your chatbot**
 ```python
 import httpx

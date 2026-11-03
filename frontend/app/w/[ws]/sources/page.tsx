@@ -19,6 +19,12 @@ type Fact = { id: string; text: string; relation: string; confidence: number; ap
 type Ctx = { entities: { name: string; class_name: string; score: number }[]; facts: Fact[]; chunks: Ref[]; prompt: string;
   stats: Record<string, any> };
 
+type RRes = { rank: number; score: number; reasons: string[]; index: string; product: string; version: string;
+  parent_id: string; chunk_ids: string[]; hit_chunk_ids: string[]; breadcrumb: string; title: string; url: string;
+  text: string; facts: string[] };
+type RResp = { scope: { targets: { index: string; product: string; version: string }[]; notes: string[];
+  ambiguous: boolean; candidates: string[] }; results: RRes[]; stats: { notes: string[]; ms: Record<string, number> } };
+
 type Stats = { graph: { nodes: number; edges: number }; candidates: Record<string, number> };
 type Progress = { jobs: Record<string, number>; candidates: Record<string, number>; auto_approved: number };
 type StepState = 'done' | 'active' | 'todo';
@@ -76,6 +82,11 @@ export default function AiSearchPage() {
   const [prog, setProg] = useState<Progress | null>(null);
   const [live, setLive] = useState<Record<string, Live>>({});
   const [pf, setPf] = useState<Record<string, Pf>>({});
+  const [rq, setRq] = useState('');
+  const [rprod, setRprod] = useState('');
+  const [rver, setRver] = useState('');
+  const [rgraph, setRgraph] = useState(true);
+  const [rres, setRres] = useState<RResp | null>(null);
 
   async function check(name: string) {
     setBusy(`pf:${name}`);
@@ -176,6 +187,19 @@ export default function AiSearchPage() {
         index_search: indexSearch, max_chunks: 6, max_facts: 12 }));
     } catch (e2) { toast(String(e2), 'err'); } finally { setBusy(''); }
   }
+
+  async function doRetrieve(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rq.trim()) return;
+    setBusy('ret');
+    try {
+      setRres(await post<RResp>('/rag/retrieve', { question: rq, product: rprod || null, version: rver || null,
+        use_graph: rgraph, k: 8 }));
+    } catch (e2) { toast(String(e2), 'err'); } finally { setBusy(''); }
+  }
+
+  const products = Array.from(new Set((srcs ?? []).map((s) => s.product).filter(Boolean))).sort();
+  const versions = (srcs ?? []).filter((s) => s.product === rprod).map((s) => s.version).filter(Boolean);
 
   const mine = (srcs ?? []).filter((s) => s.workspace === ws);
   const others = (srcs ?? []).filter((s) => s.workspace !== ws);
@@ -322,7 +346,45 @@ indexes:
             <button className="secondary" disabled={!!busy || !nodes} onClick={pushEntities}>{busy === 'push' ? 'Pushing…' : 'Push entities to AI Search'}</button>)}
           <Link className="button ghost" href={`/w/${ws}/graph`}>Open graph</Link>
         </div>
-        <h4>🤖 Chatbot context tester <span className="muted small">POST /api/workspaces/{ws}/graph/context</span></h4>
+        <h4>🔎 Retrieval tester <span className="muted small">POST /api/rag/retrieve: best-matching chunks, no generation</span></h4>
+        <form onSubmit={doRetrieve} className="toolbar">
+          <input style={{ flex: 1, minWidth: 320 }} placeholder="Ask what a user would ask, e.g. how do I create a hole in Solid Edge 2027" value={rq} onChange={(e) => setRq(e.target.value)} />
+          <select value={rprod} onChange={(e) => { setRprod(e.target.value); setRver(''); }}>
+            <option value="">product: detect</option>
+            {products.map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+          <select value={rver} onChange={(e) => setRver(e.target.value)} disabled={!rprod}>
+            <option value="">version: {rprod ? 'latest / detect' : 'detect'}</option>
+            {versions.map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+          <label className="small"><input type="checkbox" checked={rgraph} onChange={(e) => setRgraph(e.target.checked)} /> fuse graph</label>
+          <button disabled={!!busy}>{busy === 'ret' ? 'Retrieving…' : 'Retrieve'}</button>
+        </form>
+        {rres && (
+          <div className="ret-out">
+            <p className="small">
+              {rres.scope.targets.length
+                ? <>Searched {rres.scope.targets.map((x) => <span key={x.index} className="chip-sm">{x.product} {x.version} · {x.index}</span>)}</>
+                : <b>Choose a product: {rres.scope.candidates.join(', ')}</b>}
+              {' '}<span className="muted">{rres.results.length} results · {rres.stats.ms?.total ?? 0} ms</span>
+            </p>
+            {[...rres.scope.notes, ...(rres.stats.notes ?? [])].map((n) => <p key={n} className="muted small">note: {n}</p>)}
+            {rres.results.map((r) => (
+              <div key={r.index + r.parent_id + r.rank} className="ret-row">
+                <div className="ret-head">
+                  <span className="tag">{r.rank}</span> <b>{r.breadcrumb || r.title}</b>
+                  {r.reasons.map((x) => <span key={x} className={`reason ${x}`}>{x === 'index' ? 'vector/BM25 hit' : 'graph'}</span>)}
+                  <span className="muted small"> score {r.score}</span>
+                </div>
+                <div className="muted small">{r.product} {r.version} · {r.index} · parent <code>{r.parent_id || '-'}</code> · chunks{' '}
+                  {r.chunk_ids.map((c) => <code key={c} className={r.hit_chunk_ids.includes(c) ? 'cid hit' : 'cid'}>{c}</code>)}
+                  {r.url && <> · <a href={r.url} target="_blank" rel="noreferrer">source</a></>}</div>
+                {r.facts.length > 0 && <div className="small">{r.facts.slice(0, 3).map((f) => <div key={f} className="fact-row">{f}</div>)}</div>}
+                {r.text && <details><summary className="small">text ({r.chunk_ids.length} chunk{r.chunk_ids.length > 1 ? 's' : ''})</summary><pre className="prompt-pre">{r.text}</pre></details>}
+              </div>))}
+          </div>)}
+
+        <details style={{ marginTop: 14 }}><summary><b>Graph context tester</b> <span className="muted small">POST /api/workspaces/{ws}/graph/context (facts + chunk refs)</span></summary>
         <form onSubmit={ask} className="toolbar">
           <input style={{ flex: 1, minWidth: 320 }} placeholder="Ask what a user would ask your chatbot…" value={q} onChange={(e) => setQ(e.target.value)} />
           <select value={scope} onChange={(e) => setScope(e.target.value)}>
@@ -355,6 +417,7 @@ indexes:
               {showPrompt && <pre className="prompt-pre">{ctx.prompt || '(empty)'}</pre>}
             </div>
           </div>)}
+        </details>
       </Step>
     </div>
   );

@@ -367,6 +367,51 @@ def cmd_rag(a) -> None:  # noqa: C901 - small dispatcher
         for r in results:
             print(json.dumps(r))
         return
+    if a.action == "retrieve" or (a.action == "eval" and a.retrieve):
+        from .graph import get_graph_store
+        from .llm import get_llm
+        from .rag.retrieve import RetrieveError, RetrieveRequest, retrieve
+
+        cfg = sources()
+        if a.action == "eval":
+            from .rag.evaluate import EvalItem, run_retrieve_eval
+
+            if not a.file:
+                sys.exit("usage: rag eval --retrieve --file eval.jsonl [--k 8] [--no-graph]")
+            items = [EvalItem(**json.loads(ln)) for ln in Path(a.file).read_text().splitlines() if ln.strip()]
+            with session_scope() as s:
+                res = run_retrieve_eval(s, get_graph_store(), get_llm(), cfg, items, k=a.k, use_graph=not a.no_graph)
+            print(json.dumps(res, indent=1) if a.json else
+                  f"{res['questions']} questions, k={res['k']}, {res['mode']}\n" +
+                  "  ".join(f"{k} {v}" for k, v in res["results"].items()))
+            return
+        if not a.question:
+            sys.exit("usage: rag retrieve -q QUESTION [--product P] [--version V] [--k 8] [--no-graph] [--json]")
+        req = RetrieveRequest(question=a.question, product=a.product[0] if a.product else None,
+                              version=a.version[0] if a.version else None, k=a.k, use_graph=not a.no_graph)
+        try:
+            with session_scope() as s:
+                r = retrieve(cfg, req, session=s, store=get_graph_store(), llm=get_llm())
+        except RetrieveError as e:
+            sys.exit(str(e))
+        if a.json:
+            print(r.model_dump_json(indent=1))
+            return
+        sc = r.scope
+        print("scope: " + (", ".join(f"{t.product} {t.version} ({t.index})".strip() for t in sc.targets) or
+                           f"ambiguous, choose one of: {', '.join(sc.candidates)}"))
+        for note in sc.notes + r.stats.get("notes", []):
+            print(f"  note: {note}")
+        for x in r.results:
+            print(f"\n{x.rank}. [{'+'.join(x.reasons)} {x.score}] {x.breadcrumb or x.title}")
+            print(f"   {x.index}  parent {x.parent_id or '-'}  chunks {', '.join(x.chunk_ids)}  hit {', '.join(x.hit_chunk_ids)}")
+            if x.url:
+                print(f"   {x.url}")
+            for fact in x.facts[:3]:
+                print(f"   fact: {fact}")
+            print("   " + x.text[:300].replace("\n", " ") + ("..." if len(x.text) > 300 else ""))
+        print(f"\n{len(r.results)} results in {r.stats['ms'].get('total', 0)} ms", file=sys.stderr)
+        return
     if not a.ws:
         sys.exit(f"rag {a.action} needs --ws")
     if a.action == "estimate":
@@ -558,7 +603,9 @@ def main(argv: list[str] | None = None) -> None:
 
     p = sub.add_parser("rag", help="existing RAG indexes (Azure AI Search / OpenSearch) -> graph; graph context")
     p.add_argument("action", choices=["list", "preflight", "sync", "estimate", "extract", "context", "index-entities",
-                                      "cosmos-check", "eval"])
+                                      "cosmos-check", "eval", "retrieve"])
+    p.add_argument("--no-graph", action="store_true", help="retrieve/eval: index hits only (no graph fusion)")
+    p.add_argument("--retrieve", action="store_true", help="eval: score the full retrieval path (rag retrieve)")
     p.add_argument("--sample", type=int, default=5, help="preflight: documents to read per index")
     p.add_argument("--json", action="store_true", help="preflight: machine-readable output")
     p.add_argument("--file")

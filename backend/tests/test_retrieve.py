@@ -1,0 +1,216 @@
+"""Retrieval only: scope detection, hybrid search per index, graph fusion, parent grouping and sibling windows,
+Azure request shape (filters, own vectors, semantic ranker, parent fallback), API, and retrieval eval metrics."""
+
+import json
+
+import httpx
+import pytest
+
+from graphbuilder.db import session_scope
+from graphbuilder.graph import get_graph_store
+from graphbuilder.rag.evaluate import EvalItem, parent_score, run_retrieve_eval
+from graphbuilder.rag.importer import sync_source
+from graphbuilder.rag.retrieve import RetrieveError, RetrieveRequest, natural_key, resolve_scope, retrieve
+from graphbuilder.rag.sources import SourcesFile
+
+FIELDS = {"id": "chunk_id", "text": "content", "parent": "parents", "url": "url", "title": "title",
+          "breadcrumb": ["book_title", "chapter_title", "title"], "product": "product", "version": "version"}
+META = {
+    "entities": [{"field": "application", "class": "Application"}, {"field": "command_context", "class": "Command"},
+                 {"field": "product", "class": "Product"}],
+    "topic": {"id": "parents", "name": "title", "type": "topic_type"},
+    "relations": [{"from": "command_context", "relation": "availableIn", "to": "application"},
+                  {"from": "topic", "relation": "usesCommand", "to": "command_context"},
+                  {"from": "application", "relation": "partOf", "to": "product"}],
+    "skip_if": {"access": ["internal"]},
+}
+
+
+def doc(cid, parent, title, text, cmd, version="2027", book="Part Modeling Guide", access="public"):
+    return {"chunk_id": cid, "parents": parent, "title": title, "content": text, "topic_type": "task",
+            "book_title": book, "chapter_title": "Features", "url": f"https://docs/se/{version}/{parent}",
+            "application": ["Part"], "command_context": cmd, "product": "Solid Edge", "version": version,
+            "access": access}
+
+
+SE27 = [
+    doc("h_1", "t-hole", "Create a hole", "Choose Home tab, Solids group, Hole command.", "Hole"),
+    doc("h_2", "t-hole", "Create a hole", "Click the cylindrical face where the hole goes.", "Hole"),
+    doc("h_3", "t-hole", "Create a hole", "Set the hole diameter and depth.", "Hole"),
+    doc("h_4", "t-hole", "Create a hole", "Choose a thread type if needed.", "Hole"),
+    doc("h_5", "t-hole", "Create a hole", "Click Finish to place the hole feature.", "Hole"),
+    doc("e_1", "t-ext", "Extrude a profile", "Extrude adds material along a direction.", "Extrude"),
+    doc("x_1", "t-int", "Internal hole notes", "Internal hole debugging notes.", "Debug", access="internal"),
+]
+SE26 = [doc("h_1", "t-hole", "Create a hole", "Hole command in the 2026 release, click a face.", "Hole",
+            version="2026")]
+TC = [{"chunk_id": "tc_1", "parents": "t-bom", "title": "Load a BOM", "content": "Open the BOM in Structure Manager.",
+       "topic_type": "task", "book_title": "Structure Manager", "chapter_title": "BOM", "url": "https://docs/tc/bom",
+       "application": ["Structure Manager"], "command_context": "Load", "product": "Teamcenter", "version": "2412"}]
+
+
+def _cfg(tmp_path, **extra):
+    files = {}
+    for name, docs in (("se27", SE27), ("se26", SE26), ("tc", TC)):
+        f = tmp_path / f"{name}.jsonl"
+        f.write_text("\n".join(json.dumps(d) for d in docs))
+        files[name] = str(f)
+    return SourcesFile(fields=FIELDS, metadata=META, aliases={"Teamcenter": ["TC"], "Solid Edge": ["SE"]}, indexes=[
+        {"jsonl": files["se27"], "name": "se_2027", "product": "Solid Edge", "version": "2027", "workspace": "se"},
+        {"jsonl": files["se26"], "name": "se_2026", "product": "Solid Edge", "version": "2026", "workspace": "se"},
+        {"jsonl": files["tc"], "name": "tc_2412", "product": "Teamcenter", "version": "2412", "workspace": "tc"},
+    ], **extra)
+
+
+def test_natural_version_order():
+    assert sorted(["2412", "2406", "v14.10", "v14.2"], key=natural_key)[:2] == ["2406", "2412"]
+    assert natural_key("v14.2") < natural_key("v14.10")
+    assert sorted(["h_10", "h_2", "h_1"], key=natural_key) == ["h_1", "h_2", "h_10"]
+
+
+def test_scope_detection(tmp_path):
+    cfg = _cfg(tmp_path)
+    s = resolve_scope(cfg, "How do I create a hole in Solid Edge?")
+    assert [t.index for t in s.targets] == ["se_2027"] and "latest" in s.notes[0]      # no version -> latest
+    s = resolve_scope(cfg, "hole command in SE 2026")
+    assert [t.index for t in s.targets] == ["se_2026"] and s.detected["version"] == ["2026"]
+    s = resolve_scope(cfg, "what changed for holes between Solid Edge 2026 and 2027")
+    assert {t.index for t in s.targets} == {"se_2026", "se_2027"}                         # version comparison
+    s = resolve_scope(cfg, "load a BOM in TC and place a hole in Solid Edge")
+    assert {t.index for t in s.targets} == {"tc_2412", "se_2027"}                         # cross-product
+    s = resolve_scope(cfg, "how do I place a hole?")
+    assert s.ambiguous and not s.targets and set(s.candidates) == {"Solid Edge", "Teamcenter"}
+    s = resolve_scope(cfg, "anything", product="solid edge", version="2030")              # not indexed -> older
+    assert [t.version for t in s.targets] == ["2027"] and "not indexed" in s.notes[0]
+    with pytest.raises(RetrieveError):
+        resolve_scope(cfg, "x", product="NX")
+    assert [t.index for t in resolve_scope(cfg, "x", indexes=["tc_2412"]).targets] == ["tc_2412"]
+
+
+def test_retrieve_groups_by_parent_with_window_and_graph(client, tmp_path):
+    cfg = _cfg(tmp_path)
+    for name, ws in (("se_2027", "se"), ("se_2026", "se")):
+        client.post("/api/workspaces", json={"id": ws, "name": ws})
+        sync_source(ws, cfg, cfg.get(name), "t")
+    req = RetrieveRequest(question="diameter and depth", product="Solid Edge", k=5, window=1, whole_topic_max=2)
+    with session_scope() as s:
+        r = retrieve(cfg, req, session=s, store=get_graph_store(), llm=None)
+    assert [t.index for t in r.scope.targets] == ["se_2027"]
+    top = r.results[0]
+    assert top.parent_id == "t-hole" and top.index == "se_2027" and top.version == "2027"
+    assert "h_3" in top.hit_chunk_ids                                     # the diameter chunk matched
+    assert top.chunk_ids == sorted(top.chunk_ids, key=natural_key)        # chunk order inside the parent
+    assert top.chunk_ids == ["h_2", "h_3", "h_4"] and top.hit_chunk_ids == ["h_3"]   # hit +- 1 neighbour
+    assert top.breadcrumb == "Part Modeling Guide > Features > Create a hole"
+    assert top.url == "https://docs/se/2027/t-hole" and "diameter" in top.text
+    assert top.reasons == ["graph", "index"]                              # also supports graph facts
+    assert any("Hole" in f for f in top.facts)                            # metadata graph fact on the hit chunk
+    assert all(x.index == "se_2027" for x in r.results)                   # strict scope: no 2026 chunks
+    assert not any("x_1" in x.chunk_ids for x in r.results)               # access: internal never returned
+    assert len({x.parent_id for x in r.results}) == len(r.results)        # one result per parent
+
+    whole = RetrieveRequest(question="Solid Edge hole diameter", whole_topic_max=10)
+    with session_scope() as s:
+        r2 = retrieve(cfg, whole, session=s, store=get_graph_store(), llm=None)
+    assert r2.results[0].chunk_ids == ["h_1", "h_2", "h_3", "h_4", "h_5"]  # short topic -> whole topic
+
+    nog = RetrieveRequest(question="Solid Edge hole diameter", use_graph=False)
+    r3 = retrieve(cfg, nog)                                               # no DB / graph: index only
+    assert r3.results and all(x.reasons == ["index"] for x in r3.results) and not r3.results[0].facts
+
+
+def test_retrieve_api_scope_and_ambiguity(client, tmp_path, monkeypatch):
+    cfg = _cfg(tmp_path)
+    monkeypatch.setattr("graphbuilder.api_rag._cfg", lambda: cfg)
+    r = client.post("/api/rag/retrieve", json={"question": "Open the BOM", "product": "TC"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["scope"]["targets"][0]["index"] == "tc_2412" and body["results"][0]["chunk_ids"] == ["tc_1"]
+    assert "workspace tc not built yet" in " ".join(body["stats"]["notes"])
+    amb = client.post("/api/rag/retrieve", json={"question": "how do I place a hole"}).json()
+    assert amb["scope"]["ambiguous"] and amb["results"] == []
+    assert client.post("/api/rag/retrieve", json={"question": "x", "product": "NX"}).status_code == 400
+    sc = client.get("/api/rag/scope", params={"question": "hole in SE 2026"}).json()
+    assert sc["targets"][0]["index"] == "se_2026"
+
+
+def _azure_handler(seen, parent_filterable=True):
+    docs = [doc("a_1", "p1", "Create a hole", "Hole command step one.", "Hole"),
+            doc("a_2", "p1", "Create a hole", "Hole diameter step two.", "Hole"),
+            doc("a_3", "p1", "Create a hole", "Finish step three.", "Hole"),
+            doc("i_1", "p9", "Internal", "Internal hole notes.", "Debug", access="internal")]
+
+    def handler(request: httpx.Request):
+        body = json.loads(request.content)
+        seen.append(body)
+        flt = body.get("filter", "")
+        if "parents eq" in flt:
+            if not parent_filterable:
+                return httpx.Response(400, json={"error": {"message": "parents is not filterable"}})
+            return httpx.Response(200, json={"value": [docs[2], docs[0], docs[1]]})
+        if "search.in(chunk_id" in flt:
+            ids = flt.split("search.in(chunk_id, '")[1].split("'")[0].split("|")
+            return httpx.Response(200, json={"value": [d for d in docs if d["chunk_id"] in ids]})
+        return httpx.Response(200, json={"value": [{**docs[1], "@search.rerankerScore": 3.1},
+                                                   {**docs[3], "@search.rerankerScore": 2.9}]})
+    return handler
+
+
+def _azure_cfg(**over):
+    return SourcesFile(endpoint="https://svc.search.windows.net", fields=FIELDS, metadata=META,
+                       query_filter="access ne 'internal'", indexes=[{
+                           "index": "techdocs_se_2027", "product": "Solid Edge", "version": "2027",
+                           "workspace": "se", "vector_field": "embedding", "semantic_config": "sem", **over}])
+
+
+def test_azure_request_shape(monkeypatch):
+    monkeypatch.setenv("GB_AZURE_SEARCH_KEY", "k")
+    seen: list[dict] = []
+    client = httpx.Client(transport=httpx.MockTransport(_azure_handler(seen)))
+
+    class Emb:
+        def embed(self, texts):
+            return [[0.1, 0.2, 0.3]]
+
+    r = retrieve(_azure_cfg(), RetrieveRequest(question="hole diameter", use_graph=False, window=0,
+                                                 whole_topic_max=0), llm=Emb(), client=client)
+    q = seen[0]
+    assert q["vectorQueries"] == [{"k": 50, "fields": "embedding", "kind": "vector", "vector": [0.1, 0.2, 0.3]}]
+    assert q["vectorFilterMode"] == "preFilter" and q["queryType"] == "semantic" and q["top"] == 50
+    assert "embedding" not in q["select"].split(",") and "access" in q["select"].split(",")
+    assert "(access ne 'internal')" in q["filter"] and "(product eq 'Solid Edge')" in q["filter"]
+    assert "(version eq '2027')" in q["filter"]
+    assert len(r.results) == 1 and r.results[0].chunk_ids == ["a_2"]      # window 0; internal doc dropped
+    assert seen[1]["filter"].endswith("(parents eq 'p1')")                 # sibling fetch, scope filters kept
+
+
+def test_azure_parent_not_filterable_falls_back_to_import_map(client, monkeypatch):
+    from graphbuilder.db import ExternalChunk, Workspace
+
+    monkeypatch.setenv("GB_AZURE_SEARCH_KEY", "k")
+    with session_scope() as s:
+        s.add(Workspace(id="se", name="se", created_by="t"))
+        for cid in ("a_1", "a_2", "a_3"):
+            s.add(ExternalChunk(workspace_id="se", source="techdocs_se_2027", external_id=cid, parent_id="p1",
+                                content_sha=cid, product="Solid Edge", version="2027"))
+    seen: list[dict] = []
+    client_ = httpx.Client(transport=httpx.MockTransport(_azure_handler(seen, parent_filterable=False)))
+    with session_scope() as s:
+        r = retrieve(_azure_cfg(), RetrieveRequest(question="hole diameter", use_graph=False, whole_topic_max=5),
+                     session=s, client=client_)
+    assert r.results[0].chunk_ids == ["a_1", "a_2", "a_3"]
+    assert any("search.in(chunk_id" in b.get("filter", "") for b in seen)
+
+
+def test_retrieve_eval_parent_metrics(client, tmp_path):
+    assert parent_score(["a", "b", "a"], {"b"}, 2) == {"parent_recall": 1.0, "parent_mrr": 0.5}
+    cfg = _cfg(tmp_path)
+    client.post("/api/workspaces", json={"id": "se", "name": "se"})
+    sync_source("se", cfg, cfg.get("se_2027"), "t")
+    items = [EvalItem(question="hole diameter", product="Solid Edge", version="2027", relevant=["se_2027:h_3"]),
+             EvalItem(question="extrude material", product="Solid Edge", relevant=["e_1"])]
+    with session_scope() as s:
+        res = run_retrieve_eval(s, get_graph_store(), None, cfg, items, k=3)
+    m = res["results"]
+    assert res["questions"] == 2 and m["recall"] == 1.0 and m["mrr"] == 1.0
+    assert m["parent_recall"] == 1.0 and m["parent_mrr"] == 1.0
