@@ -146,8 +146,113 @@ def test_techdocs_example_config_loads():
     src = cfg.indexes[0]
     assert cfg.metadata and src.vector_field == "embedding"
     sel = select_fields(cfg, src)
-    for f in ("book_title", "chapter_title", "application", "taskEnvironment", "command_context", "parents",
-              "topic_type", "access"):
+    for f in ("book_title", "chapter_title", "application", "taskEnvironment", "command_context", "topic_id",
+              "topic_type", "access", "book_id"):
         assert f in sel
     ok, _ = required_ontology(cfg.metadata, Ontology())
     assert ok.rel("usesCommand").domain == "Topic" and ok.rel("availableIn").range == "Application"
+
+
+# --- titles first, content fallback (indexes whose metadata fields are empty, e.g. Polarion) -------------------
+
+CONTENT_META = {
+    "entities": [{"field": "application", "class": "Application"},
+                 {"field": "book_title", "class": "Book", "scope": "book_id"},
+                 {"field": "chapter_title", "class": "Chapter", "scope": "book_id"}],
+    "topic": {"id": "topic_id", "name": "title", "type": "topic_type"},
+    "relations": [{"from": "topic", "relation": "inChapter", "to": "chapter_title"},
+                  {"from": "chapter_title", "relation": "inBook", "to": "book_title"}],
+    "content": {"when": "always"},
+}
+
+
+def pdoc(cid, topic, title, ttype, text, book="Admin Help", book_id="b1", chapter="Sign Documents"):
+    return {"chunk_id": cid, "topic_id": topic, "content": text, "title": title, "topic_type": ttype,
+            "book_id": book_id, "book_title": book, "chapter_title": chapter, "url": f"https://docs/pl/{cid}",
+            "parents": f"{book} -> {chapter} -> {title}", "application": [], "taskEnvironment": [],
+            "command_context": "[]", "product": "Polarion", "version": "2612"}
+
+
+PDOCS = [
+    pdoc("t1_chunk_0", "t1", "Regulatory compliance", "concept",
+         "Signatures are compliant with CFR 21 Part 11. Configure the <uicontrol>Mark Approved</uicontrol> action "
+         "and click <uicontrol>Save</uicontrol>. See  Document workflow configuration . Also  Nonexistent topic ."),
+    pdoc("t2_chunk_0", "t2", "Document workflow configuration", "task",
+         "Open <menucascade><uicontrol>Administration</uicontrol><uicontrol>Documents</uicontrol>"
+         "<uicontrol>Workflow</uicontrol></menucascade>. U.S. 21 CFR Part 11 signatures. Set <keyword>Draft</keyword>."),
+    pdoc("t3_chunk_0", "t3", "Install on Windows", "task", "Supports ISO 26262 and ISO 13485:2016 projects.",
+         book="Deployment Guide", book_id="b2", chapter="Installation"),
+    pdoc("t4_chunk_0", "t4", "Install on Linux", "task", "Run the installer.",
+         book="Admin Help", book_id="b1", chapter="Installation"),
+]
+
+
+def _pcfg(tmp_path, **over):
+    f = tmp_path / "pl.jsonl"
+    f.write_text("\n".join(json.dumps(d) for d in PDOCS))
+    fields = {**FIELDS, "parent": "topic_id"}
+    return SourcesFile(fields=fields, metadata={**CONTENT_META, **over}, indexes=[
+        {"jsonl": str(f), "name": "techdocs-polarion-2612", "product": "Polarion", "version": "2612",
+         "workspace": "se"}])
+
+
+def test_content_entities_and_xrefs_when_metadata_is_empty(client, tmp_path):
+    client.post("/api/workspaces", json={"id": "se", "name": "Polarion"})
+    cfg = _pcfg(tmp_path)
+    st = sync_source("se", cfg, cfg.indexes[0], "t")
+    assert st["metadata_errors"] == 0 and st["content_entities"] > 0
+    assert st["xrefs_resolved"] == 1                                      # "Nonexistent topic" matches no title
+
+    names, edges = _graph(client)
+    assert ("Standard", "21 CFR Part 11") in names                        # "CFR 21 Part 11" normalised, one node
+    assert ("Standard", "ISO 13485") in names and ("Standard", "ISO 26262") in names
+    assert ("MenuPath", "Administration > Documents > Workflow") in names
+    assert ("UIElement", "Mark Approved") in names and ("Term", "Draft") in names
+    assert not any(n == "Save" for _, n in names)                         # generic button ignored
+    g = client.get("/api/workspaces/se/graph/export").json()
+    chapters = [n for n in g["nodes"] if n["class_name"] == "Chapter" and n["name"] == "Installation"]
+    assert len(chapters) == 2                                             # same title, two books -> two chapters
+    for e in [("Regulatory compliance", "mentions", "21 CFR Part 11"),
+              ("Document workflow configuration", "mentions", "21 CFR Part 11"),
+              ("Regulatory compliance", "refersTo", "Document workflow configuration"),
+              ("Regulatory compliance", "inChapter", "Sign Documents"), ("Sign Documents", "inBook", "Admin Help")]:
+        assert e in edges, e
+
+    onto = {c["name"]: c for c in client.get("/api/workspaces/se/ontology").json()["ontology"]["classes"]}
+    assert onto["Standard"]["parent"] == "DocEntity" and onto["Concept"]["parent"] == "Topic"
+
+    again = sync_source("se", cfg, cfg.indexes[0], "t")                   # idempotent, xref already known
+    assert again["metadata_relations"] == 0 and again["xrefs_resolved"] == 0
+
+
+def test_no_metadata_mode_skips_chunks_with_metadata(tmp_path):
+    from graphbuilder.rag.metadata import content_entities, xref_texts
+    from graphbuilder.rag.sources import ContentRules
+
+    r = ContentRules(max_per_chunk=2)
+    assert len(content_entities("ISO 26262, ISO 21434, IEC 62304 and <keyword>Draft</keyword>", r)) == 2
+    assert xref_texts("For more, see  Reviewing and Approving Work Items ). And  Tracker .") == [
+        "Reviewing and Approving Work Items", "Tracker"]
+    with pytest.raises(ValueError, match="needs metadata.topic"):
+        MetadataMap(entities=[], content={})
+
+
+def test_seed_tiers_search_titles_first(client, tmp_path):
+    from graphbuilder.db import session_scope as ss
+    from graphbuilder.rag.context import ContextRequest, _seed_entities
+
+    client.post("/api/workspaces", json={"id": "se", "name": "Polarion"})
+    cfg = _pcfg(tmp_path)
+    sync_source("se", cfg, cfg.indexes[0], "t")
+    tiers = [["Concept", "Task", "Topic", "Chapter", "Book"], ["Standard", "UIElement", "Term", "MenuPath"]]
+    req = ContextRequest(question="regulatory compliance for ISO 26262", k_entities=3)
+    with ss() as s:
+        got = [(t, row.class_name, row.name) for t, (row, _) in _seed_entities(s, "se", None, req, tiers)]
+    assert got[0][:2] == (1, "Concept") and got[0][2] == "Regulatory compliance"
+    assert (2, "Standard", "ISO 26262") in got                            # content tier fills the rest
+    req1 = ContextRequest(question="regulatory compliance", k_entities=1)
+    with ss() as s:
+        got1 = [t for t, _ in _seed_entities(s, "se", None, req1, tiers)]
+    assert got1 == [1]                                                    # titles were enough: no content search
+    from graphbuilder.rag.context import _without_product
+    assert _without_product("How does Polarion support ISO 26262?", "Polarion", ["PL"]) == "How does support ISO 26262?"

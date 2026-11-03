@@ -60,9 +60,39 @@ class MetaEntity(BaseModel):
     field: str
     class_: str = Field(alias="class")
     split: str = ""                     # for plain strings holding several values, e.g. ";" or ","
-    description: str = ""
+    scope: str = ""                     # key the entity within another field's value, e.g. chapter_title within
+    description: str = ""               # book_id, so "Installation" in two books stays two chapters
 
     model_config = {"populate_by_name": True}
+
+
+STANDARDS = (r"\b(?:21 CFR Part \d+|CFR 21 Part \d+|(?:ISO|IEC|ISO/IEC|IEEE|SAE|EN|DIN|ASME|ANSI|AS)[ /-]?"
+             r"\d{3,6}(?:-\d+)?(?:[:-]\d{4})?|DO-\d{3}[A-C]?|MIL-STD-\d+[A-Z]?|ASPICE|GDPR|CMMI|IATF \d+)")
+
+
+class ContentRules(BaseModel):
+    """Entities from the chunk text, for indexes whose metadata fields are empty (or as extra signal).
+
+    No LLM: standards by pattern, DITA markup that survived chunking (<uicontrol>, <keyword>, <menucascade> ...),
+    and cross-reference link text (a link whose target was dropped leaves its text set off by double spaces,
+    e.g. "see  Reviewing and Approving Work Items )"), which is resolved to the topic with that title."""
+
+    when: str = "always"                # always | no_metadata (only chunks whose mapped entity fields are all empty)
+    standards: bool = True
+    standard_class: str = "Standard"
+    tags: dict[str, str] = Field(default_factory=lambda: {"menucascade": "MenuPath", "keyword": "Term",
+                                                          "uicontrol": "UIElement"})
+    ignore: list[str] = Field(default_factory=lambda: [      # generic UI words: they would link every topic
+        "OK", "Cancel", "Apply", "Save", "Close", "Edit", "Delete", "Yes", "No", "Next", "Back", "Finish", "Submit",
+        "Continue", "Log in", "Login", "Help", "Open", "New", "Add", "Remove", "Select", "Browse", "Search"])
+    xrefs: bool = True
+    parent_class: str = "DocEntity"     # common parent of the content classes (range of `relation`)
+    relation: str = "mentions"          # topic -> content entity
+    xref_relation: str = "refersTo"     # topic -> topic
+    min_len: int = 3
+    max_len: int = 60
+    max_per_chunk: int = 20
+    max_xref_targets: int = 3           # a link text matching several topic titles links to at most this many
 
 
 class MetaTopic(BaseModel):
@@ -97,11 +127,13 @@ class MetadataMap(BaseModel):
     relations: list[MetaRelation] = Field(default_factory=list)
     prompt: list[str] = Field(default_factory=list)      # fields shown to the extractor as context
     skip_if: dict[str, list[str]] = Field(default_factory=dict)   # e.g. {access: [internal]}: not imported
+    content: ContentRules | None = None  # entities from the text when metadata fields are empty
     review: bool = False
     max_values: int = 25                # per field per chunk (guards against runaway collections)
 
     def fields(self) -> list[str]:
-        out = [e.field for e in self.entities] + list(self.prompt) + list(self.skip_if)
+        out = [e.field for e in self.entities] + [e.scope for e in self.entities if e.scope] + list(self.prompt)
+        out += list(self.skip_if)
         if self.topic:
             out += [self.topic.id, self.topic.name, self.topic.type]
         return [f for f in dict.fromkeys(out) if f]
@@ -114,6 +146,10 @@ class MetadataMap(BaseModel):
                 if end not in known:
                     raise ValueError(f"metadata relation {r.relation}: '{end}' is not a mapped entity field"
                                      f"{' or topic' if self.topic else ''}")
+        if self.content and not self.topic:
+            raise ValueError("metadata.content needs metadata.topic: content entities attach to the chunk's topic")
+        if self.content and self.content.when not in ("always", "no_metadata"):
+            raise ValueError("metadata.content.when must be 'always' or 'no_metadata'")
         return self
 
 
@@ -173,6 +209,9 @@ class SourcesFile(BaseModel):
     # Retrieval (rag retrieve / POST /api/rag/retrieve)
     aliases: dict[str, list[str]] = Field(default_factory=dict)   # product -> other names, e.g. {Teamcenter: [TC]}
     query_filter: str = ""              # OData filter added to every retrieval query, e.g. "access ne 'internal'"
+    # graph seeds: entities named in the question are looked up tier by tier (titles first, then content terms);
+    # a later tier is only searched when the earlier ones found fewer than k entities. Empty: one search, all classes.
+    seed_tiers: list[list[str]] = Field(default_factory=list)
 
     def get(self, name: str) -> SourceDef:
         for s in self.indexes:

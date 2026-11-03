@@ -476,6 +476,38 @@ metadata:
 
 The AI Search tab shows the mapping per index (step 1) and the metadata facts added by each sync (step 2).
 
+**Titles first, text as fallback.** Users name things the way the documentation titles them, so `book_title`,
+`chapter_title` and `title` become `Book` → `Chapter` → topic nodes (`scope: book_id` keeps "Installation" in two
+books apart). Where the metadata fields are empty (Polarion, for example), `content:` adds entities from the chunk
+text without an LLM:
+
+```yaml
+metadata:
+  entities:
+    - {field: book_title, class: Book, scope: book_id}
+    - {field: chapter_title, class: Chapter, scope: book_id}
+  topic: {id: topic_id, name: title, type: topic_type}
+  relations:
+    - {from: topic, relation: inChapter, to: chapter_title}
+    - {from: chapter_title, relation: inBook, to: book_title}
+  content: {when: always}         # or no_metadata
+seed_tiers:                       # question -> graph seeds: titles first, content terms only if titles match < k
+  - [Task, Concept, Reference, Topic, Chapter, Book]
+  - [Standard, MenuPath, Term, UIElement, Command, Application, TaskEnvironment]
+```
+
+| From the text | Example | Graph |
+|---|---|---|
+| Standards | "CFR 21 Part 11", "ISO 13485:2016" | `Standard` 21 CFR Part 11, ISO 13485 (normalised, one node each) |
+| DITA markup left in the chunk | `<menucascade>`, `<keyword>`, `<uicontrol>` | `MenuPath` Administration > Documents > Workflow, `Term`, `UIElement` (generic buttons ignored) |
+| Cross-reference link text | "see  Document workflow configuration ." | `Topic refersTo Topic`, resolved by title after the sync; ambiguous titles are skipped |
+
+Topics link to these with `mentions`, so two topics citing 21 CFR Part 11 are two hops apart even when no metadata
+connects them. The query never becomes free-form Gremlin: the question is matched to entity names tier by tier,
+and only the matched ids go into the fixed, parameterized 1–2 hop traversal.
+
+
+
 **Preflight before importing.** `python -m graphbuilder.cli rag preflight --all` (or **Check** per index in the AI Search
 tab) reads each index definition and a few documents and reports, without importing anything:
 

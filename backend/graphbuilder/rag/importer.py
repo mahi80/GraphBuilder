@@ -90,6 +90,10 @@ def sync_source(ws: str, cfg: SourcesFile, src: SourceDef, actor: str, *, client
         if len(batch) >= BATCH:
             flush()
     flush()
+    if mgraph is not None and mgraph.mm.content:
+        with session_scope() as s:
+            mgraph.finish(s)
+            stats.update(mgraph.stats)
     with session_scope() as s:
         if limit is None:   # a full pass: anything not seen this run was deleted from the index
             res = s.execute(update(ExternalChunk).where(

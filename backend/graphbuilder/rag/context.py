@@ -167,6 +167,55 @@ def index_hits(s: Session, ws: str, llm: LLM | None, req: ContextRequest) -> lis
     return out
 
 
+def seed_tiers() -> list[list[str]]:
+    from .service import sources
+
+    try:
+        return sources().seed_tiers
+    except (FileNotFoundError, ValueError):
+        return []
+
+
+def _without_product(question: str, product: str | None, aliases: list[str] | None = None) -> str:
+    """The product name is already the scope; left in the question it matches every title that contains it
+    ("REST API User Guide for Polarion") and crowds out the real topic."""
+    import re
+
+    for name in [product or "", *(aliases or [])]:
+        if name.strip():
+            question = re.sub(rf"(?i)\b{re.escape(name.strip())}\b", " ", question)
+    return re.sub(r"\s+", " ", question).strip()
+
+
+def _seed_entities(s: Session, ws: str, llm: LLM | None, req: ContextRequest, tiers: list[list[str]] | None = None):
+    """Entities named in the question, tier by tier (e.g. titles first, then content terms): a later tier is only
+    searched while fewer than k_entities were found. Yields (tier number, (row, score)); tier 0 = untiered."""
+    tiers = seed_tiers() if tiers is None else tiers
+    aliases: list[str] = []
+    if req.product:
+        from .service import sources
+
+        try:
+            aliases = sources().aliases.get(req.product, [])
+        except (FileNotFoundError, ValueError):
+            pass
+    question = _without_product(req.question, req.product, aliases) or req.question
+    if not tiers:
+        for hit in search_entities(s, ws, question, k=req.k_entities, llm=llm, product=req.product,
+                                   version=req.version):
+            yield 0, hit
+        return
+    got: set[str] = set()
+    for n, classes in enumerate(tiers, start=1):
+        if len(got) >= req.k_entities:
+            return
+        for row, score in search_entities(s, ws, question, k=req.k_entities - len(got), classes=classes,
+                                          llm=llm, product=req.product, version=req.version):
+            if row.id not in got:
+                got.add(row.id)
+                yield n, (row, score)
+
+
 def graph_context(s: Session, store: GraphStore, llm: LLM | None, ws: str, req: ContextRequest,
                   searcher=None) -> ContextResponse:
     """searcher(session, ws, llm, req) -> [(source, external_id, score)]; defaults to index_hits."""
@@ -188,10 +237,10 @@ def graph_context(s: Session, store: GraphStore, llm: LLM | None, ws: str, req: 
     seed_edges = {i for i in from_chunks if i.startswith("e_")}
     entities: list[dict[str, Any]] = []
     if req.question and req.k_entities:
-        for row, score in search_entities(s, ws, req.question, k=req.k_entities, llm=llm,
-                                          product=req.product, version=req.version):
+        for tier, (row, score) in _seed_entities(s, ws, llm, req):
             seed_nodes.add(row.id)
-            entities.append({"id": row.id, "name": row.name, "class_name": row.class_name, "score": score})
+            entities.append({"id": row.id, "name": row.name, "class_name": row.class_name, "score": score,
+                             "tier": tier})
     index_refs = [_ref(hit_by_key[(src, eid)], score=sc, reasons=["index"]) for src, eid, sc in hits
                   if (src, eid) in hit_by_key and (src, eid) not in given_keys]
     if not seed_nodes:
