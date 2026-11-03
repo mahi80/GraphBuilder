@@ -540,8 +540,9 @@ python -m graphbuilder.cli rag index-entities --ws teamcenter       # entity ind
 Workers do the extraction: `docker compose up -d --scale worker=8` (or more Container Apps worker replicas). Every step is resumable: synced chunks are skipped unless their text changed, extracted chunks are recorded, and re-running a job continues where it stopped.
 
 **Implementation plan for 50+ techdocs indexes** (Cosmos layout, managed identity and Key Vault, build and validation,
-retrieval flow with Cohere on Azure AI Foundry, rollout across dev / int / uat / preprod / prod):
-[docs/plan/GraphBuilder_Siemens_PLM_Implementation_Plan_v1.1.docx](docs/plan/GraphBuilder_Siemens_PLM_Implementation_Plan_v1.1.docx).
+retrieval flow with Cohere on Azure AI Foundry, rollout across dev / int / uat / preprod / prod; v1.2 adds findings
+from the live Polarion 2612 index, the titles-first graph, sizing for 10 GB+ indexes and Azure infrastructure):
+[docs/plan/GraphBuilder_Siemens_PLM_Implementation_Plan_v1.2.docx](docs/plan/GraphBuilder_Siemens_PLM_Implementation_Plan_v1.2.docx).
 
 **Retrieval only (no generation).** One call returns the chunks that best match a question, from the right
 product / version index and the graph, grouped by parent topic. No LLM writes anything:
@@ -846,6 +847,32 @@ Step-by-step guides for the person doing the deployment live in **[docs/deploy](
 | **[SSO: OIDC or SAML](docs/deploy/sso.md)** | Entra ID, Okta, Ping, ADFS, Keycloak, Cognito; **native SAML 2.0** with full signature / audience / replay checks; group → role mapping |
 | **[Onboard a new RAG index](docs/deploy/onboard-index.md)** | 9-step checklist: index requirements, access, YAML entry, pilot, cost, full run, verification |
 | [GPU models on AKS](infra/azure/gpu/README.md) | gpt-oss-120b / DeepSeek-V3.2 on your own GPUs for bulk extraction |
+
+### Azure infrastructure for 50 techdocs indexes (10 GB+ each)
+
+One stack per environment (dev, int, uat, preprod, prod) in the existing Container Apps landing zone; dev and int can
+share one non-production Cosmos account and PostgreSQL server. Full detail: implementation plan v1.2, section 15.
+
+| Resource | prod starting point | Notes |
+|---|---|---|
+| gb-api / gb-web | 2–3 × 1 vCPU / 2 GiB; 2 × 0.5 vCPU / 1 GiB | Internal ingress, same environment as the retrieval service |
+| gb-worker | 2–8 × 2 vCPU / 4 GiB during builds, 0–2 after | Scaled on the job queue |
+| `gb-sync-manual`, `gb-sync-nightly` | Container Apps Jobs, 2 vCPU / 4 GiB, 12 h timeout | Initial build; nightly incremental (`sync_cron`) |
+| Cosmos DB for Apache Gremlin | 1 graph per product line, autoscale 10,000–40,000 RU/s per graph during the build, 1,000–4,000 after | Chunks are not stored in Cosmos |
+| PostgreSQL Flexible Server | General Purpose 8 vCores (16 during the build), 512 GB–1 TB, zone-redundant HA | System of record: provenance, mentions, deduplicated text |
+| Azure AI Search (existing) | Read only | `chunk_id` sortable; one alias per product + version |
+| Azure AI Foundry | Cohere Rerank v3.5 serverless | The judge; approved region |
+| Key Vault, Storage, App Insights | 1 each | Secrets only in Key Vault |
+| Azure Data Factory (optional) | `deploy/adf/` pipeline | Orchestrates; does not move data |
+
+**Planning sizes (to confirm with the pilot):** 15–35 million chunks in total (most of a 10 GB index is vectors,
+which are never read); 100–150 GB read by the initial sync; 20–60 million edges and 25–70 GB in Cosmos; 60–150 GB in
+PostgreSQL; initial load 6–14 h with product-line graphs loading in parallel; nightly sync minutes to an hour.
+
+**Asks to other teams:** `chunk_id` sortable and index aliases (search index owners, in progress); fix the UTF-8
+decoding that turns bullets into `â€¢`; Search Index Data Reader + Reader and a private endpoint for
+`id-graphbuilder`; Cosmos, PostgreSQL and private endpoints per environment; Cohere on Foundry; security approval for
+internal documentation in in-tenant models only.
 
 The short version: fill in `infra/<cloud>/terraform.tfvars`, then run `./deploy/azure.sh` or `./deploy/aws.sh`.
 PostgreSQL keeps every approved fact with its provenance, so any graph store can be rebuilt from it
