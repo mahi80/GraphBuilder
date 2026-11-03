@@ -23,7 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel, Field
@@ -71,12 +71,17 @@ class RetrieveRequest(BaseModel):
     max_targets: int = Field(3, ge=1, le=10)
     use_graph: bool = True
     include_text: bool = True
+    rerank: Literal["off", "semantic", "cohere"] | None = Field(
+        None, description="final judge over index + graph chunks; default GB_RETRIEVE_RERANK")
+    rerank_candidates: int | None = Field(None, ge=1, le=200, description="default GB_RETRIEVE_RERANK_CANDIDATES")
 
 
 class Result(BaseModel):
     rank: int
-    score: float
+    score: float                       # reranker score when reranked, else the fused (RRF) score
     reasons: list[str]
+    fused_score: float = 0.0
+    rerank_score: float | None = None
     index: str
     product: str = ""
     version: str = ""
@@ -263,6 +268,13 @@ class Index:
                                "select": ",".join(_select(self.cfg, self.src))})
         return out
 
+    def semantic(self, question: str, ids: list[str]) -> list[dict[str, Any]]:
+        """Azure semantic ranker over given chunks only: the same 0-4 relevance scale for every chunk."""
+        flt = f"search.in({self.f.id}, {_odata_str('|'.join(ids))}, '|')"
+        return self._post({"search": "*", "semanticQuery": question, "queryType": "semantic",
+                           "semanticConfiguration": self.src.semantic_config, "filter": _and([*self.base, flt]),
+                           "top": len(ids), "select": ",".join(_select(self.cfg, self.src))})
+
     def siblings(self, parent: str) -> list[dict[str, Any]]:
         """All chunks of one parent topic, in chunk order."""
         if not parent or not self.f.parent:
@@ -362,10 +374,16 @@ def retrieve(cfg: SourcesFile, req: RetrieveRequest, *, session: Session | None 
                     stats["notes"].append(f"graph context failed for {ws} ({type(e).__name__})")
                     continue
                 stats["facts"] += len(ctx.facts)
+                votes: dict[tuple[str, str], int] = {}
                 for fact in ctx.facts:
                     for c in fact.chunks:
                         facts_of.setdefault((c.index, c.chunk_id), []).append(fact.text)
-                ranked = [(c.index, c.chunk_id) for c in ctx.chunks if c.index in names]
+                        votes[(c.index, c.chunk_id)] = votes.get((c.index, c.chunk_id), 0) + 1
+                # graph order: chunks backing the most facts first, INCLUDING index hits (agreement counts twice
+                # in the fusion), then the related chunks graph context found beyond the hits
+                ranked = [k for k in sorted(votes, key=lambda k: -votes[k]) if k[0] in names]
+                ranked += [k for k in ((c.index, c.chunk_id) for c in ctx.chunks)
+                           if k[0] in names and k not in votes]
                 graph_keys.update(ranked)
                 lists.append(ranked)
                 weights.append(st.fusion_graph_weight)
@@ -385,6 +403,26 @@ def retrieve(cfg: SourcesFile, req: RetrieveRequest, *, session: Session | None 
     for i, ids in missing.items():
         for d in idx[i].by_ids(ids[:200]):
             docs.setdefault((i, _str(d.get(idx[i].f.id))), d)
+
+    # 4b final judge: one reranker scores index and graph chunks against the question on one scale
+    mode = req.rerank or st.retrieve_rerank
+    rscore: dict[str, float] = {}
+    stats["rerank"] = mode
+    if mode != "off" and order:
+        t4 = time.monotonic()
+        limit = req.rerank_candidates or st.retrieve_rerank_candidates
+        cand = [k for k, _ in order if tuple(k.split("\x1f", 1)) in docs][:limit]
+        try:
+            rscore = _rerank(mode, req.question, cand, docs, idx, stats)
+        except Exception as e:             # reranker down: keep the fused order
+            stats["notes"].append(f"rerank ({mode}) failed ({type(e).__name__}): fused order kept")
+            rscore = {}
+        if rscore:
+            first = sorted((k for k in cand if k in rscore), key=lambda k: -rscore[k])
+            done = set(first)
+            order = [(k, rscore[k]) for k in first] + [(k, s) for k, s in order if k not in done]
+        stats["reranked"] = len(rscore)
+        stats["ms"]["rerank"] = round((time.monotonic() - t4) * 1000)
 
     # 5 group by parent, cap per book
     groups: dict[tuple[str, str], dict[str, Any]] = {}
@@ -452,12 +490,74 @@ def retrieve(cfg: SourcesFile, req: RetrieveRequest, *, session: Session | None 
         t = tmap[g["index"]]
         chunk_ids = [_str(d.get(f.id)) for d in parts]
         facts = list(dict.fromkeys(x for h in g["hits"] for x in facts_of.get((g["index"], h), [])))
+        head_key = f"{g['index']}\x1f{g['hits'][0]}"
         results.append(Result(
             rank=n, score=round(g["score"], 5), reasons=sorted(g["reasons"]), index=g["index"], product=t.product,
+            fused_score=round(fused.get(head_key, 0.0), 5),
+            rerank_score=round(rscore[head_key], 5) if head_key in rscore else None,
             version=t.version, workspace=t.workspace, parent_id=g["parent"], chunk_ids=chunk_ids,
             hit_chunk_ids=[h for h in hits if h in chunk_ids] or hits, breadcrumb=_breadcrumb(head, f),
             title=_str(head.get(f.title)) if f.title else "", url=_str(head.get(f.url)) if f.url else "",
             text="\n\n".join(_str(d.get(f.text)) for d in parts) if req.include_text else "", facts=facts[:10]))
     stats["results"] = len(results)
+    stats["compare"] = _compare(order, index_keys, graph_keys, rscore, chosen)
     stats["ms"]["total"] = round((time.monotonic() - t0) * 1000)
     return RetrieveResponse(scope=scope, results=results, stats=stats)
+
+
+def _rerank(mode: str, question: str, cand: list[str], docs: dict, idx: dict[str, Index],
+            stats: dict[str, Any]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    if mode == "cohere":
+        from . import rerank as rr
+
+        if not rr.enabled():
+            stats["notes"].append("rerank=cohere needs GB_RERANK_URL and GB_RERANK_MODEL: fused order kept")
+            return {}
+        texts = []
+        for k in cand:
+            i, c = k.split("\x1f", 1)
+            d, f = docs[(i, c)], idx[i].f
+            crumb = _breadcrumb(d, f)
+            texts.append(f"{crumb}\n{_str(d.get(f.text))}" if crumb else _str(d.get(f.text)))
+        for j, score in rr.rerank(question, texts):
+            if 0 <= j < len(cand):
+                out[cand[j]] = score
+        return out
+    by_index: dict[str, list[str]] = {}
+    for k in cand:
+        i, c = k.split("\x1f", 1)
+        by_index.setdefault(i, []).append(c)
+    for i, ids in by_index.items():
+        ix = idx[i]
+        if ix.src.jsonl or not ix.src.semantic_config:
+            stats["notes"].append(f"{i}: no semantic_config, semantic rerank skipped for its chunks")
+            continue
+        for p in range(0, len(ids), 50):
+            for d in ix.semantic(question, ids[p:p + 50]):
+                cid = _str(d.get(ix.f.id))
+                if d.get("@search.rerankerScore") is not None:
+                    out[f"{i}\x1f{cid}"] = float(d["@search.rerankerScore"])
+    return out
+
+
+def _compare(order, index_keys, graph_keys, rscore, chosen) -> dict[str, dict[str, Any]]:
+    """Where the candidates came from and how they did: index only, graph only, both."""
+    def label(k: tuple[str, str]) -> str:
+        return "both" if k in index_keys and k in graph_keys else "index_only" if k in index_keys else "graph_only"
+
+    out = {x: {"candidates": 0, "in_results": 0, "avg_rerank": None} for x in ("index_only", "graph_only", "both")}
+    sums: dict[str, list[float]] = {x: [] for x in out}
+    for key, _ in order:
+        k = tuple(key.split("\x1f", 1))
+        lab = label(k)
+        out[lab]["candidates"] += 1
+        if key in rscore:
+            sums[lab].append(rscore[key])
+    for g in chosen:
+        for h in g["hits"]:
+            out[label((g["index"], h))]["in_results"] += 1
+    for lab, vals in sums.items():
+        if vals:
+            out[lab]["avg_rerank"] = round(sum(vals) / len(vals), 4)
+    return out

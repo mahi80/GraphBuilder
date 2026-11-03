@@ -238,3 +238,4 @@ a.button.disabled { opacity: .5; pointer-events: auto; cursor: not-allowed; }
 .ret-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .cid { white-space: nowrap; margin-right: 4px; padding: 0 4px; border-radius: 4px; background: rgba(127,127,127,.12); font-size: 11px; }
 .cid.hit { background: rgba(47,85,151,.22); font-weight: 600; }
+.cmp-tbl { max-width: 560px; margin: 6px 0 10px; }

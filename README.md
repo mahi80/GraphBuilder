@@ -521,7 +521,15 @@ curl -X POST $GB/api/rag/retrieve -d '{"question": "how do I create a hole", "pr
 | Fuse | Weighted RRF of index and graph order (`GB_FUSION_INDEX_WEIGHT`, `GB_FUSION_GRAPH_WEIGHT`) |
 | Group | One result per parent topic (`parents`); siblings fetched and ordered by `chunk_id`; hit ± `window` neighbours, or the whole topic if it has ≤ `whole_topic_max` chunks; at most `max_per_book` results per book. If `parents` isn't filterable in the index, GraphBuilder's own parent → chunk map is used |
 
-Each result: `rank`, `score`, `reasons` (`index`, `graph`), `index`, `product`, `version`, `parent_id`, `chunk_ids`,
+| Judge (optional) | One reranker scores index **and** graph chunks against the question on one scale, then decides the order: `rerank: semantic` (Azure semantic ranker over the merged chunk ids, 0–4) or `rerank: cohere` (any `/rerank` endpoint in `GB_RERANK_URL` / `GB_RERANK_MODEL`: Cohere Rerank, a Cohere deployment in Microsoft Foundry, or bge-reranker on vLLM). Default `GB_RETRIEVE_RERANK=off`; top `GB_RETRIEVE_RERANK_CANDIDATES` (50) merged chunks are judged; if the reranker fails the fused order is kept |
+
+Every response has `stats.compare`: for chunks found by the Azure index only, the graph only, or both, how many were
+candidates, how many made the results and their average reranker score. That is the per-question answer to "which side
+found the better chunks"; `rag eval --retrieve --compare --file eval.jsonl` gives the same over a question set (index only
+vs fused vs fused + semantic vs fused + Cohere: recall, MRR, topic recall, latency). For internal documentation use a
+Cohere model deployed in your own tenant (Foundry), not the public Cohere API.
+
+Each result: `rank`, `score`, `fused_score`, `rerank_score`, `reasons` (`index`, `graph`), `index`, `product`, `version`, `parent_id`, `chunk_ids`,
 `hit_chunk_ids`, `breadcrumb`, `title`, `url`, `text`, `facts`. The AI Search tab has a **Retrieval tester** for the same
 call. Measure it with `rag eval --retrieve --file eval.jsonl --k 8` (chunk and parent-topic recall / MRR, latency;
 `--no-graph` for the index-only baseline). Every `rag eval` mode now also reports parent-level recall and MRR.

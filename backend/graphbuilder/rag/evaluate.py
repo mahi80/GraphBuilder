@@ -103,7 +103,7 @@ def run_eval(s, store, llm, ws: str, items: list[EvalItem], *, k: int = 8, searc
 
 
 def run_retrieve_eval(s, store, llm, cfg, items: list[EvalItem], *, k: int = 8, client=None,
-                      use_graph: bool = True) -> dict[str, Any]:
+                      use_graph: bool = True, rerank: str | None = None) -> dict[str, Any]:
     """Score the full retrieval path. A result counts for every chunk it returns (hits and expanded siblings)."""
     from .retrieve import RetrieveRequest, retrieve
 
@@ -111,7 +111,8 @@ def run_retrieve_eval(s, store, llm, cfg, items: list[EvalItem], *, k: int = 8, 
     tot = {"recall": 0.0, "mrr": 0.0, "parent_recall": 0.0, "parent_mrr": 0.0, "ms": 0.0}
     for it in items:
         resp = retrieve(cfg, RetrieveRequest(question=it.question, product=it.product, version=it.version, k=k,
-                                             use_graph=use_graph), session=s, store=store, llm=llm, client=client)
+                                             use_graph=use_graph, rerank=rerank),
+                        session=s, store=store, llm=llm, client=client)
         rel = set(it.relevant)
         covered: set[str] = set()
         first = 0.0
@@ -129,5 +130,19 @@ def run_retrieve_eval(s, store, llm, cfg, items: list[EvalItem], *, k: int = 8, 
         tot["parent_mrr"] += ps["parent_mrr"]
         tot["ms"] += resp.stats.get("ms", {}).get("total", 0)
     n = max(len(items), 1)
-    return {"k": k, "questions": len(items), "mode": "retrieve" + ("" if use_graph else " (index only)"),
+    mode = ("fused" if use_graph else "index only") + (f" + {rerank} rerank" if rerank and rerank != "off" else "")
+    return {"k": k, "questions": len(items), "mode": mode,
             "results": {key: round(v / n, 4) for key, v in tot.items()}}
+
+
+def compare_retrieval(s, store, llm, cfg, items: list[EvalItem], *, k: int = 8, client=None) -> list[dict[str, Any]]:
+    """Index only vs fused vs fused + each configured reranker, on the same questions."""
+    from ..config import get_settings
+    from . import rerank as rr
+
+    runs: list[tuple[bool, str]] = [(False, "off"), (True, "off")]
+    if any(x.semantic_config and x.index for x in cfg.indexes) or get_settings().retrieve_rerank == "semantic":
+        runs.append((True, "semantic"))
+    if rr.enabled():
+        runs.append((True, "cohere"))
+    return [run_retrieve_eval(s, store, llm, cfg, items, k=k, client=client, use_graph=g, rerank=m) for g, m in runs]

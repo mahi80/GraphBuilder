@@ -108,6 +108,7 @@ def test_retrieve_groups_by_parent_with_window_and_graph(client, tmp_path):
     assert all(x.index == "se_2027" for x in r.results)                   # strict scope: no 2026 chunks
     assert not any("x_1" in x.chunk_ids for x in r.results)               # access: internal never returned
     assert len({x.parent_id for x in r.results}) == len(r.results)        # one result per parent
+    assert r.stats["compare"]["both"]["candidates"] > 0                  # graph confirms index hits (agreement)
 
     whole = RetrieveRequest(question="Solid Edge hole diameter", whole_topic_max=10)
     with session_scope() as s:
@@ -214,3 +215,71 @@ def test_retrieve_eval_parent_metrics(client, tmp_path):
     m = res["results"]
     assert res["questions"] == 2 and m["recall"] == 1.0 and m["mrr"] == 1.0
     assert m["parent_recall"] == 1.0 and m["parent_mrr"] == 1.0
+
+
+def test_cohere_rerank_judges_index_and_graph_chunks(client, tmp_path, monkeypatch):
+    import graphbuilder.rag.rerank as rr
+
+    cfg = _cfg(tmp_path)
+    client.post("/api/workspaces", json={"id": "se", "name": "se"})
+    sync_source("se", cfg, cfg.get("se_2027"), "t")
+    seen = {}
+
+    def fake_rerank(query, documents, **kw):              # Cohere /rerank: prefers the extrude chunk
+        seen["query"], seen["docs"] = query, documents
+        return sorted(((i, 0.9 if "Extrude adds" in d else 0.1) for i, d in enumerate(documents)), key=lambda t: -t[1])
+
+    monkeypatch.setattr(rr, "enabled", lambda: True)
+    monkeypatch.setattr(rr, "rerank", fake_rerank)
+    req = RetrieveRequest(question="hole diameter or extrude", product="Solid Edge", rerank="cohere")
+    with session_scope() as s:
+        r = retrieve(cfg, req, session=s, store=get_graph_store(), llm=None)
+    assert seen["query"] == "hole diameter or extrude"
+    assert any(d.startswith("Part Modeling Guide > Features >") for d in seen["docs"])   # breadcrumb + text
+    assert r.results[0].parent_id == "t-ext" and r.results[0].rerank_score == 0.9      # judge reordered
+    assert r.results[0].score == 0.9 and r.results[0].fused_score > 0
+    assert r.stats["rerank"] == "cohere" and r.stats["reranked"] > 0
+    cmp = r.stats["compare"]
+    assert set(cmp) == {"index_only", "graph_only", "both"}
+    assert sum(v["candidates"] for v in cmp.values()) >= 2 and sum(v["in_results"] for v in cmp.values()) >= 2
+    assert any(v["avg_rerank"] is not None for v in cmp.values())
+
+    def boom(*a, **kw):
+        raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(rr, "rerank", boom)
+    with session_scope() as s:
+        r2 = retrieve(cfg, req, session=s, store=get_graph_store(), llm=None)
+    assert r2.results and r2.results[0].rerank_score is None                          # fused order kept
+    assert any("fused order kept" in n for n in r2.stats["notes"])
+
+    monkeypatch.setattr(rr, "enabled", lambda: False)
+    r3 = retrieve(cfg, req)
+    assert any("GB_RERANK_URL" in n for n in r3.stats["notes"])
+
+
+def test_azure_semantic_rerank_over_merged_ids(monkeypatch):
+    monkeypatch.setenv("GB_AZURE_SEARCH_KEY", "k")
+    seen: list[dict] = []
+    docs = [doc("a_1", "p1", "Create a hole", "Hole command step one.", "Hole"),
+            doc("b_1", "p2", "Hole table", "Hole table lists every hole.", "Hole Table")]
+
+    def handler(request: httpx.Request):
+        body = json.loads(request.content)
+        seen.append(body)
+        if body.get("semanticQuery"):                     # the judge: scores both on one 0-4 scale
+            return httpx.Response(200, json={"value": [{**docs[1], "@search.rerankerScore": 3.4},
+                                                       {**docs[0], "@search.rerankerScore": 1.2}]})
+        if "parents eq" in body.get("filter", ""):
+            pid = body["filter"].split("parents eq '")[1].split("'")[0]
+            return httpx.Response(200, json={"value": [d for d in docs if d["parents"] == pid]})
+        return httpx.Response(200, json={"value": [{**docs[0], "@search.rerankerScore": 3.0},
+                                                   {**docs[1], "@search.rerankerScore": 2.0}]})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    r = retrieve(_azure_cfg(), RetrieveRequest(question="hole table", use_graph=False, rerank="semantic"),
+                 client=client)
+    judge = next(b for b in seen if b.get("semanticQuery"))
+    assert judge["search"] == "*" and judge["queryType"] == "semantic" and judge["semanticConfiguration"] == "sem"
+    assert "search.in(chunk_id, 'a_1|b_1', '|')" in judge["filter"] and "(access ne 'internal')" in judge["filter"]
+    assert [x.parent_id for x in r.results] == ["p2", "p1"] and r.results[0].rerank_score == 3.4

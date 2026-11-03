@@ -380,15 +380,28 @@ def cmd_rag(a) -> None:  # noqa: C901 - small dispatcher
                 sys.exit("usage: rag eval --retrieve --file eval.jsonl [--k 8] [--no-graph]")
             items = [EvalItem(**json.loads(ln)) for ln in Path(a.file).read_text().splitlines() if ln.strip()]
             with session_scope() as s:
-                res = run_retrieve_eval(s, get_graph_store(), get_llm(), cfg, items, k=a.k, use_graph=not a.no_graph)
-            print(json.dumps(res, indent=1) if a.json else
-                  f"{res['questions']} questions, k={res['k']}, {res['mode']}\n" +
-                  "  ".join(f"{k} {v}" for k, v in res["results"].items()))
+                if a.compare:
+                    from .rag.evaluate import compare_retrieval
+
+                    runs = compare_retrieval(s, get_graph_store(), get_llm(), cfg, items, k=a.k)
+                else:
+                    runs = [run_retrieve_eval(s, get_graph_store(), get_llm(), cfg, items, k=a.k,
+                                              use_graph=not a.no_graph, rerank=a.rerank)]
+            if a.json:
+                print(json.dumps(runs, indent=1))
+                return
+            print(f"{len(items)} questions, k={a.k}")
+            print(f"  {'mode':28s} {'recall':>7s} {'MRR':>6s} {'topic recall':>12s} {'topic MRR':>9s} {'ms':>6s}")
+            for r in runs:
+                m = r["results"]
+                print(f"  {r['mode']:28s} {m['recall']:7.3f} {m['mrr']:6.3f} {m['parent_recall']:12.3f} "
+                      f"{m['parent_mrr']:9.3f} {m['ms']:6.0f}")
             return
         if not a.question:
             sys.exit("usage: rag retrieve -q QUESTION [--product P] [--version V] [--k 8] [--no-graph] [--json]")
         req = RetrieveRequest(question=a.question, product=a.product[0] if a.product else None,
-                              version=a.version[0] if a.version else None, k=a.k, use_graph=not a.no_graph)
+                              version=a.version[0] if a.version else None, k=a.k, use_graph=not a.no_graph,
+                              rerank=a.rerank)
         try:
             with session_scope() as s:
                 r = retrieve(cfg, req, session=s, store=get_graph_store(), llm=get_llm())
@@ -403,13 +416,20 @@ def cmd_rag(a) -> None:  # noqa: C901 - small dispatcher
         for note in sc.notes + r.stats.get("notes", []):
             print(f"  note: {note}")
         for x in r.results:
-            print(f"\n{x.rank}. [{'+'.join(x.reasons)} {x.score}] {x.breadcrumb or x.title}")
+            rs = f" rerank {x.rerank_score}" if x.rerank_score is not None else ""
+            print(f"\n{x.rank}. [{'+'.join(x.reasons)} fused {x.fused_score}{rs}] {x.breadcrumb or x.title}")
             print(f"   {x.index}  parent {x.parent_id or '-'}  chunks {', '.join(x.chunk_ids)}  hit {', '.join(x.hit_chunk_ids)}")
             if x.url:
                 print(f"   {x.url}")
             for fact in x.facts[:3]:
                 print(f"   fact: {fact}")
             print("   " + x.text[:300].replace("\n", " ") + ("..." if len(x.text) > 300 else ""))
+        cmp = r.stats.get("compare", {})
+        if cmp:
+            print("\nsource       candidates  in results  avg rerank")
+            for lab, v in cmp.items():
+                avg = v["avg_rerank"] if v["avg_rerank"] is not None else "-"
+                print(f"{lab:12s} {v['candidates']:10d} {v['in_results']:11d}  {avg}")
         print(f"\n{len(r.results)} results in {r.stats['ms'].get('total', 0)} ms", file=sys.stderr)
         return
     if not a.ws:
@@ -606,6 +626,8 @@ def main(argv: list[str] | None = None) -> None:
                                       "cosmos-check", "eval", "retrieve"])
     p.add_argument("--no-graph", action="store_true", help="retrieve/eval: index hits only (no graph fusion)")
     p.add_argument("--retrieve", action="store_true", help="eval: score the full retrieval path (rag retrieve)")
+    p.add_argument("--rerank", choices=["off", "semantic", "cohere"], help="retrieve/eval: final judge (default: env)")
+    p.add_argument("--compare", action="store_true", help="eval --retrieve: index only vs fused vs fused + rerankers")
     p.add_argument("--sample", type=int, default=5, help="preflight: documents to read per index")
     p.add_argument("--json", action="store_true", help="preflight: machine-readable output")
     p.add_argument("--file")

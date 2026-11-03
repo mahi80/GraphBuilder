@@ -60,6 +60,10 @@ class Settings(BaseSettings):
     rerank_model: str = ""                    # e.g. BAAI/bge-reranker-v2-m3 or rerank-v3.5
     rerank_api_key: str = ""
     rerank_candidates: int = 30               # how many fused chunks the reranker sees
+    # Final judge for rag retrieve: one reranker scores index AND graph chunks against the question on one scale.
+    #   off | semantic (Azure semantic ranker on the merged ids) | cohere (GB_RERANK_URL /rerank: Cohere, Foundry, vLLM)
+    retrieve_rerank: Literal["off", "semantic", "cohere"] = "off"
+    retrieve_rerank_candidates: int = 50      # merged chunks sent to the reranker (semantic ranker max: 50 per index)
     # Entity search: db (Postgres full-text + BM25/vector/RRF in the app) or azure_search (a small Azure AI Search
     # index of graph entities; hybrid BM25 + vector + RRF run by the service). Needed at large scale.
     entity_search: Literal["db", "azure_search"] = "db"

@@ -21,9 +21,11 @@ type Ctx = { entities: { name: string; class_name: string; score: number }[]; fa
 
 type RRes = { rank: number; score: number; reasons: string[]; index: string; product: string; version: string;
   parent_id: string; chunk_ids: string[]; hit_chunk_ids: string[]; breadcrumb: string; title: string; url: string;
-  text: string; facts: string[] };
+  text: string; facts: string[]; fused_score: number; rerank_score: number | null };
+type Cmp = { candidates: number; in_results: number; avg_rerank: number | null };
 type RResp = { scope: { targets: { index: string; product: string; version: string }[]; notes: string[];
-  ambiguous: boolean; candidates: string[] }; results: RRes[]; stats: { notes: string[]; ms: Record<string, number> } };
+  ambiguous: boolean; candidates: string[] }; results: RRes[]; stats: { notes: string[]; ms: Record<string, number>; rerank?: string;
+  compare?: Record<string, Cmp> } };
 
 type Stats = { graph: { nodes: number; edges: number }; candidates: Record<string, number> };
 type Progress = { jobs: Record<string, number>; candidates: Record<string, number>; auto_approved: number };
@@ -86,6 +88,7 @@ export default function AiSearchPage() {
   const [rprod, setRprod] = useState('');
   const [rver, setRver] = useState('');
   const [rgraph, setRgraph] = useState(true);
+  const [rrerank, setRrerank] = useState('');
   const [rres, setRres] = useState<RResp | null>(null);
 
   async function check(name: string) {
@@ -194,7 +197,7 @@ export default function AiSearchPage() {
     setBusy('ret');
     try {
       setRres(await post<RResp>('/rag/retrieve', { question: rq, product: rprod || null, version: rver || null,
-        use_graph: rgraph, k: 8 }));
+        use_graph: rgraph, k: 8, rerank: rrerank || null }));
     } catch (e2) { toast(String(e2), 'err'); } finally { setBusy(''); }
   }
 
@@ -358,6 +361,12 @@ indexes:
             {versions.map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
           <label className="small"><input type="checkbox" checked={rgraph} onChange={(e) => setRgraph(e.target.checked)} /> fuse graph</label>
+          <select value={rrerank} onChange={(e) => setRrerank(e.target.value)} title="final judge over index + graph chunks">
+            <option value="">rerank: default</option>
+            <option value="off">rerank: off</option>
+            <option value="semantic">rerank: Azure semantic</option>
+            <option value="cohere">rerank: Cohere</option>
+          </select>
           <button disabled={!!busy}>{busy === 'ret' ? 'Retrieving…' : 'Retrieve'}</button>
         </form>
         {rres && (
@@ -369,12 +378,18 @@ indexes:
               {' '}<span className="muted">{rres.results.length} results · {rres.stats.ms?.total ?? 0} ms</span>
             </p>
             {[...rres.scope.notes, ...(rres.stats.notes ?? [])].map((n) => <p key={n} className="muted small">note: {n}</p>)}
+            {rres.stats.compare && (
+              <table className="tbl cmp-tbl"><thead><tr><th>Source</th><th>Candidates</th><th>In results</th>
+                <th>Avg rerank{rres.stats.rerank && rres.stats.rerank !== 'off' ? ` (${rres.stats.rerank})` : ''}</th></tr></thead>
+                <tbody>{Object.entries(rres.stats.compare).map(([k, v]) => (
+                  <tr key={k}><td>{k === 'index_only' ? 'Azure index only' : k === 'graph_only' ? 'graph only' : 'both'}</td>
+                    <td>{v.candidates}</td><td>{v.in_results}</td><td>{v.avg_rerank ?? '—'}</td></tr>))}</tbody></table>)}
             {rres.results.map((r) => (
               <div key={r.index + r.parent_id + r.rank} className="ret-row">
                 <div className="ret-head">
                   <span className="tag">{r.rank}</span> <b>{r.breadcrumb || r.title}</b>
                   {r.reasons.map((x) => <span key={x} className={`reason ${x}`}>{x === 'index' ? 'vector/BM25 hit' : 'graph'}</span>)}
-                  <span className="muted small"> score {r.score}</span>
+                  <span className="muted small"> fused {r.fused_score}{r.rerank_score !== null ? ` · rerank ${r.rerank_score}` : ''}</span>
                 </div>
                 <div className="muted small">{r.product} {r.version} · {r.index} · parent <code>{r.parent_id || '-'}</code> · chunks{' '}
                   {r.chunk_ids.map((c) => <code key={c} className={r.hit_chunk_ids.includes(c) ? 'cid hit' : 'cid'}>{c}</code>)}
