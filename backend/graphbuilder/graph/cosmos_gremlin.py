@@ -6,7 +6,9 @@ Cosmos differs from TinkerPop/Neptune in ways that shape this adapter (see Micro
 * only listed steps are used here (no valueMap / id() / within / lambdas / match / sideEffect);
 * vertex properties are list-cardinality, so a value is replaced by dropping it first;
 * every vertex carries the container's partition key property (default `pk` = a hash bucket of the id, so large
-  graphs spread across physical partitions); edges live in their out-vertex's partition.
+  graphs spread across physical partitions); edges live in their out-vertex's partition. Because the bucket is
+  derived from the id, single-vertex reads and writes add `.has(pk, bucket)` and stay in one partition
+  (`pk_lookups=False` turns this off for vertices written by other tools with another partition scheme).
 
 One workspace = one graph container by default (50 indexes -> 50 graphs); GB_COSMOS_GRAPHS overrides the mapping.
 Multi-step traversals run hop by hop from the application, which keeps RU cost predictable.
@@ -92,12 +94,16 @@ def _is_throttle(e: Exception) -> float | None:
 
 class CosmosGremlinGraphStore(GraphStore):
     def __init__(self, account_host: str, key: str, database: str, *, graphs: dict[str, str] | None = None,
-                 partition_key: str = "pk", concurrency: int = 8, submit=None, ping_graph: str = "") -> None:
+                 partition_key: str = "pk", concurrency: int = 8, submit=None, ping_graph: str = "",
+                 pk_lookups: bool = True) -> None:
         """account_host: <account>.gremlin.cosmos.azure.com. `submit(graph, script, bindings) -> list` is injectable
         for tests; by default a gremlinpython Client per graph container is used (GraphSON v2, text scripts)."""
         self.host, self.key, self.database = account_host, key, database
         self.graphs = graphs or {}
+        if not PROP_RE.match(partition_key):
+            raise ValueError(f"invalid partition key property '{partition_key}'")
         self.pk = partition_key
+        self.pk_lookups = pk_lookups
         self.concurrency = max(1, concurrency)
         self._submit_fn = submit
         self.ping_graph = ping_graph
@@ -147,14 +153,22 @@ class CosmosGremlinGraphStore(GraphStore):
                 raise
         return []
 
+    def _one(self, id_var: str, pk_var: str, id_: str, b: dict[str, Any]) -> str:
+        """Start a traversal at one vertex; with pk lookups it is a single-partition read."""
+        if not self.pk_lookups:
+            return f"g.V({id_var})"
+        b[pk_var] = bucket(id_)
+        return f"g.V({id_var}).has('{self.pk}', {pk_var})"
+
     # ── reads ────────────────────────────────────────────────────────────────
     def _vertices(self, ws: str, ids: list[str]) -> list[GraphNode]:
         out: list[GraphNode] = []
         ids = list(dict.fromkeys(ids))
         for i in range(0, len(ids), ID_BATCH):
             part = ids[i:i + ID_BATCH]
-            args = {f"i{k}": v for k, v in enumerate(part)}
-            script = f"g.V({', '.join(args)}).has('_ws', ws)"
+            args: dict[str, Any] = {f"i{k}": v for k, v in enumerate(part)}
+            start = self._one("i0", "pk0", part[0], args) if len(part) == 1 else f"g.V({', '.join(args)})"
+            script = f"{start}.has('_ws', ws)"
             out += [parse_vertex(d) for d in self.q(ws, script, ws=ws, **args) if isinstance(d, dict)]
         return out
 
@@ -169,8 +183,9 @@ class CosmosGremlinGraphStore(GraphStore):
         out: list[GraphEdge] = []
         for i in range(0, len(ids), ID_BATCH):
             part = ids[i:i + ID_BATCH]
-            args = {f"i{k}": v for k, v in enumerate(part)}
-            script = f"g.V({', '.join(args)}).has('_ws', ws).{step}({', '.join(rel_args)})"
+            args: dict[str, Any] = {f"i{k}": v for k, v in enumerate(part)}
+            start = self._one("i0", "pk0", part[0], args) if len(part) == 1 else f"g.V({', '.join(args)})"
+            script = f"{start}.has('_ws', ws).{step}({', '.join(rel_args)})"
             out += [parse_edge(d) for d in self.q(ws, script, ws=ws, **args, **rel_args) if isinstance(d, dict)]
         return list({e.id: e for e in out}.values())
 
@@ -261,8 +276,10 @@ class CosmosGremlinGraphStore(GraphStore):
         sets = "".join(f".property('{n}', v{k})" for k, n in enumerate(names))
         if cur:   # list cardinality: drop the old values of the keys we rewrite, then set them
             keys = ", ".join(f"'{n}'" for n in names)
-            self.q(ws, f"g.V(vid).has('_ws', ws).properties({keys}).drop()", vid=node.id, ws=ws)
-            self.q(ws, f"g.V(vid).has('_ws', ws){sets}", vid=node.id, ws=ws, **b)
+            pb: dict[str, Any] = {}
+            start = self._one("vid", "vpk", node.id, pb)
+            self.q(ws, f"{start}.has('_ws', ws).properties({keys}).drop()", vid=node.id, ws=ws, **pb)
+            self.q(ws, f"{start}.has('_ws', ws){sets}", vid=node.id, ws=ws, **pb, **b)
         else:
             self.q(ws, f"g.addV(lbl).property('id', vid).property('{self.pk}', pk).property('_ws', ws){sets}",
                    lbl=node.class_name, vid=node.id, pk=bucket(node.id), ws=ws, **b)
@@ -282,8 +299,10 @@ class CosmosGremlinGraphStore(GraphStore):
         else:
             if len(self._vertices(ws, [edge.source, edge.target])) < 2 and edge.source != edge.target:
                 raise KeyError("edge endpoints must exist")
-            self.q(ws, f"g.V(s).has('_ws', ws).addE(rel).to(g.V(t)).property('id', eid).property('_ws', ws){sets}",
-                   s=edge.source, t=edge.target, rel=edge.relation, eid=edge.id, ws=ws, **b)
+            pb: dict[str, Any] = {}
+            src, tgt = self._one("s", "spk", edge.source, pb), self._one("t", "tpk", edge.target, pb)
+            self.q(ws, f"{src}.has('_ws', ws).addE(rel).to({tgt}).property('id', eid).property('_ws', ws){sets}",
+                   s=edge.source, t=edge.target, rel=edge.relation, eid=edge.id, ws=ws, **pb, **b)
         return edge
 
     def bulk_upsert(self, ws: str, nodes: list[GraphNode], edges: list[GraphEdge]) -> dict[str, int]:
@@ -295,6 +314,23 @@ class CosmosGremlinGraphStore(GraphStore):
                 errs += 0 if r else 1
         return {"nodes": len(nodes), "edges": len(edges) - errs, "edge_errors": errs}
 
+    def upsert_many(self, ws: str, nodes: list[GraphNode],
+                    edges: list[GraphEdge]) -> tuple[dict[str, GraphNode], dict[str, str]]:
+        """Parallel within the RU budget: all nodes, then all edges. Only missing endpoints are reported per edge;
+        anything else raises (after the 429 retries in `q`), so the caller rolls back and retries the batch."""
+        with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
+            written = {n.id: n for n in pool.map(lambda n: self.upsert_node(ws, n), nodes)}
+
+            def one(e: GraphEdge) -> tuple[str, str | None]:
+                try:
+                    self.upsert_edge(ws, e)
+                    return e.id, None
+                except KeyError:
+                    return e.id, "edge endpoints must exist"
+
+            errors = {i: err for i, err in pool.map(one, edges) if err}
+        return written, errors
+
     def _safe_edge(self, ws: str, e: GraphEdge) -> bool:
         try:
             self.upsert_edge(ws, e)
@@ -305,7 +341,8 @@ class CosmosGremlinGraphStore(GraphStore):
     def delete_node(self, ws: str, id_: str) -> bool:
         if not self._vertices(ws, [id_]):
             return False
-        self.q(ws, "g.V(vid).has('_ws', ws).drop()", vid=id_, ws=ws)
+        pb: dict[str, Any] = {}
+        self.q(ws, f"{self._one('vid', 'vpk', id_, pb)}.has('_ws', ws).drop()", vid=id_, ws=ws, **pb)
         return True
 
     def delete_edge(self, ws: str, id_: str) -> bool:

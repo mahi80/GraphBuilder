@@ -222,10 +222,18 @@ class FakeCosmos:
     """Executes exactly the parameterized script shapes the adapter emits, returning Cosmos' JSON shape."""
 
     def __init__(self):
-        self.v, self.e, self.scripts = {}, {}, []
+        self.v, self.e, self.scripts, self.pk_reads = {}, {}, [], 0
 
     def __call__(self, graph, script, b):
+        from graphbuilder.graph.cosmos_gremlin import bucket
+
         self.scripts.append((graph, script, b))
+        for idv, pkv in re.findall(r"g\.V\((\w+)\)\.has\('pk', (\w+)\)", script):   # single-partition lookups
+            assert b[pkv] == bucket(b[idv]), "partition key must be the bucket of the vertex id"
+            v = self.v.get(b[idv])
+            assert v is None or v["properties"]["pk"][0]["value"] == b[pkv]
+            self.pk_reads += 1
+        script = re.sub(r"\.has\('pk', \w+\)", "", script)
         assert not re.search(r"'(n_|e_)[0-9a-f]", script), "values must be bindings, never inlined"
         sets = re.findall(r"\.property\('([^']+)', (\w+)\)", script)
         if script.startswith("g.addV("):
@@ -339,6 +347,29 @@ def test_cosmos_gremlin_store_contract():
     assert st.delete_edge("tc", e.id) and st.delete_node("tc", a.id) and not st.delete_node("tc", a.id)
     st.clear("tc")
     assert st.stats("tc")["nodes"] == 0
+    assert fake.pk_reads > 0                                                    # single-vertex ops hit one partition
+
+
+def test_cosmos_upsert_many_and_pk_lookups_switch():
+    from graphbuilder.graph.cosmos_gremlin import CosmosGremlinGraphStore
+
+    fake = FakeCosmos()
+    st = CosmosGremlinGraphStore("h", "k", "db", submit=fake, concurrency=4)
+    nodes = [GraphNode(id=f"n_{i:04x}000000000000000000", class_name="Task", name=f"t{i}") for i in range(10)]
+    edges = [GraphEdge(id=f"e_{i:04x}", source=nodes[i].id, target=nodes[i + 1].id, relation="next")
+             for i in range(9)]
+    edges.append(GraphEdge(id="e_bad", source=nodes[0].id, target="n_ffff000000000000missing", relation="next"))
+    written, errors = st.upsert_many("ws", nodes, edges)
+    assert set(written) == {n.id for n in nodes} and errors == {"e_bad": "edge endpoints must exist"}
+    assert st.stats("ws") == {"nodes": 10, "edges": 9, "by_class": {"Task": 10}, "by_relation": {"next": 9}}
+
+    off = FakeCosmos()
+    st2 = CosmosGremlinGraphStore("h", "k", "db", submit=off, pk_lookups=False)
+    st2.upsert_node("ws", nodes[0])
+    st2.upsert_node("ws", nodes[0].model_copy(update={"aliases": ["x"]}))
+    assert off.pk_reads == 0 and not any("has('pk'" in s for _, s, _ in off.scripts)
+    with pytest.raises(ValueError):
+        CosmosGremlinGraphStore("h", "k", "db", partition_key="pk; drop", submit=off)
 
 
 def test_cosmos_retries_throttling():

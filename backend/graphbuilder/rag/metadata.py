@@ -27,7 +27,7 @@ from ..ontology import service as onto_svc
 from ..ontology.model import ClassDef, Ontology, RelationDef
 from ..pipeline.extract import class_root
 from ..pipeline.normalize import normalize_name
-from ..pipeline.review import ReviewError, approve
+from ..pipeline.review import approve_batch
 from .sources import MetadataMap, Record
 
 log = logging.getLogger(__name__)
@@ -174,6 +174,7 @@ class MetadataGraph:
                         rels.setdefault(eid, (a, r.relation, b, cid, f"{a['evidence']} · {b['evidence']}"))
                         mentions.add((eid, cid))
         self._mark_known(s, list(ents), list(rels))
+        batch: list[Candidate] = []
         new_e = [(eid, ref, cid) for eid, (ref, cid) in ents.items() if eid not in self.known]
         for eid, ref, cid in new_e:
             c = Candidate(workspace_id=self.ws, kind="entity",
@@ -182,8 +183,7 @@ class MetadataGraph:
                           errors=[], confidence=1.0, evidence=ref["evidence"][:1000], evidence_verified=True,
                           document_id=docs.get(cid), chunk_id=cid, entity_id=eid, ontology_version=self.version)
             s.add(c)
-            if self._approve(s, c):
-                self.stats["metadata_entities"] += 1
+            batch.append(c)
             self.known.add(eid)
         for eid, (a, rel, b, cid, ev) in rels.items():
             if eid in self.known:
@@ -197,24 +197,20 @@ class MetadataGraph:
                           errors=[], confidence=1.0, evidence=ev[:1000], evidence_verified=True,
                           document_id=docs.get(cid), chunk_id=cid, entity_id=eid, ontology_version=self.version)
             s.add(c)
-            if self._approve(s, c):
-                self.stats["metadata_relations"] += 1
+            batch.append(c)
             self.known.add(eid)
+        s.flush()                                 # candidate ids for audit
+        failed: dict[str, str] = {}
+        if not self.mm.review:                    # review mode: facts stay pending for a person
+            failed = approve_batch(s, self.store, self.onto, self.ws, batch, self.actor, auto=True)
+        for c in batch:
+            if c.id in failed:
+                self.stats["metadata_errors"] += 1
+                log.warning("metadata fact not approved (%s): %s", c.entity_id, failed[c.id])
+            else:
+                self.stats["metadata_entities" if c.kind == "entity" else "metadata_relations"] += 1
         self._mentions(s, mentions)
         s.flush()
-
-    def _approve(self, s: Session, c: Candidate) -> bool:
-        if self.mm.review:
-            return True                       # stays pending for a person; counted as created
-        s.flush()
-        try:
-            approve(s, self.store, self.onto, self.ws, c, self.actor, auto=True, cascade=True)
-            return True
-        except ReviewError as e:
-            c.errors = [str(e)]
-            self.stats["metadata_errors"] += 1
-            log.warning("metadata fact not approved (%s): %s", c.entity_id, e)
-            return False
 
     def _mark_known(self, s: Session, ent_ids: list[str], rel_ids: list[str]) -> None:
         todo = [i for i in ent_ids if i not in self.known]

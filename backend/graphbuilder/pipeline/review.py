@@ -130,6 +130,69 @@ def approve(
     return c
 
 
+def approve_batch(s: Session, store: GraphStore, onto: Ontology, ws: str, cands: list[Candidate], actor: str,
+                  *, auto: bool = True, note: str = "", llm: LLM | None = None) -> dict[str, str]:
+    """Approve many pending candidates with one parallel graph write (`store.upsert_many`).
+
+    Same validation, provenance, entity index and audit as `approve`, without one graph round trip per fact.
+    Relation endpoints must already be in the graph or be entities of this batch (no cascade lookups); a relation
+    whose endpoint failed stays pending with the error. Returns {candidate id: error} for what was not approved.
+    Graph failures other than missing endpoints raise, so the caller's transaction rolls back and can retry.
+    """
+    failed: dict[str, str] = {}
+    ents = [c for c in cands if c.kind == "entity" and c.status == "pending"]
+    rels = [c for c in cands if c.kind != "entity" and c.status == "pending"]
+    # cascade, in one query: pending entity candidates outside the batch that these relations need
+    have = {c.entity_id for c in ents}
+    need = sorted({c.payload[k]["entity_id"] for c in rels for k in ("source", "target")} - have)
+    for i in range(0, len(need), 500):
+        for c in s.scalars(select(Candidate).where(Candidate.workspace_id == ws, Candidate.kind == "entity",
+                                                   Candidate.status == "pending",
+                                                   Candidate.entity_id.in_(need[i:i + 500]))):
+            if c.entity_id not in have:
+                have.add(c.entity_id)
+                ents.append(c)
+    nodes: list[GraphNode] = []
+    ok_ents: list[Candidate] = []
+    for c in ents:
+        p = c.payload
+        props, errors = validate_entity(onto, p["class_name"], p["name"], p.get("properties") or {})
+        if errors:
+            c.errors, failed[c.id] = errors, "; ".join(errors)
+            continue
+        nodes.append(GraphNode(id=c.entity_id, class_name=p["class_name"], name=p["name"], properties=props,
+                               aliases=p.get("aliases") or [], sources=[_source(c, actor)]))
+        ok_ents.append(c)
+    edges: list[GraphEdge] = []
+    ok_rels: list[Candidate] = []
+    for c in rels:
+        p = c.payload
+        errors = validate_relation(onto, p["source"]["class_name"], p["relation"], p["target"]["class_name"])
+        if errors:
+            c.errors, failed[c.id] = errors, "; ".join(errors)
+            continue
+        rdef = onto.rel(p["relation"])
+        edges.append(GraphEdge(id=c.entity_id, source=p["source"]["entity_id"], target=p["target"]["entity_id"],
+                               relation=p["relation"], view=rdef.view if rdef else "entity",
+                               confidence=c.confidence, sources=[_source(c, actor)]))
+        ok_rels.append(c)
+    written, edge_errors = store.upsert_many(ws, nodes, edges)
+    stamp = now()
+    for c in ok_ents:
+        _index_entity(s, ws, written.get(c.entity_id) or next(n for n in nodes if n.id == c.entity_id), llm)
+    for c in ok_rels:
+        if c.entity_id in edge_errors:
+            msg = "relation endpoints are not in the graph"
+            c.errors, failed[c.id] = [msg], msg
+    for c in ok_ents + ok_rels:
+        if c.id in failed:
+            continue
+        c.status, c.reviewer, c.reviewed_at, c.review_note, c.errors = "approved", actor, stamp, note, []
+        audit(s, ws, actor, "candidate.auto_approve" if auto else "candidate.approve", c.kind, c.id,
+              entity_id=c.entity_id, note=note)
+    return failed
+
+
 def reject(s: Session, ws: str, c: Candidate, actor: str, note: str = "") -> Candidate:
     if c.status != "pending":
         raise ReviewError(f"candidate is {c.status}", 409)

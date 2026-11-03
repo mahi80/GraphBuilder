@@ -571,6 +571,12 @@ one ontology per index. Group by product line and treat version as a filter:
 | Cross-product links | Integrations (NX ↔ Teamcenter, Polarion ↔ Teamcenter …) in a small `plm-master` graph; questions that span products use the fan-out endpoint (`/api/rag/context` with several workspaces) |
 | Rollout | Start with the two most connected products (e.g. Teamcenter and NX), latest versions first; add the others one at a time |
 
+**Bulk writes.** Metadata facts are approved in batches (`approve_batch`): same validation, provenance, entity index and
+audit as one-by-one approval, but one parallel graph write per import batch (`GB_COSMOS_CONCURRENCY` requests at a time,
+about 8× faster at the default of 8 in our 5 ms-latency test). Relations whose endpoints are missing stay pending with
+the error; any other graph failure rolls the batch back so a re-run retries it. Single-vertex reads and writes carry the
+partition key (`has(pk, bucket(id))`), so they stay in one partition (`GB_COSMOS_PK_LOOKUPS=false` turns that off).
+
 **Cosmos DB for Apache Gremlin notes.** Cosmos accepts Gremlin as text scripts only (no bytecode), so GraphBuilder's Cosmos adapter sends parameterized scripts using only the steps Cosmos supports. It sets a hashed `/pk` partition key on every vertex and retries `429` throttling with Cosmos' retry-after. Create graph containers with partition key path `/pk` (the Azure Terraform does this). Microsoft recommends driver 3.4.x for Cosmos and GraphBuilder ships 3.7, so run `python -m graphbuilder.cli rag cosmos-check --ws <workspace>` once against your account to confirm writes, reads and traversals work. Cosmos Gremlin has no full-text or vector search, which is why entity search runs in Postgres or Azure AI Search.
 
 ---

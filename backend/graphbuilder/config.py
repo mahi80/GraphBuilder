@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     cosmos_graphs: dict[str, str] = {}       # workspace -> graph container, e.g. {"tc-2412": "teamcenter"}
     cosmos_partition_key: str = "pk"         # must match the container's partition key path (/pk)
     cosmos_concurrency: int = 8              # parallel requests per process (raise with provisioned RU/s)
+    cosmos_pk_lookups: bool = True           # single-vertex reads/writes add has(pk, bucket(id)): one partition
     # Structured data (R2RML). Named DB connections keep passwords out of the app DB:
     #   GB_SOURCES='{"core": "postgresql+psycopg://user:pass@host/db"}'
     sources: dict[str, str] = {}

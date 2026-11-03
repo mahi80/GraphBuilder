@@ -200,6 +200,20 @@ class GraphStore(ABC):
                 errs += 1
         return {"nodes": len(nodes), "edges": len(edges) - errs, "edge_errors": errs}
 
+    def upsert_many(self, ws: str, nodes: list[GraphNode],
+                    edges: list[GraphEdge]) -> tuple[dict[str, GraphNode], dict[str, str]]:
+        """Nodes first, then edges. Returns (written nodes by id, {edge id: error} for edges whose endpoints are
+        missing). Any other failure raises, so the caller's transaction rolls back and the batch can be retried
+        (writes are idempotent upserts). Stores override this with parallel writes."""
+        written = {n.id: self.upsert_node(ws, n) for n in nodes}
+        errors: dict[str, str] = {}
+        for e in edges:
+            try:
+                self.upsert_edge(ws, e)
+            except KeyError as ex:
+                errors[e.id] = str(ex).strip("'\"") or "edge endpoints must exist"
+        return written, errors
+
     def ping(self) -> bool:
         return True
 
