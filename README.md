@@ -864,6 +864,83 @@ Step-by-step guides for the person doing the deployment live in **[docs/deploy](
 | **[Onboard a new RAG index](docs/deploy/onboard-index.md)** | 9-step checklist: index requirements, access, YAML entry, pilot, cost, full run, verification |
 | [GPU models on AKS](infra/azure/gpu/README.md) | gpt-oss-120b / DeepSeek-V3.2 on your own GPUs for bulk extraction |
 
+### POC in your Azure demo subscription
+
+**Yes, it runs there.** GraphBuilder deploys as its own resource group next to your demo retrieval app; nothing in
+the demo app or its AI Search indexes changes (GraphBuilder only reads them). For a POC, the graph runs on a small
+Gremlin Server container instead of Cosmos DB, which keeps cost and setup low; switching to Cosmos later is one
+setting (`graph_store = "cosmos"`) plus `rebuild-graph`.
+
+```
+ demo retrieval app (existing Container App)          GraphBuilder POC (new resource group, Terraform)
+ ─────────────────────────────────────────            ──────────────────────────────────────────────────
+ query, product, version, top_k, filters  ──HTTPS──▶  web (public, IP-restricted) ─▶ api ─▶ worker / sync job
+                                                        │            │                    │
+ Azure AI Search (existing, read only) ◀──── managed identity ───────┘                    │
+ Azure OpenAI embeddings (existing)    ◀──── query vectors                                 │
+ Cohere Rerank on Foundry (new deployment) ◀── judge                                       │
+                                          PostgreSQL · Gremlin Server · Key Vault · Storage · ACR (new)
+```
+
+**POC scope (about 2 weeks):** 2 indexes (Polarion 2612 and one NX version), 30–50 real user questions, compare
+Azure alone vs Azure + graph with the Cohere judge.
+
+**What is needed**
+
+| # | Item | Who | Why |
+|---|---|---|---|
+| 1 | Contributor + User Access Administrator on one resource group (or subscription) in the demo subscription | Cloud admin | Terraform creates the apps and assigns roles to the app's managed identity |
+| 2 | `az` CLI, Terraform ≥ 1.6, this repo (ACR builds the images in Azure, no local Docker needed) | You | `./deploy/azure.sh` |
+| 3 | Resource ID of the demo Azure AI Search service (`ai_search_service_id`) | Search admin | Terraform grants the app identity Search Index Data Reader; no keys |
+| 4 | The two index names (or aliases) and their field names | Index owners | `rag-sources.yaml` |
+| 5 | `chunk_id` sortable on those two indexes, or use `--limit` for the POC | Index owners | Reading past 100,000 chunks per index |
+| 6 | Azure OpenAI / Foundry embedding deployment = the model the indexes were embedded with (`embedding_model`, `foundry_base_url`) | AI platform | Query vectors for hybrid search |
+| 7 | Cohere Rerank v3.5 serverless deployment in Azure AI Foundry; URL + key (`rerank_url`, `TF_VAR_rerank_api_key`) | AI platform | The judge |
+| 8 | Security approval: internal docs only to in-tenant models (Azure OpenAI, Cohere on Foundry) | InfoSec | Policy |
+| 9 | 30–50 real questions with the chunk ids an SME considers correct (JSONL, format in `rag/evaluate.py`) | Product SME | Measures whether the graph helps |
+| 10 | Your office / VPN IP ranges (`allowed_cidrs`) | Network | The web app is public; restrict it for the POC |
+
+**Steps**
+
+```bash
+# 1. settings (secrets via TF_VAR_*, never in the file)
+cp infra/azure/terraform.tfvars.example infra/azure/terraform.tfvars
+#   env = "dev"   graph_store = "gremlin"   location = "<region>"   resource_group_name = "rg-graphbuilder-poc"
+#   ai_search_service_id = "/subscriptions/.../Microsoft.Search/searchServices/<demo-search>"
+#   foundry_base_url = "..."   embedding_model = "<embedding deployment>"
+#   rerank_url = "https://<cohere-deployment>.<region>.models.ai.azure.com"   allowed_cidrs = ["<office/VPN>"]
+export TF_VAR_rerank_api_key=...           # Key Vault, never tfvars
+az login && az account set -s <demo-subscription>
+./deploy/azure.sh                          # registry -> images built in ACR -> apps; prints the URL
+
+# 2. catalog: copy config/rag-sources.techdocs.example.yaml, keep the two indexes, upload to the 'inbox' share
+az storage file upload --account-name <storage from output> --share-name inbox --source rag-sources.yaml
+
+# 3. inside the api container (az containerapp exec -n <api app> -g rg-graphbuilder-poc --command bash)
+python -m graphbuilder.cli rag preflight --all          # fields, paging key, metadata, ontology
+python -m graphbuilder.cli rag profile --all --blob     # sizes, empty fields, estimated graph -> blob storage
+python -m graphbuilder.cli rag sync --all               # builds the graph (or: az containerapp job start gb-sync-manual)
+python -m graphbuilder.cli rag eval --retrieve --compare --file /data/inbox/eval.jsonl --k 8
+```
+
+4. Point the demo retrieval app at `POST https://<graphbuilder web>/api/rag/retrieve` (same contract: query,
+   product, version, top_k, filters). For the POC use a service account or Entra app role `viewer`
+   (`docs/deploy/sso.md`); in production both apps share one Container Apps environment and call the internal API.
+
+**Success criteria (go / no-go for the full build)**
+
+| Measure | Target |
+|---|---|
+| Profile + preflight | Both indexes readable; field fill rates and estimated graph size known |
+| Graph built | Titles, standards, cross-references present; `rag sync` finishes without failed jobs |
+| Retrieval quality | Azure + graph ≥ Azure alone on parent recall@8 and MRR for the 30–50 questions; gains shown per product |
+| Latency | `/api/rag/retrieve` p95 under 1.5 s with the Cohere judge |
+| Operations | Nightly sync job runs; failures visible in `/api/rag/jobs/summary` |
+
+**Cost control and teardown:** smallest SKUs (PostgreSQL Burstable, Gremlin Server container, worker scaled to zero
+between syncs); `terraform -chdir=infra/azure destroy` removes everything the POC created. Nothing is changed in the
+demo app's resources apart from the reader role assignment on the search service (removed by destroy).
+
 ### Azure infrastructure for 50 techdocs indexes (10 GB+ each)
 
 One stack per environment (dev, int, uat, preprod, prod) in the existing Container Apps landing zone; dev and int can
