@@ -1,10 +1,11 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { toast } from '@/components/Toast';
 import { api, Job, notifyChanged, post } from '@/lib/api';
+import { errMsg } from '@/lib/util';
 
 type Src = { name: string; kind: string; workspace: string; product: string; version: string; enabled: boolean;
   chunks: number; gone: number; vector_search: boolean; workspace_exists: boolean;
@@ -36,6 +37,13 @@ type Pf = { source: string; status: 'ok' | 'warn' | 'fail'; total: number | null
 const PF_MARK = { ok: '✓', warn: '!', fail: '✗' };
 type Live = { seen: number; total?: number; new_chunks: number; deduplicated: number; unchanged: number; rate_per_s?: number;
   eta_s?: number; metadata_entities?: number; metadata_relations?: number };
+class Cancelled extends Error {}
+const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((ok, fail) => {
+  if (signal.aborted) { fail(new Cancelled('cancelled')); return; }
+  const t = setTimeout(() => { signal.removeEventListener('abort', onAbort); ok(); }, ms);
+  const onAbort = () => { clearTimeout(t); fail(new Cancelled('cancelled')); };
+  signal.addEventListener('abort', onAbort, { once: true });
+});
 const dur = (s: number) => s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
 
 function Step({ n, title, state, summary, children }: { n: number; title: string; state: StepState; summary: React.ReactNode;
@@ -90,15 +98,21 @@ export default function AiSearchPage() {
   const [rgraph, setRgraph] = useState(true);
   const [rrerank, setRrerank] = useState('');
   const [rres, setRres] = useState<RResp | null>(null);
+  const abort = useRef<AbortController | null>(null);            // cancels job pollers on unmount
+  const pollers = useRef(new Map<string, Promise<Job>>());       // one poller per job id
+  useEffect(() => {
+    abort.current = new AbortController();
+    return () => { abort.current?.abort(); pollers.current.clear(); };
+  }, []);
 
   async function check(name: string) {
     setBusy(`pf:${name}`);
     try { const r = await api<Pf>(`/rag/preflight?source=${encodeURIComponent(name)}`); setPf((m) => ({ ...m, [name]: r })); }
-    catch (e) { toast(String(e), 'err'); } finally { setBusy(''); }
+    catch (e) { toast(errMsg(e), 'err'); } finally { setBusy(''); }
   }
 
   const load = useCallback(async () => {
-    try { setSrcs(await api<Src[]>('/rag/sources')); setErr(''); } catch (e) { setErr(String(e).replace(/^Error: /, '')); setSrcs([]); }
+    try { setSrcs(await api<Src[]>('/rag/sources')); setErr(''); } catch (e) { setErr(errMsg(e)); setSrcs([]); }
     refresh();
   }, [ws]); // eslint-disable-line react-hooks/exhaustive-deps
   const refresh = useCallback(() => {
@@ -118,7 +132,7 @@ export default function AiSearchPage() {
       try {
         await waitJob(j.id, ws, (jj) => { if (!stop && jj.result?.live) setLive((m) => ({ ...m, [name]: jj.result as Live })); });
         if (!stop) { toast(`${name}: sync finished`); load(); }
-      } catch (e) { if (!stop) toast(String(e), 'err'); } finally {
+      } catch (e) { if (!stop && !(e instanceof Cancelled)) toast(errMsg(e), 'err'); } finally {
         if (!stop) { setBusy(''); setLive((m) => { const c = { ...m }; delete c[name]; return c; }); }
       }
     }).catch(() => {});
@@ -131,15 +145,32 @@ export default function AiSearchPage() {
     return () => clearInterval(t);
   }, [running, refresh]);
 
-  async function waitJob(id: string, jws: string, onTick?: (j: Job) => void) {
-    // a 10 GB index can take hours: poll every 2 s with no deadline (the job runs on the workers regardless)
-    for (;;) {
-      await new Promise((ok) => setTimeout(ok, 2000));
-      const j = await api<Job>(`/workspaces/${jws}/jobs/${id}`);
-      if (j.status === 'done') return j;
-      if (j.status === 'failed') throw new Error(j.error.split('\n')[0]);
-      onTick?.(j);
-    }
+  function waitJob(id: string, jws: string, onTick?: (j: Job) => void): Promise<Job> {
+    const existing = pollers.current.get(id);
+    if (existing) return existing;
+    const signal = (abort.current ??= new AbortController()).signal;
+    // a 10 GB index can take hours: poll every 2 s with no deadline (the job runs on the workers regardless);
+    // transient errors back off up to 60 s instead of aborting the wait
+    const p = (async () => {
+      let delay = 2000, failures = 0;
+      for (;;) {
+        await sleep(delay, signal);
+        let j: Job;
+        try { j = await api<Job>(`/workspaces/${jws}/jobs/${id}`); }
+        catch (e) {
+          if (signal.aborted) throw new Cancelled('cancelled');
+          if (++failures >= 30) throw e;
+          delay = Math.min(delay * 2, 60000);
+          continue;
+        }
+        failures = 0; delay = 2000;
+        if (j.status === 'done') return j;
+        if (j.status === 'failed') throw new Error(j.error.split('\n')[0]);
+        if (!signal.aborted) onTick?.(j);
+      }
+    })().finally(() => pollers.current.delete(id));
+    pollers.current.set(id, p);
+    return p;
   }
 
   async function sync(s: Src) {
@@ -153,13 +184,13 @@ export default function AiSearchPage() {
       const meta = x.metadata_entities !== undefined ? ` · metadata: ${fmt(x.metadata_entities)} entities, ${fmt(x.metadata_relations)} relations` : '';
       toast(`${s.name}: ${fmt(x.seen)} chunks read · ${fmt(x.new_chunks)} new · ${fmt(x.deduplicated)} deduplicated · ${fmt(x.unchanged)} unchanged${meta}`);
       await load(); notifyChanged();
-    } catch (e) { toast(String(e), 'err'); } finally {
+    } catch (e) { if (!(e instanceof Cancelled)) toast(errMsg(e), 'err'); } finally {
       setBusy(''); setLive((m) => { const c = { ...m }; delete c[s.name]; return c; });
     }
   }
 
   async function syncAll() {
-    for (const s of mine) await sync(s);    // one index at a time: each sync pages through the whole index
+    for (const s of mine) { if (abort.current?.signal.aborted) break; await sync(s); }    // one index at a time: each sync pages through the whole index
   }
 
   async function pushEntities() {
@@ -168,7 +199,7 @@ export default function AiSearchPage() {
       const r = await post<{ job_id: string }>(`/workspaces/${ws}/rag/index-entities`, {});
       const j = await waitJob(r.job_id, ws);
       toast(`Pushed ${fmt(j.result?.pushed ?? j.result?.entities ?? 0)} entities to the Azure AI Search entity index`);
-    } catch (e) { toast(String(e), 'err'); } finally { setBusy(''); }
+    } catch (e) { if (!(e instanceof Cancelled)) toast(errMsg(e), 'err'); } finally { setBusy(''); }
   }
 
   async function extract(body: Record<string, unknown>, label: string) {
@@ -177,7 +208,7 @@ export default function AiSearchPage() {
       const r = await post(`/workspaces/${ws}/rag/extract`, body);
       toast(r.chunks ? `Queued extraction for ${fmt(r.chunks)} chunks (${r.jobs} jobs) · workers are running it` : 'Nothing left to extract for that scope', r.chunks ? 'ok' : 'info');
       notifyChanged(); refresh();
-    } catch (e) { toast(String(e), 'err'); } finally { setBusy(''); }
+    } catch (e) { toast(errMsg(e), 'err'); } finally { setBusy(''); }
   }
 
   async function ask(e: React.FormEvent) {
@@ -188,7 +219,7 @@ export default function AiSearchPage() {
     try {
       setCtx(await post<Ctx>(`/workspaces/${ws}/graph/context`, { question: q, product: product || null, version: version || null,
         index_search: indexSearch, max_chunks: 6, max_facts: 12 }));
-    } catch (e2) { toast(String(e2), 'err'); } finally { setBusy(''); }
+    } catch (e2) { toast(errMsg(e2), 'err'); } finally { setBusy(''); }
   }
 
   async function doRetrieve(e: React.FormEvent) {
@@ -198,7 +229,7 @@ export default function AiSearchPage() {
     try {
       setRres(await post<RResp>('/rag/retrieve', { question: rq, product: rprod || null, version: rver || null,
         use_graph: rgraph, k: 8, rerank: rrerank || null }));
-    } catch (e2) { toast(String(e2), 'err'); } finally { setBusy(''); }
+    } catch (e2) { toast(errMsg(e2), 'err'); } finally { setBusy(''); }
   }
 
   const products = Array.from(new Set((srcs ?? []).map((s) => s.product).filter(Boolean))).sort();
@@ -351,7 +382,7 @@ indexes:
         </div>
         <h4>🔎 Retrieval tester <span className="muted small">POST /api/rag/retrieve: best-matching chunks, no generation</span></h4>
         <form onSubmit={doRetrieve} className="toolbar">
-          <input style={{ flex: 1, minWidth: 320 }} placeholder="Ask what a user would ask, e.g. how do I create a hole in Solid Edge 2027" value={rq} onChange={(e) => setRq(e.target.value)} />
+          <input style={{ flex: 1, minWidth: 320 }} aria-label="Retrieval question" placeholder="Ask what a user would ask, e.g. how do I create a hole in Solid Edge 2027" value={rq} onChange={(e) => setRq(e.target.value)} />
           <select value={rprod} onChange={(e) => { setRprod(e.target.value); setRver(''); }}>
             <option value="">product: detect</option>
             {products.map((p) => <option key={p} value={p}>{p}</option>)}
@@ -401,7 +432,7 @@ indexes:
 
         <details style={{ marginTop: 14 }}><summary><b>Graph context tester</b> <span className="muted small">POST /api/workspaces/{ws}/graph/context (facts + chunk refs)</span></summary>
         <form onSubmit={ask} className="toolbar">
-          <input style={{ flex: 1, minWidth: 320 }} placeholder="Ask what a user would ask your chatbot…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input style={{ flex: 1, minWidth: 320 }} aria-label="Chatbot question" placeholder="Ask what a user would ask your chatbot…" value={q} onChange={(e) => setQ(e.target.value)} />
           <select value={scope} onChange={(e) => setScope(e.target.value)}>
             <option value="">all versions</option>
             {est?.by_scope.map((r) => <option key={r.product + r.version} value={`${r.product}|${r.version}`}>{r.product} {r.version}</option>)}

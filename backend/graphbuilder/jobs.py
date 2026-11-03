@@ -295,8 +295,12 @@ def run_rag_sync(job: Job) -> dict[str, Any]:
     if job.params.get("source"):
         return sync_one(cfg, job.params["source"], job.created_by or "system",
                         progress=lambda live: _live(job.id, live), **kw)
-    return {"results": sync_all(cfg, job.created_by or "system",
-                                progress=lambda live: _live(job.id, live), **kw)}
+    from .rag.service import SyncFailed
+
+    results = sync_all(cfg, job.created_by or "system", progress=lambda live: _live(job.id, live), **kw)
+    if any(r.get("error") for r in results):
+        raise SyncFailed(results)
+    return {"results": results}
 
 
 def _live(job_id: str, live: dict[str, Any]) -> None:
@@ -329,10 +333,30 @@ HANDLERS = {
 }
 
 
+def _heartbeat(job_id: str, stop: threading.Event, every_s: float = 60) -> None:
+    """Keep `updated_at` fresh while a handler runs, so requeue_stale only recovers jobs whose worker died
+    (handlers such as rebuild_graph write no progress for long stretches)."""
+    while not stop.wait(every_s):
+        try:
+            with session_scope() as s:
+                s.execute(update(Job).where(Job.id == job_id, Job.status == "running").values(updated_at=now()))
+        except Exception:  # a missed beat is harmless; the next one retries
+            log.debug("heartbeat for job %s failed", job_id, exc_info=True)
+
+
 def run_job(job_id: str) -> None:
     with session_scope() as s:
         job = s.get(Job, job_id)
         s.expunge(job)
+    stop = threading.Event()
+    threading.Thread(target=_heartbeat, args=(job_id, stop), daemon=True, name=f"beat-{job_id[:8]}").start()
+    try:
+        _run_job(job, job_id)
+    finally:
+        stop.set()
+
+
+def _run_job(job: Job, job_id: str) -> None:
     try:
         result = HANDLERS[job.kind](job)
         with session_scope() as s:
@@ -352,13 +376,17 @@ def run_job(job_id: str) -> None:
 
 
 def requeue_stale(timeout_s: int = 1800) -> int:
-    """Recover jobs left 'running' by a crashed worker."""
+    """Recover jobs left 'running' by a crashed worker (no heartbeat for timeout_s). A job that already used all
+    its attempts is failed instead, so a job that keeps killing its worker (e.g. out of memory) can't loop forever."""
     import datetime as dt
 
     cutoff = now() - dt.timedelta(seconds=timeout_s)
     with session_scope() as s:
-        res = s.execute(update(Job).where(Job.status == "running", Job.updated_at < cutoff)
-                        .values(status="queued", worker=""))
+        stale = Job.status == "running", Job.updated_at < cutoff
+        s.execute(update(Job).where(*stale, Job.attempts >= MAX_ATTEMPTS).values(
+            status="failed", worker="", error=f"worker lost {MAX_ATTEMPTS} times (crash or out of memory)",
+            updated_at=now()))
+        res = s.execute(update(Job).where(*stale, Job.attempts < MAX_ATTEMPTS).values(status="queued", worker=""))
         return res.rowcount or 0
 
 
@@ -370,23 +398,33 @@ def worker_loop(stop: threading.Event | None = None, poll_s: float | None = None
     last_monitor = 0.0
     settings = get_settings()
     while not stop.is_set():
-        _beat()
-        if time.monotonic() - last_sweep > 60:
-            requeue_stale()
-            last_sweep = time.monotonic()
-        if settings.monitor_enabled and time.monotonic() - last_monitor > settings.monitor_interval_s:
-            last_monitor = time.monotonic()
-            try:
-                from .monitor import run_all
+        try:
+            last_sweep, last_monitor = _worker_tick(stop, poll_s, last_sweep, last_monitor, settings)
+        except Exception:      # a database blip must not kill the worker (or silently end the inline thread)
+            log.exception("worker loop error; retrying in %ss", poll_s * 5)
+            stop.wait(poll_s * 5)
 
-                run_all()
-            except Exception:  # the monitor must never stop the worker
-                log.exception("build monitor cycle failed")
-        jid = claim_next()
-        if jid:
-            run_job(jid)
-        else:
-            stop.wait(poll_s)
+
+def _worker_tick(stop: threading.Event, poll_s: float, last_sweep: float, last_monitor: float,
+                 settings) -> tuple[float, float]:
+    _beat()
+    if time.monotonic() - last_sweep > 60:
+        requeue_stale()
+        last_sweep = time.monotonic()
+    if settings.monitor_enabled and time.monotonic() - last_monitor > settings.monitor_interval_s:
+        last_monitor = time.monotonic()
+        try:
+            from .monitor import run_all
+
+            run_all()
+        except Exception:  # the monitor must never stop the worker
+            log.exception("build monitor cycle failed")
+    jid = claim_next()
+    if jid:
+        run_job(jid)
+    else:
+        stop.wait(poll_s)
+    return last_sweep, last_monitor
 
 
 def drain(max_jobs: int = 100) -> int:

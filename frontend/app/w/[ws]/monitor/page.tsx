@@ -4,6 +4,7 @@ import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from '@/components/Toast';
 import { api, notifyChanged, post } from '@/lib/api';
+import { errMsg } from '@/lib/util';
 
 type Alert = {
   id: string; kind: string; severity: 'critical' | 'warning' | 'info'; title: string; detail: any; diagnosis: string;
@@ -24,7 +25,7 @@ export default function MonitorPage() {
     setAlerts(r.alerts); setPaused(r.auto_approve_paused);
   }, [ws, status]);
 
-  useEffect(() => { load().catch((e) => toast(String(e), 'err')); const t = setInterval(() => load().catch(() => {}), 10000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { load().catch((e) => toast(errMsg(e), 'err')); const t = setInterval(() => load().catch(() => {}), 10000); return () => clearInterval(t); }, [load]);
 
   async function runNow() {
     setBusy(true);
@@ -32,22 +33,29 @@ export default function MonitorPage() {
       const r = await post(`/workspaces/${ws}/monitor/run`);
       toast(r.new_alerts ? `${r.new_alerts} new problem(s) found` : `Checks complete — ${r.findings} active finding(s)`, r.new_alerts ? 'err' : 'ok');
       await load(); notifyChanged();
-    } catch (e) { toast(String(e), 'err'); } finally { setBusy(false); }
+    } catch (e) { toast(errMsg(e), 'err'); } finally { setBusy(false); }
   }
 
   async function act(a: Alert, action: 'ack' | 'resolve') {
-    await post(`/workspaces/${ws}/alerts/${a.id}/${action}`);
-    toast(action === 'ack' ? 'Acknowledged' : 'Marked resolved', 'info'); await load(); notifyChanged();
+    try {
+      await post(`/workspaces/${ws}/alerts/${a.id}/${action}`);
+      toast(action === 'ack' ? 'Acknowledged' : 'Marked resolved', 'info'); await load(); notifyChanged();
+    } catch (e) { toast(errMsg(e), 'err'); }
   }
 
   async function restore(v: number) {
-    const r = await post(`/workspaces/${ws}/ontology/versions/${v}/restore`);
-    toast(`Restored ontology as v${r.version}`); await runNow();
+    try {
+      const r = await post(`/workspaces/${ws}/ontology/versions/${v}/restore`);
+      toast(`Restored ontology as v${r.version}`);
+    } catch (e) { toast(errMsg(e), 'err'); return; }
+    await runNow();
   }
 
   async function resume() {
-    await post(`/workspaces/${ws}/monitor/resume-auto-approve`);
-    toast('Auto-approve resumed'); await load();
+    try {
+      await post(`/workspaces/${ws}/monitor/resume-auto-approve`);
+      toast('Auto-approve resumed'); await load();
+    } catch (e) { toast(errMsg(e), 'err'); }
   }
 
   const counts = alerts.filter((a) => a.status !== 'resolved').reduce((m, a) => ({ ...m, [a.severity]: (m[a.severity] ?? 0) + 1 }), {} as Record<string, number>);

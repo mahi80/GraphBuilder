@@ -49,6 +49,13 @@ class Settings(BaseSettings):
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     # Existing RAG indexes (Azure AI Search / JSONL exports) -> graph. See config/rag-sources.example.yaml
     rag_sources_file: str = "config/rag-sources.yaml"
+    # Azure Blob Storage for exports (OKF bundles, index profiles). Managed identity in Azure (role: Storage Blob
+    # Data Contributor on the container); a connection string only for Azurite / local development.
+    blob_account_url: str = ""                # https://<account>.blob.core.windows.net
+    blob_container: str = "graphbuilder-exports"
+    blob_connection_string: str = ""          # Azurite: UseDevelopmentStorage=true or the full emulator string
+    blob_retries: int = 4
+    blob_timeout_s: int = 60
     azure_search_key: str = ""                # default key env for the sources file (api_key_env)
     est_tokens_per_s: float = 1500.0          # extraction throughput per worker, for `rag estimate`
     est_prompt_overhead_tokens: int = 1800    # ontology + instructions sent with every chunk
@@ -141,12 +148,18 @@ class Settings(BaseSettings):
     oidc_redirect_url: str = ""             # default: <public url>/api/auth/oidc/callback
     oidc_role_map: dict[str, str] = {}      # group id or name -> role, e.g. {"5f1c...": "admin", "PLM-Editors": "editor"}
     oidc_default_role: str = ""             # role for signed-in users with no mapped group ("" = deny)
+    # A claim value literally named admin / editor / viewer (or GraphBuilder-Admin ...) becomes that role. Default:
+    # only when GB_OIDC_ROLE_MAP is empty, so a generic IdP group called "Admin" can't grant admin once you map roles.
+    oidc_role_passthrough: bool | None = None
     public_url: str = ""                    # https://graphbuilder.contoso.com (used for redirects behind proxies)
     # Native SAML 2.0 (GB_AUTH_MODE=saml). Role mapping uses GB_OIDC_ROLE_MAP / GB_OIDC_DEFAULT_ROLE too.
     saml_idp_metadata: str = ""             # IdP metadata URL, file path, or the XML itself
     saml_sp_entity_id: str = ""             # default: <public url>/api/auth/saml/metadata
     saml_role_attribute: str = ""           # attribute with groups/roles (common names are tried automatically)
     saml_allow_idp_initiated: bool = False  # accept unsolicited responses (IdP portal tiles); off = SP-initiated only
+    saml_idp_entity_id: str = ""            # pick this entity from federation metadata with several entities
+    saml_metadata_ttl_s: int = 3600         # refetch IdP metadata (certificate rollover); last good copy kept on errors
+    saml_max_assertion_lifetime_s: int = 86400   # reject assertions valid for longer (bounds replay-table retention)
 
     cors_origins: str = "http://localhost:5173"
 

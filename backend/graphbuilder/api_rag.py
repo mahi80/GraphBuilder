@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
@@ -114,11 +115,24 @@ def start_sync(body: SyncIn, s: Session = Depends(get_session), p: Principal = D
         targets = [x for x in targets if x.ws == body.workspace]
         if not targets:
             raise HTTPException(404, f"no enabled source writes to workspace '{body.workspace}'")
+    if not targets:
+        raise HTTPException(400, "no enabled sources in rag-sources.yaml")
+    from .db import Job
+
+    # a sync already queued or running for a source is reused, never doubled: two overlapping runs of one index
+    # would mark each other's chunks as deleted (and ADF / people do re-send requests)
+    active = {}
+    for j in s.scalars(select(Job).where(Job.kind == "rag_sync", Job.status.in_(["queued", "running"]))):
+        active.setdefault((j.params or {}).get("source"), j)
     ids = []
     for src in targets:
+        cur = active.get(src.name)
+        if cur is not None:
+            ids.append({"source": src.name, "workspace": src.ws, "job_id": cur.id, "reused": True})
+            continue
         params = {"source": src.name, "extract": body.extract, "limit": body.limit,
                   "auto_approve_threshold": body.auto_approve_threshold}
-        ids.append({"source": src.name, "workspace": src.ws,
+        ids.append({"source": src.name, "workspace": src.ws, "reused": False,
                     "job_id": jobs.enqueue(s, src.ws, "rag_sync", params, p.sub).id})
     return {"jobs": ids, "job_ids": ",".join(x["job_id"] for x in ids)}
 
@@ -129,7 +143,11 @@ def jobs_summary(ids: str = Query(..., min_length=1, description="comma-separate
     """One status for a set of jobs (for schedulers such as Azure Data Factory: poll until `finished`)."""
     from .db import Job
 
-    want = [i for i in dict.fromkeys(ids.split(",")) if i][:1000]
+    want = [i for i in dict.fromkeys(x.strip() for x in ids.split(",")) if i]
+    if not want:
+        raise HTTPException(400, "no job ids given")
+    if len(want) > 1000:
+        raise HTTPException(400, "at most 1000 job ids per call")
     rows = {j.id: j for j in s.scalars(select(Job).where(Job.id.in_(want)))}
     counts = {"queued": 0, "running": 0, "done": 0, "failed": 0, "missing": 0}
     failed = []
@@ -186,6 +204,12 @@ def rag_retrieve(body: RetrieveRequest, s: Session = Depends(get_session), store
         return retrieve(_cfg(), body, session=s, store=store, llm=get_llm())
     except RetrieveError as e:
         raise HTTPException(400, str(e)) from e
+    except httpx.HTTPStatusError as e:          # the search index answered with an error after retries
+        code = e.response.status_code
+        raise HTTPException(503 if code in (429, 503) else 502,
+                            f"search index returned {code}: {e.response.text[:200]}") from e
+    except httpx.TransportError as e:
+        raise HTTPException(503, f"search index unreachable: {type(e).__name__}") from e
 
 
 @router.get("/rag/scope", response_model=Scope)

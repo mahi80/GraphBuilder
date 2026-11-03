@@ -14,7 +14,9 @@ GraphBuilder supports both enterprise sign-in standards. Pick the row that match
 either **app roles** whose values are exactly those words (recommended), or **groups** mapped with
 `GB_OIDC_ROLE_MAP` / `oidc_role_map` (used for SAML too), e.g. `{"<group-object-id>": "editor"}`. A user with no
 role is refused, unless you set a default role (`oidc_default_role = "viewer"`). Every sign-in and refusal goes to the
-audit log.
+audit log. Once a role map is set, **only mapped values count**: a generic IdP group that happens to be called "Admin"
+no longer grants admin. To use app roles and a group map together, add the app roles to the map
+(`{"admin": "admin", "editor": "editor", …}`) or set `GB_OIDC_ROLE_PASSTHROUGH=true`.
 
 **Where to put the settings.** Cloud deployments: in `infra/<cloud>/terraform.tfvars` (then re-run the deploy
 script). Docker / local: in `.env` (`GB_*` variables). The redirect / reply URL to register at the IdP is printed by
@@ -51,7 +53,7 @@ domain or a reverse proxy, set `public_url` / `GB_PUBLIC_URL` so those URLs use 
    oidc_jwks_url      = "https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys"
    oidc_client_id     = "<application (client) ID>"
    oidc_audience      = "<application (client) ID>"
-   oidc_client_secret = "<secret value>"       # goes to Key Vault
+   # oidc_client_secret: export TF_VAR_oidc_client_secret="<secret value>"  (goes to Key Vault; keep it out of tfvars)
    ```
    then `./deploy/azure.sh`. Open the app: **Sign in with SSO** → Microsoft sign-in → back in GraphBuilder.
 

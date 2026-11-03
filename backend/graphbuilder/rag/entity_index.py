@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 from sqlalchemy import select
 
+from .. import http_retry
 from ..config import get_settings
 from .sources import API_VERSION, _odata_str, _Token
 
@@ -88,8 +89,8 @@ def push_entities(s, ws: str, *, client: httpx.Client | None = None, batch: int 
             if r.embedding:
                 d["vector"] = r.embedding
             docs.append(d)
-        resp = http.post(f"{base}/indexes/{name}/docs/index", params={"api-version": API_VERSION}, headers=headers,
-                         json={"value": docs})
+        resp = http_retry.post(http, f"{base}/indexes/{name}/docs/index", attempts=5, what="entity index upload",
+                               params={"api-version": API_VERSION}, headers=headers, json={"value": docs})
         if resp.status_code >= 400:
             raise RuntimeError(f"upload to {name} failed: {resp.status_code} {resp.text[:300]}")
         n += len(docs)

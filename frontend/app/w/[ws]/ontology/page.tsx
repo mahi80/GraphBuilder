@@ -1,9 +1,11 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import OntologyLibrary from '@/components/OntologyLibrary';
+import { toast } from '@/components/Toast';
 import { api, Job, Ontology, post, put, VIEW_COLORS } from '@/lib/api';
+import { errMsg } from '@/lib/util';
 
 type OkfScope = { product: string; version: string; chunks: number };
 type OkfSummary = { entities: number; relations: number; classes: number; pages: number; truncated: boolean;
@@ -48,6 +50,9 @@ export default function OntologyPage() {
   const [maxClasses, setMaxClasses] = useState(5000);
   const [preview, setPreview] = useState<ImportResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const [learning, setLearning] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const load = useCallback(async () => {
     const [o, v, s] = await Promise.all([
@@ -56,18 +61,20 @@ export default function OntologyPage() {
     setOnto(o.ontology); setVersion(o.version); setVersions(v); setSeeds(s);
     setJson(JSON.stringify(o.ontology, null, 2));
   }, [ws]);
-  useEffect(() => { load().catch((e) => setMsg(String(e))); }, [load]);
+  useEffect(() => { load().catch((e) => setMsg(errMsg(e))); }, [load]);
 
   async function saveJson() {
     try {
       const r = await put(`/workspaces/${ws}/ontology`, { ontology: JSON.parse(json), note: 'edited in UI' });
       setMsg(`Saved version ${r.version}`); setMode('view'); await load();
-    } catch (e) { setMsg(String(e)); }
+    } catch (e) { setMsg(errMsg(e)); }
   }
 
   async function mergeSeed(name: string) {
-    const r = await post(`/workspaces/${ws}/ontology/seed/${name}`);
-    setMsg(`Merged seed → v${r.version}`); await load();
+    try {
+      const r = await post(`/workspaces/${ws}/ontology/seed/${name}`);
+      setMsg(`Merged seed → v${r.version}`); await load();
+    } catch (e) { toast(errMsg(e), 'err'); }
   }
 
   async function runImport(dry: boolean) {
@@ -83,19 +90,35 @@ export default function OntologyPage() {
       const r = await api<ImportResult>(`/workspaces/${ws}/ontology/import`, { method: 'POST', body: fd });
       if (dry) setPreview(r);
       else { setMsg(`Imported → v${r.version}`); setPreview(null); setMode('view'); await load(); }
-    } catch (e) { setMsg(String(e)); } finally { setBusy(false); }
+    } catch (e) { setMsg(errMsg(e)); } finally { setBusy(false); }
   }
 
   async function propose() {
-    const { job_id } = await post(`/workspaces/${ws}/ontology/propose`, {});
+    if (learning) return;
+    setLearning(true);
+    let job_id: string;
+    try {
+      ({ job_id } = await post(`/workspaces/${ws}/ontology/propose`, {}));
+    } catch (e) { toast(errMsg(e), 'err'); setLearning(false); return; }
     setMsg('Learning schema from documents…');
+    let failures = 0;
     const poll = async () => {
-      const j = await api<Job>(`/workspaces/${ws}/jobs/${job_id}`);
-      if (j.status === 'done') {
-        const pick = new Set<string>([...j.result.proposal.classes.map((c: any) => 'c:' + c.name), ...j.result.proposal.relations.map((r: any) => 'r:' + r.name)]);
-        setProposal({ job: j, pick }); setMsg('');
-      } else if (j.status === 'failed') setMsg(j.error);
-      else setTimeout(poll, 1500);
+      if (!alive.current) return;                     // page unmounted: stop polling
+      try {
+        const j = await api<Job>(`/workspaces/${ws}/jobs/${job_id}`);
+        if (!alive.current) return;
+        failures = 0;
+        if (j.status === 'done') {
+          const pick = new Set<string>([...j.result.proposal.classes.map((c: any) => 'c:' + c.name), ...j.result.proposal.relations.map((r: any) => 'r:' + r.name)]);
+          setProposal({ job: j, pick }); setMsg(''); setLearning(false);
+          return;
+        }
+        if (j.status === 'failed') { setMsg(j.error); setLearning(false); return; }
+      } catch (e) {
+        if (!alive.current) return;
+        if (++failures >= 5) { setMsg(errMsg(e)); toast(errMsg(e), 'err'); setLearning(false); return; }
+      }
+      setTimeout(poll, 1500 * 2 ** failures);
     };
     poll();
   }
@@ -107,7 +130,7 @@ export default function OntologyPage() {
     try {
       const r = await post(`/workspaces/${ws}/ontology/apply-proposal`, { job_id: proposal.job.id, classes, relations });
       setMsg(`Applied → v${r.version}`); setProposal(null); await load();
-    } catch (e) { setMsg(String(e)); }
+    } catch (e) { setMsg(errMsg(e)); }
   }
 
   const classes = useMemo(() => {
@@ -129,7 +152,7 @@ export default function OntologyPage() {
         <div className="toolbar">
           <b>Ontology v{version}</b>
           <span className="muted">{onto?.classes.length ?? 0} classes · {onto?.relations.length ?? 0} relations</span>
-          <input placeholder="filter…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <input aria-label="Filter classes and relations" placeholder="filter…" value={filter} onChange={(e) => setFilter(e.target.value)} />
           <div className="spacer" />
           <button className={mode === 'view' ? '' : 'ghost'} onClick={() => setMode('view')}>View</button>
           <button className={mode === 'library' ? '' : 'ghost'} onClick={() => setMode('library')}>📚 Library</button>
@@ -220,7 +243,7 @@ export default function OntologyPage() {
         <h3>Build</h3>
         <div className="row wrap">
           {seeds.map((s) => <button key={s} className="ghost" onClick={() => mergeSeed(s)}>Merge seed: {s}</button>)}
-          <button className="ghost" onClick={propose}>✨ Learn from documents</button>
+          <button className="ghost" onClick={propose} disabled={learning}>{learning ? 'Learning…' : '✨ Learn from documents'}</button>
         </div>
         {proposal && (
           <div className="proposal">

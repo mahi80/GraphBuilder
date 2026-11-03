@@ -146,3 +146,22 @@ def test_saml_rejects_sha1(client, saml):
     except Exception:
         pytest.skip("signxml refuses to even create SHA-1 signatures")
     assert post(client, response(weak), relay).status_code == 401
+
+
+def test_saml_strict_checks(client, saml, monkeypatch):
+    rid, relay = start(client)
+    # SP-initiated flow: an assertion that does not answer our request (no / other InResponseTo) is refused
+    r = post(client, response(sign(assertion("_u1", ""))), relay)
+    assert r.status_code == 401 and "subject confirmation" in r.json()["detail"]
+    r = post(client, response(sign(assertion("_u2", rid, expires=200000))), relay)     # valid for days
+    assert "too long" in r.json()["detail"]
+    # signature errors don't leak verifier internals
+    signed = sign(assertion("_u3", rid))
+    signed.find(f".//{{{SAML}}}NameID").text = "x@evil.com"
+    assert post(client, response(signed), relay).json()["detail"] == \
+        "SAML sign-in rejected: signature verification failed"
+
+
+def test_saml_metadata_must_be_https(monkeypatch):
+    with pytest.raises(saml_login.SAMLError, match="https"):
+        saml_login._load_metadata("http://idp.example.com/metadata.xml")

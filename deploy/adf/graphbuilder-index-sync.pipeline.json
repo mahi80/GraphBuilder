@@ -3,75 +3,177 @@
   "properties": {
     "description": "Azure AI Search indexes -> GraphBuilder -> Cosmos DB graph. Starts rag sync through the GraphBuilder API (one job per index, run in parallel by the workers), polls one summary until every job finished, fails the run if any job failed. Run it after your index refresh pipeline.",
     "parameters": {
-      "graphbuilderUrl": { "type": "string", "defaultValue": "https://graphbuilder.<env>.<domain>" },
-      "workspace": { "type": "string", "defaultValue": "", "metadata": "product line (= Cosmos graph); empty = every enabled index" },
-      "pollSeconds": { "type": "int", "defaultValue": 60 }
+      "graphbuilderUrl": {
+        "type": "string",
+        "defaultValue": "https://graphbuilder.<env>.<domain>"
+      },
+      "workspace": {
+        "type": "string",
+        "defaultValue": "",
+        "metadata": "product line (= Cosmos graph); empty = every enabled index"
+      },
+      "pollSeconds": {
+        "type": "int",
+        "defaultValue": 60
+      }
     },
     "variables": {
-      "finished": { "type": "Boolean", "defaultValue": false },
-      "succeeded": { "type": "Boolean", "defaultValue": false },
-      "failedJobs": { "type": "String", "defaultValue": "" }
+      "finished": {
+        "type": "Boolean",
+        "defaultValue": false
+      },
+      "succeeded": {
+        "type": "Boolean",
+        "defaultValue": false
+      },
+      "failedJobs": {
+        "type": "String",
+        "defaultValue": ""
+      }
     },
     "activities": [
       {
         "name": "StartSync",
         "type": "WebActivity",
-        "policy": { "timeout": "0.00:05:00", "retry": 2, "retryIntervalInSeconds": 60, "secureOutput": false },
+        "policy": {
+          "timeout": "0.00:05:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false
+        },
         "typeProperties": {
           "method": "POST",
-          "url": { "value": "@concat(pipeline().parameters.graphbuilderUrl, '/api/rag/sync')", "type": "Expression" },
-          "headers": { "Content-Type": "application/json" },
+          "url": {
+            "value": "@concat(pipeline().parameters.graphbuilderUrl, '/api/rag/sync')",
+            "type": "Expression"
+          },
+          "headers": {
+            "Content-Type": "application/json"
+          },
           "body": {
             "value": "@if(empty(pipeline().parameters.workspace), json('{}'), json(concat('{\"workspace\": \"', pipeline().parameters.workspace, '\"}')))",
             "type": "Expression"
           },
-          "authentication": { "type": "MSI", "resource": "api://<graphbuilder-app-id>" }
-        }
+          "authentication": {
+            "type": "MSI",
+            "resource": "api://<graphbuilder-app-id>"
+          }
+        },
+        "description": "Not retried: POST /api/rag/sync reuses a running sync per index, but a blind retry is still pointless; re-run the pipeline instead."
       },
       {
         "name": "WaitForJobs",
         "type": "Until",
-        "dependsOn": [ { "activity": "StartSync", "dependencyConditions": [ "Succeeded" ] } ],
+        "dependsOn": [
+          {
+            "activity": "StartSync",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
         "typeProperties": {
-          "expression": { "value": "@variables('finished')", "type": "Expression" },
+          "expression": {
+            "value": "@variables('finished')",
+            "type": "Expression"
+          },
           "timeout": "0.12:00:00",
           "activities": [
             {
               "name": "Pause",
               "type": "Wait",
-              "typeProperties": { "waitTimeInSeconds": { "value": "@pipeline().parameters.pollSeconds", "type": "Expression" } }
+              "typeProperties": {
+                "waitTimeInSeconds": {
+                  "value": "@pipeline().parameters.pollSeconds",
+                  "type": "Expression"
+                }
+              }
             },
             {
               "name": "CheckJobs",
               "type": "WebActivity",
-              "dependsOn": [ { "activity": "Pause", "dependencyConditions": [ "Succeeded" ] } ],
-              "policy": { "timeout": "0.00:02:00", "retry": 3, "retryIntervalInSeconds": 30 },
+              "dependsOn": [
+                {
+                  "activity": "Pause",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ],
+              "policy": {
+                "timeout": "0.00:02:00",
+                "retry": 10,
+                "retryIntervalInSeconds": 60
+              },
               "typeProperties": {
                 "method": "GET",
                 "url": {
                   "value": "@concat(pipeline().parameters.graphbuilderUrl, '/api/rag/jobs/summary?ids=', activity('StartSync').output.job_ids)",
                   "type": "Expression"
                 },
-                "authentication": { "type": "MSI", "resource": "api://<graphbuilder-app-id>" }
-              }
+                "authentication": {
+                  "type": "MSI",
+                  "resource": "api://<graphbuilder-app-id>"
+                }
+              },
+              "description": "Retried for ~10 minutes so an API restart or deploy doesn't fail the run while the jobs keep going."
             },
             {
               "name": "SetSucceeded",
               "type": "SetVariable",
-              "dependsOn": [ { "activity": "CheckJobs", "dependencyConditions": [ "Succeeded" ] } ],
-              "typeProperties": { "variableName": "succeeded", "value": { "value": "@activity('CheckJobs').output.succeeded", "type": "Expression" } }
+              "dependsOn": [
+                {
+                  "activity": "CheckJobs",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ],
+              "typeProperties": {
+                "variableName": "succeeded",
+                "value": {
+                  "value": "@activity('CheckJobs').output.succeeded",
+                  "type": "Expression"
+                }
+              }
             },
             {
               "name": "SetFailedJobs",
               "type": "SetVariable",
-              "dependsOn": [ { "activity": "SetSucceeded", "dependencyConditions": [ "Succeeded" ] } ],
-              "typeProperties": { "variableName": "failedJobs", "value": { "value": "@string(activity('CheckJobs').output.failed_jobs)", "type": "Expression" } }
+              "dependsOn": [
+                {
+                  "activity": "SetSucceeded",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ],
+              "typeProperties": {
+                "variableName": "failedJobs",
+                "value": {
+                  "value": "@string(activity('CheckJobs').output.failed_jobs)",
+                  "type": "Expression"
+                }
+              }
             },
             {
               "name": "SetFinished",
               "type": "SetVariable",
-              "dependsOn": [ { "activity": "SetFailedJobs", "dependencyConditions": [ "Succeeded" ] } ],
-              "typeProperties": { "variableName": "finished", "value": { "value": "@activity('CheckJobs').output.finished", "type": "Expression" } }
+              "dependsOn": [
+                {
+                  "activity": "SetFailedJobs",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ],
+              "typeProperties": {
+                "variableName": "finished",
+                "value": {
+                  "value": "@activity('CheckJobs').output.finished",
+                  "type": "Expression"
+                }
+              }
             }
           ]
         }
@@ -79,15 +181,28 @@
       {
         "name": "AllSucceeded",
         "type": "IfCondition",
-        "dependsOn": [ { "activity": "WaitForJobs", "dependencyConditions": [ "Succeeded" ] } ],
+        "dependsOn": [
+          {
+            "activity": "WaitForJobs",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
         "typeProperties": {
-          "expression": { "value": "@variables('succeeded')", "type": "Expression" },
+          "expression": {
+            "value": "@variables('succeeded')",
+            "type": "Expression"
+          },
           "ifFalseActivities": [
             {
               "name": "SyncFailed",
               "type": "Fail",
               "typeProperties": {
-                "message": { "value": "@concat('GraphBuilder sync failed: ', variables('failedJobs'))", "type": "Expression" },
+                "message": {
+                  "value": "@concat('GraphBuilder sync failed: ', variables('failedJobs'))",
+                  "type": "Expression"
+                },
                 "errorCode": "GB_SYNC_FAILED"
               }
             }

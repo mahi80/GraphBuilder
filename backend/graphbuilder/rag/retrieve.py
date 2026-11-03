@@ -30,6 +30,7 @@ from pydantic import AliasChoices, BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import http_retry
 from ..db import ExternalChunk, Workspace
 from ..retrieval import bm25, rrf, tokens
 from .sources import FieldMap, SourceDef, SourcesFile, _breadcrumb, _odata_str, _str, _Token, _values, meta_map
@@ -282,8 +283,9 @@ class Index:
         key = os.environ.get(self.cfg.api_key_env, "") if self.cfg.api_key_env else ""
         headers = {"api-key": key} if key else _token.header()
         http = self.client or httpx.Client(timeout=60)
-        r = http.post(f"{endpoint}/indexes/{self.src.index}/docs/search", params={"api-version": self.cfg.api_version},
-                      json=body, headers=headers)
+        r = http_retry.post(http, f"{endpoint}/indexes/{self.src.index}/docs/search", attempts=2,
+                            what=f"{self.src.index} search", params={"api-version": self.cfg.api_version},
+                            json=body, headers=headers)
         r.raise_for_status()
         return [d for d in r.json().get("value", []) if not _skipped(d, self.cfg, self.src)]
 

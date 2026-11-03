@@ -16,7 +16,6 @@ import hashlib
 import re
 import secrets
 import time
-from functools import lru_cache
 from typing import Any
 from urllib.parse import urlencode
 
@@ -37,16 +36,38 @@ def _http() -> httpx.Client:
     return _http_client or httpx.Client(timeout=20)
 
 
-@lru_cache
+_DISCOVERY: dict[str, tuple[float, dict[str, Any]]] = {}
+DISCOVERY_TTL_S = 3600
+
+
 def discovery(issuer: str) -> dict[str, Any]:
-    r = _http().get(issuer.rstrip("/") + "/.well-known/openid-configuration")
-    r.raise_for_status()
-    return r.json()
+    """OpenID configuration, cached for an hour; the last good copy is used if the IdP is briefly unreachable."""
+    hit = _DISCOVERY.get(issuer)
+    if hit and time.time() - hit[0] < DISCOVERY_TTL_S:
+        return hit[1]
+    try:
+        r = _http().get(issuer.rstrip("/") + "/.well-known/openid-configuration")
+        r.raise_for_status()
+        doc = r.json()
+    except (httpx.HTTPError, ValueError) as e:
+        if hit:
+            return hit[1]
+        raise HTTPException(503, f"identity provider unavailable: {type(e).__name__}") from e
+    _DISCOVERY[issuer] = (time.time(), doc)
+    return doc
+
+
+discovery.cache_clear = _DISCOVERY.clear      # same call as the old lru_cache, used by tests
 
 
 def _jwk_for(token: str, jwks_uri: str):
     kid = jwt.get_unverified_header(token).get("kid")
-    keys = _http().get(jwks_uri).json().get("keys", [])
+    try:
+        r = _http().get(jwks_uri)
+        r.raise_for_status()
+        keys = r.json().get("keys", [])
+    except (httpx.HTTPError, ValueError) as e:
+        raise HTTPException(503, f"identity provider keys unavailable: {type(e).__name__}") from e
     for k in keys:
         if kid is None or k.get("kid") == kid:
             return jwt.PyJWK(k).key
@@ -73,8 +94,9 @@ def roles_from_claims(claims: dict[str, Any]) -> list[str]:
     if isinstance(raw, str):        # SAML-federated attributes often arrive as one string: "[a, b]" or "a,b"
         raw = [x for x in re.split(r"[,\s]+", raw.strip("[] ")) if x]
     roles = set()
+    passthrough = (not st.oidc_role_map) if st.oidc_role_passthrough is None else st.oidc_role_passthrough
     for r in raw:
-        mapped = st.oidc_role_map.get(str(r)) or str(r).lower().removeprefix("graphbuilder-")
+        mapped = st.oidc_role_map.get(str(r)) or (str(r).lower().removeprefix("graphbuilder-") if passthrough else "")
         if mapped in auth_mod.LEVEL:
             roles.add(mapped)
     if not roles and st.oidc_default_role in auth_mod.LEVEL:
@@ -102,7 +124,7 @@ def login(request: Request, next: str = "/"):
     params = {"response_type": "code", "client_id": st.oidc_client_id, "redirect_uri": redirect_uri(request),
               "scope": st.oidc_scopes, "state": state, "nonce": nonce, "code_challenge": challenge,
               "code_challenge_method": "S256"}
-    safe_next = next if next.startswith("/") and not next.startswith("//") else "/"
+    safe_next = next if next.startswith("/") and not next.startswith(("//", "/\\")) else "/"
     flow = jwt.encode({"v": verifier, "s": state, "n": nonce, "next": safe_next, "exp": int(time.time()) + 600},
                       auth_mod._secret(), algorithm="HS256")
     resp = RedirectResponse(meta["authorization_endpoint"] + "?" + urlencode(params), status_code=302)

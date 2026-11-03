@@ -92,10 +92,23 @@ def _is_throttle(e: Exception) -> float | None:
     return None
 
 
+def _is_transient(e: Exception) -> float | None:
+    """Seconds to wait for a timeout or a transient Cosmos status (408 timeout, 449 retry-with, 503), else None."""
+    import concurrent.futures
+
+    if isinstance(e, (TimeoutError, concurrent.futures.TimeoutError)):
+        return 2.0
+    attrs = getattr(e, "status_attributes", None) or {}
+    code = str(attrs.get("x-ms-status-code") or getattr(e, "status_code", "") or "")
+    if code in ("408", "449", "503") or any(f"{c}" in str(e)[:200] for c in ("ServiceUnavailable", "RetryWith")):
+        return 1.0
+    return None
+
+
 class CosmosGremlinGraphStore(GraphStore):
     def __init__(self, account_host: str, key: str, database: str, *, graphs: dict[str, str] | None = None,
                  partition_key: str = "pk", concurrency: int = 8, submit=None, ping_graph: str = "",
-                 pk_lookups: bool = True) -> None:
+                 pk_lookups: bool = True, timeout_s: float = 120) -> None:
         """account_host: <account>.gremlin.cosmos.azure.com. `submit(graph, script, bindings) -> list` is injectable
         for tests; by default a gremlinpython Client per graph container is used (GraphSON v2, text scripts)."""
         self.host, self.key, self.database = account_host, key, database
@@ -104,6 +117,7 @@ class CosmosGremlinGraphStore(GraphStore):
             raise ValueError(f"invalid partition key property '{partition_key}'")
         self.pk = partition_key
         self.pk_lookups = pk_lookups
+        self.timeout_s = timeout_s              # no Gremlin call may hang a worker forever
         self.concurrency = max(1, concurrency)
         self._submit_fn = submit
         self.ping_graph = ping_graph
@@ -141,9 +155,13 @@ class CosmosGremlinGraphStore(GraphStore):
             try:
                 if self._submit_fn is not None:
                     return list(self._submit_fn(graph, script, bindings))
-                return self._client(graph).submit(script, bindings).all().result()
+                return self._client(graph).submit(script, bindings).all().result(timeout=self.timeout_s)
             except Exception as e:
                 wait = _is_throttle(e)
+                if wait is None and attempt < 4:
+                    wait = _is_transient(e)
+                    if wait is not None and isinstance(e, TimeoutError):
+                        self._drop_client(graph)    # a stuck websocket: reconnect
                 if wait is not None and attempt < 7:
                     time.sleep(min(wait * (1 + attempt * 0.5), 30))
                     continue

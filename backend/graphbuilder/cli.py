@@ -369,6 +369,18 @@ def cmd_rag(a) -> None:  # noqa: C901 - small dispatcher
         if a.csv:
             Path(a.csv).write_text(to_csv(res))
             print(f"wrote {a.csv}", file=sys.stderr)
+        if a.blob:                      # e.g. from the Container Apps Job, so ADF / people pick it up from storage
+            from . import blobstore
+
+            try:
+                base = blobstore.safe_name("profiles", f"profile-{a.ws or 'all'}-{blobstore.stamp()}")
+                up = blobstore.upload(base + ".csv", to_csv(res).encode(), "text/csv")
+                blobstore.upload(base + ".json", json.dumps({"summary": summary(res), "indexes": [
+                    r.model_dump() for r in res]}, indent=1).encode(), "application/json")
+                print(f"uploaded {up['url']} (+ .json)", file=sys.stderr)
+            except blobstore.BlobError as e:
+                print(f"profile not uploaded: {e}", file=sys.stderr)
+                sys.exit(2)
         if a.json:
             print(json.dumps({"summary": summary(res), "indexes": [r.model_dump() for r in res]}, indent=1))
         else:
@@ -658,6 +670,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--sample", type=int, help="documents to read per index (preflight 5, profile 2000)")
     p.add_argument("--json", action="store_true", help="preflight/profile: machine-readable output")
     p.add_argument("--csv", help="profile: also write one row per index to this CSV file")
+    p.add_argument("--blob", action="store_true", help="profile: also upload CSV + JSON to blob storage")
     p.add_argument("--file")
     p.add_argument("--k", type=int, default=8)
     p.add_argument("source", nargs="?")

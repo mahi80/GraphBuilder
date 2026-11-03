@@ -4,6 +4,7 @@ import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import GraphCanvas from '@/components/GraphCanvas';
 import { api, Fact, post, Subgraph } from '@/lib/api';
+import { errMsg } from '@/lib/util';
 
 type Turn = { q: string; answer: string; facts: Fact[]; views: string[]; subgraph: Subgraph; seeds: string[] };
 
@@ -51,7 +52,7 @@ export default function AskPage() {
       const r = await post(`/workspaces/${ws}/chat`, { question });
       setTurns((t) => [{ q: question, ...r }, ...t]);
       setQ('');
-    } catch (e2) { setErr(String(e2)); } finally { setBusy(false); }
+    } catch (e2) { setErr(errMsg(e2)); } finally { setBusy(false); }
   }
 
   const last = turns[0];
@@ -59,7 +60,7 @@ export default function AskPage() {
     <div className="grid2">
       <section className="card">
         <form onSubmit={ask} className="row">
-          <input placeholder="Ask the graph… (answers cite approved facts only)" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input aria-label="Question" placeholder="Ask the graph… (answers cite approved facts only)" value={q} onChange={(e) => setQ(e.target.value)} />
           <button disabled={busy}>{busy ? 'Thinking…' : 'Ask'}</button>
         </form>
         {suggest.length > 0 && turns.length === 0 && (

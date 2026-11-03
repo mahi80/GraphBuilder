@@ -11,7 +11,7 @@
 terraform {
   required_version = ">= 1.6"
   required_providers {
-    azurerm = { source = "hashicorp/azurerm", version = "~> 4.10" }
+    azurerm = { source = "hashicorp/azurerm", version = "~> 4.42" } # rbac_authorization_enabled on Key Vault
     random  = { source = "hashicorp/random", version = "~> 3.6" }
     time    = { source = "hashicorp/time", version = "~> 0.11" }
   }
@@ -186,6 +186,19 @@ resource "azurerm_storage_account" "this" {
   tags                            = local.tags
 }
 
+# Blob container for exports (OKF bundles, index profiles); the app writes with its managed identity
+resource "azurerm_storage_container" "exports" {
+  name                  = "graphbuilder-exports"
+  storage_account_id    = azurerm_storage_account.this.id
+  container_access_type = "private"
+}
+
+resource "azurerm_role_assignment" "blob_writer" {
+  scope                = azurerm_storage_account.this.id # dedicated account; narrow to the container if you share it
+  role_definition_name = "Storage Blob Data Contributor"
+  principal_id         = azurerm_user_assigned_identity.app.principal_id
+}
+
 resource "azurerm_storage_share" "share" {
   for_each           = { graphdata = 50, inbox = 200, ontocache = 10 }
   name               = each.key
@@ -257,6 +270,8 @@ locals {
     GB_REDACT_PII             = "true"
     GB_AUTO_APPROVE_THRESHOLD = var.auto_approve_threshold
     GB_INBOX_DIR              = "/data/inbox"
+    GB_BLOB_ACCOUNT_URL       = azurerm_storage_account.this.primary_blob_endpoint
+    GB_BLOB_CONTAINER         = azurerm_storage_container.exports.name
     GB_ONTOLOGY_CACHE_DIR     = "/data/ontology-cache"
     AZURE_CLIENT_ID           = azurerm_user_assigned_identity.app.client_id # DefaultAzureCredential -> this identity
   }
@@ -277,6 +292,7 @@ locals {
     var.vllm_api_key != "" ? { "vllm-api-key" = var.vllm_api_key } : {},
     var.oidc_client_secret != "" ? { "oidc-client-secret" = var.oidc_client_secret } : {},
     var.rerank_api_key != "" ? { "rerank-api-key" = var.rerank_api_key } : {},
+    { for k, v in var.extra_secrets : "x-${lower(replace(k, "_", "-"))}" => v },
   )
   secret_env = merge(
     { GB_DATABASE_URL = "database-url", GB_SECRET_KEY = "secret-key", GB_LOCAL_USERS = "local-users" },
@@ -289,6 +305,7 @@ locals {
     var.vllm_api_key != "" ? { GB_VLLM_API_KEY = "vllm-api-key" } : {},
     var.oidc_client_secret != "" ? { GB_OIDC_CLIENT_SECRET = "oidc-client-secret" } : {},
     var.rerank_api_key != "" ? { GB_RERANK_API_KEY = "rerank-api-key" } : {},
+    { for k in nonsensitive(keys(var.extra_secrets)) : k => "x-${lower(replace(k, "_", "-"))}" },
   )
   secret_names = nonsensitive(toset(keys(local.secrets)))
 }

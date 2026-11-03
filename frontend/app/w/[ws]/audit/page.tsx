@@ -3,6 +3,7 @@
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import { errMsg } from '@/lib/util';
 
 type Event = { id: number; actor: string; action: string; target_type: string; target_id: string; details: any; created_at: string };
 type Usage = { purpose: string; calls: number; input_tokens: number; output_tokens: number; avg_latency_ms: number };
@@ -17,7 +18,7 @@ export default function AuditPage() {
   useEffect(() => {
     const q = new URLSearchParams({ limit: '300' });
     if (action) q.set('action', action);
-    api<Event[]>(`/workspaces/${ws}/audit?${q}`).then(setEvents).catch((e) => setErr(String(e)));
+    api<Event[]>(`/workspaces/${ws}/audit?${q}`).then(setEvents).catch((e) => setErr(errMsg(e)));
     api<Usage[]>(`/workspaces/${ws}/usage`).then(setUsage).catch(() => {});
   }, [ws, action]);
 

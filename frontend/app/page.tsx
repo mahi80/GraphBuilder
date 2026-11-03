@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import UserMenu from '@/components/UserMenu';
 import { api, post } from '@/lib/api';
+import { errMsg } from '@/lib/util';
 
 export default function Home() {
   const router = useRouter();
@@ -14,22 +15,25 @@ export default function Home() {
   const [name, setName] = useState('');
   const [seed, setSeed] = useState('bfsi');
   const [error, setError] = useState('');
+  const [creating, setCreating] = useState(false);
 
   async function load() {
     try {
       setList(await api('/workspaces'));
       setSeeds(await api('/seeds'));
       setError('');
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(errMsg(e)); }
   }
   useEffect(() => { load(); }, []);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
+    if (creating) return;
+    setCreating(true);
     try {
       await post('/workspaces', { id, name: name || id, seed: seed || null });
       router.push(`/w/${id}/ingest`);
-    } catch (err) { setError(String(err)); }
+    } catch (err) { setError(errMsg(err)); setCreating(false); }
   }
 
   return (
@@ -49,13 +53,13 @@ export default function Home() {
       <form className="card" onSubmit={create}>
         <h3>New workspace</h3>
         <div className="row">
-          <input placeholder="id (e.g. kyc-pilot)" value={id} onChange={(e) => setId(e.target.value.toLowerCase())} required />
-          <input placeholder="display name" value={name} onChange={(e) => setName(e.target.value)} />
-          <select value={seed} onChange={(e) => setSeed(e.target.value)}>
+          <input aria-label="Workspace id" placeholder="id (e.g. kyc-pilot)" value={id} onChange={(e) => setId(e.target.value.toLowerCase())} required />
+          <input aria-label="Display name" placeholder="display name" value={name} onChange={(e) => setName(e.target.value)} />
+          <select aria-label="Seed ontology" value={seed} onChange={(e) => setSeed(e.target.value)}>
             <option value="">empty ontology</option>
             {seeds.map((s) => <option key={s} value={s}>seed: {s}</option>)}
           </select>
-          <button type="submit">Create</button>
+          <button type="submit" disabled={creating}>{creating ? 'Creating…' : 'Create'}</button>
         </div>
       </form>
     </div>

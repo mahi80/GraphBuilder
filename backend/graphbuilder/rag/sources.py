@@ -32,6 +32,8 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, Field, model_validator
 
+from .. import http_retry
+
 API_VERSION = "2024-07-01"
 PAGE = 1000
 SKIP_LIMIT = 100_000       # Azure AI Search rejects $skip > 100000
@@ -374,12 +376,8 @@ def iter_azure(cfg: SourcesFile, src: SourceDef, *, client: httpx.Client | None 
                                  "filterable field (e.g. the key) so the import can page by key range")
             body["skip"] = skip
         headers = {"api-key": key} if key else tok.header()
-        for attempt in range(5):
-            r = http.post(url, params={"api-version": cfg.api_version}, json=body, headers=headers)
-            if r.status_code in (429, 503):        # throttled: back off
-                time.sleep(min(2 ** attempt, 30))
-                continue
-            break
+        r = http_retry.post(http, url, attempts=6, what=f"{src.index} page", params={"api-version": cfg.api_version},
+                            json=body, headers=headers)      # 408/429/5xx/connection errors, Retry-After honoured
         if r.status_code == 403 or r.status_code == 401:
             raise PermissionError(f"{src.index}: access denied ({r.status_code}); needs an api key or the "
                                   "'Search Index Data Reader' role")
@@ -542,8 +540,8 @@ def search_index(cfg: SourcesFile, src: SourceDef, query: str, *, k: int = 20, q
     if src.semantic_config:
         body.update({"queryType": "semantic", "semanticConfiguration": src.semantic_config})
     http = client or httpx.Client(timeout=60)
-    r = http.post(f"{endpoint}/indexes/{src.index}/docs/search", params={"api-version": cfg.api_version},
-                  json=body, headers=headers)
+    r = http_retry.post(http, f"{endpoint}/indexes/{src.index}/docs/search", attempts=2, what=f"{src.index} search",
+                        params={"api-version": cfg.api_version}, json=body, headers=headers)
     r.raise_for_status()
     return [Hit(external_id=_str(d.get(f.id)), score=float(d.get("@search.rerankerScore") or d.get("@search.score") or 0))
             for d in r.json().get("value", [])]

@@ -61,3 +61,13 @@ def sync_all(cfg: SourcesFile, actor: str, **kw) -> list[dict[str, Any]]:
         except Exception as e:        # one broken index must not stop the other 49
             out.append({"source": src.name, "workspace": src.ws, "error": str(e)[:500]})
     return out
+
+
+class SyncFailed(ValueError):              # ValueError: the job fails without re-running every index
+    """Some indexes failed; the job is marked failed (schedulers see it) and `results` keeps every outcome."""
+
+    def __init__(self, results: list[dict[str, Any]]):
+        bad = [r for r in results if r.get("error")]
+        super().__init__(f"{len(bad)} of {len(results)} index(es) failed: " +
+                         "; ".join(f"{r['source']}: {r['error'][:120]}" for r in bad[:5]))
+        self.results = results

@@ -809,6 +809,29 @@ def export_okf(product: str | None = None, version: str | None = None, limit: in
                     headers={"Content-Disposition": f'attachment; filename="{re.sub(r"[^A-Za-z0-9_.-]+", "-", name)}.zip"'})
 
 
+@router.post("/workspaces/{ws}/export/okf/blob")
+def export_okf_blob(product: str | None = None, version: str | None = None, limit: int = Query(50000, le=500000),
+                    ws: str = Depends(workspace), s: Session = Depends(get_session),
+                    store: GraphStore = Depends(store_dep), p: Principal = Depends(require("editor"))):
+    """Build the OKF bundle and store it in Azure Blob Storage (managed identity; Azurite locally)."""
+    from . import blobstore
+    from .ontology.okf import build_bundle, to_zip
+
+    if not blobstore.enabled():
+        raise HTTPException(503, "blob storage not configured (GB_BLOB_ACCOUNT_URL or GB_BLOB_CONNECTION_STRING)")
+    v, onto = onto_svc.get_active(s, ws)
+    files = build_bundle(s, store, onto, ws, product=product, version=version, limit=limit, ontology_version=v)
+    scope = "-".join(x for x in (product, version) if x)
+    base = re.sub(r"[^A-Za-z0-9_.-]+", "-", f"{ws}{'-' + scope if scope else ''}-okf")
+    name = blobstore.safe_name("okf", ws, f"{base}-{blobstore.stamp()}.zip")
+    try:
+        out = blobstore.upload(name, to_zip(files, base), "application/zip")
+    except blobstore.BlobError as e:
+        raise HTTPException(503, str(e)) from e
+    audit(s, ws, p.sub, "export.okf.blob", "", name, product=product or "", version=version or "", files=len(files))
+    return {**out, "files": len(files)}
+
+
 # ── chat & query ─────────────────────────────────────────────────────────────
 class QuestionIn(BaseModel):
     question: str = Field(min_length=2, max_length=2000)

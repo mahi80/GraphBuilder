@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import BulkPanel from '@/components/BulkPanel';
 import { toast } from '@/components/Toast';
 import { api, Job, notifyChanged, post, SAMPLE_TEXT } from '@/lib/api';
+import { errMsg, startPolling } from '@/lib/util';
 
 type Doc = { id: string; filename: string; status: string; error: string; chunks: number; created_at: string };
 
@@ -37,10 +38,12 @@ export default function IngestPage() {
   }, [ws]);
 
   useEffect(() => { api('/llm').then(setLlm).catch(() => {}); }, []);
-  useEffect(() => { load().catch((e) => setMsg(String(e))); const t = setInterval(() => load().catch(() => {}), 3000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { load().catch((e) => setMsg(errMsg(e))); return startPolling(load, 3000); }, [load]);
 
-  async function upload(files: FileList | null) {
-    if (!files?.length) return;
+  const busyRef = useRef(false);
+  async function upload(files: FileList | File[] | null) {
+    if (!files?.length || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true); setMsg('');
     try {
       for (const f of Array.from(files)) {
@@ -53,7 +56,7 @@ export default function IngestPage() {
         setMsg(m); toast(m, r.duplicate ? 'info' : 'ok');
       }
       await load(); notifyChanged();
-    } catch (e) { setMsg(String(e)); toast(String(e), 'err'); } finally { setBusy(false); }
+    } catch (e) { setMsg(errMsg(e)); toast(errMsg(e), 'err'); } finally { busyRef.current = false; setBusy(false); }
   }
 
   async function submitText() {
@@ -65,7 +68,7 @@ export default function IngestPage() {
       setMsg(m); toast(m, r.duplicate ? 'info' : 'ok');
       setText(''); setTitle('');
       await load(); notifyChanged();
-    } catch (e) { setMsg(String(e)); toast(String(e), 'err'); } finally { setBusy(false); }
+    } catch (e) { setMsg(errMsg(e)); toast(errMsg(e), 'err'); } finally { setBusy(false); }
   }
 
   return (
@@ -76,13 +79,13 @@ export default function IngestPage() {
         <h3>Add documents</h3>
         <label className={drag ? 'drop over' : 'drop'}
           onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
-          onDrop={(e) => { e.preventDefault(); setDrag(false); upload(e.dataTransfer.files); }}>
-          <input type="file" multiple accept=".pdf,.txt,.md,.html,.htm,.csv,.json,.dita,.ditamap,.bookmap,.xml,.zip" onChange={(e) => upload(e.target.files)} disabled={busy} />
+          onDrop={(e) => { e.preventDefault(); setDrag(false); if (!busy) upload(e.dataTransfer.files); }}>
+          <input type="file" multiple accept=".pdf,.txt,.md,.html,.htm,.csv,.json,.dita,.ditamap,.bookmap,.xml,.zip" onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ''; upload(fs); }} disabled={busy} />
           <span className="drop-icon">⇪</span>
           <span>{drag ? 'Release to upload' : 'Drag & drop PDF, HTML, TXT, DITA topics/maps or a .zip documentation package — or click to choose'}</span>
         </label>
-        <input placeholder="Title (optional)" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <textarea rows={10} placeholder="…or paste text" value={text} onChange={(e) => setText(e.target.value)} />
+        <input aria-label="Title" placeholder="Title (optional)" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <textarea rows={10} aria-label="Document text" placeholder="…or paste text" value={text} onChange={(e) => setText(e.target.value)} />
         <div className="row">
           <button onClick={submitText} disabled={busy || !text.trim()}>{busy ? 'Working…' : 'Extract facts'}</button>
           <button className="ghost" onClick={() => { setText(SAMPLE_TEXT); setTitle('hdfc-sample'); }}>Load sample text</button>

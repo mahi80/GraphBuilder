@@ -188,7 +188,14 @@ variable "web_max_replicas" {
 variable "extra_env" {
   type        = map(string)
   default     = {}
-  description = "Any additional GB_* settings for api and worker"
+  description = "Any additional GB_* settings for api and worker (plain values only; secrets go in extra_secrets)"
+}
+
+variable "extra_secrets" {
+  type        = map(string)
+  default     = {}
+  sensitive   = true
+  description = "Additional secret settings, env name -> value (e.g. GB_OPENAI_API_KEY, GB_SOURCES, GB_OPENMETADATA_TOKEN). Stored in Key Vault and referenced by the apps; set with TF_VAR_extra_secrets, never in tfvars"
 }
 
 # ── graph store: Gremlin Server container (default) or Azure Cosmos DB for Apache Gremlin ───────

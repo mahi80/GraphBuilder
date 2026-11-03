@@ -94,5 +94,7 @@ def test_roles_from_string_claims(monkeypatch):
     monkeypatch.setattr(st, "oidc_role_map", {"PLM-Editors": "editor"})
     monkeypatch.setattr(st, "oidc_default_role", "")
     assert oidc_login.roles_from_claims({"custom:groups": "[PLM-Editors, Finance]"}) == ["editor"]
-    assert oidc_login.roles_from_claims({"roles": ["Admin"]}) == ["admin"]
+    assert oidc_login.roles_from_claims({"roles": ["Admin"]}) == []        # role map set: only mapped values count
+    monkeypatch.setattr(st, "oidc_role_map", {})
+    assert oidc_login.roles_from_claims({"roles": ["Admin"]}) == ["admin"]  # no map: app roles named admin work
     assert oidc_login.roles_from_claims({"groups": ["unknown"]}) == []

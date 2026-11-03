@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { api, post } from '@/lib/api';
+import { errMsg, safeNextPath } from '@/lib/util';
 
 function LoginForm() {
   const router = useRouter();
@@ -15,15 +16,15 @@ function LoginForm() {
   const [busy, setBusy] = useState(false);
   const [sso, setSso] = useState(false);
   const [ssoUrl, setSsoUrl] = useState("/api/auth/oidc/login");
-  const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/';
+  const safeNext = safeNextPath(next);
 
   useEffect(() => {
     api<{ mode: string; demo_hint: string | null; sso?: boolean; sso_login?: string }>('/auth/config').then((c) => {
       if ((c.mode === "oidc" || c.mode === "saml") && c.sso) { setSso(true); setSsoUrl(c.sso_login || "/api/auth/oidc/login"); return; }
-      if (c.mode !== 'local') router.replace(next);   // no login needed in this mode
+      if (c.mode !== 'local') router.replace(safeNext);   // no login needed in this mode
       setHint(c.demo_hint);
     }).catch(() => {});
-  }, [router, next]);
+  }, [router, safeNext]);
 
   if (sso) {
     return (
@@ -43,9 +44,9 @@ function LoginForm() {
     setBusy(true); setError('');
     try {
       await post('/auth/login', { username, password });
-      router.replace(next.startsWith('/') ? next : '/');
+      router.replace(safeNext);
     } catch (err) {
-      setError(String(err).replace('Error: ', ''));
+      setError(errMsg(err));
     } finally { setBusy(false); }
   }
 

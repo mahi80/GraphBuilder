@@ -6,6 +6,7 @@ import GraphCanvas from '@/components/GraphCanvas';
 import SigmaCanvas, { SEdge, SNode } from '@/components/SigmaCanvas';
 import { toast } from '@/components/Toast';
 import { api, GEdge, GNode, post, Subgraph, VIEW_COLORS } from '@/lib/api';
+import { errMsg } from '@/lib/util';
 
 type Hit = { id: string; name: string; class_name: string; score: number };
 type Overview = { nodes: { class_name: string; label: string; count: number }[];
@@ -38,7 +39,7 @@ export default function GraphPage() {
   const [focus, setFocus] = useState<string | null>(null);
 
   useEffect(() => {
-    if (mode !== 'explore' && !ov) api<Overview>(`/workspaces/${ws}/graph/overview`).then(setOv).catch((e) => toast(String(e), 'err'));
+    if (mode !== 'explore' && !ov) api<Overview>(`/workspaces/${ws}/graph/overview`).then(setOv).catch((e) => toast(errMsg(e), 'err'));
   }, [mode, ov, ws]);
 
   const ovNodes = useMemo<SNode[]>(() => (ov?.nodes ?? []).map((n) => ({ id: n.class_name, cls: n.class_name,
@@ -54,11 +55,11 @@ export default function GraphPage() {
     try {
       const q = new URLSearchParams({ classes: [...classes].join(','), limit: String(lgLimit), neighbors: String(lgNeighbors) });
       setSk(await api<Skeleton>(`/workspaces/${ws}/graph/skeleton?${q}`));
-    } catch (e) { toast(String(e), 'err'); } finally { setLgBusy(false); }
+    } catch (e) { toast(errMsg(e), 'err'); } finally { setLgBusy(false); }
   }
 
   async function inspect(id: string) {       // properties + provenance load only for the clicked node
-    try { setSel(await api<GNode>(`/workspaces/${ws}/graph/nodes/${encodeURIComponent(id)}`)); } catch (e) { toast(String(e), 'err'); }
+    try { setSel(await api<GNode>(`/workspaces/${ws}/graph/nodes/${encodeURIComponent(id)}`)); } catch (e) { toast(errMsg(e), 'err'); }
   }
 
   function openInExplore(id: string) { setMode('explore'); expand(id, true); }
@@ -71,13 +72,16 @@ export default function GraphPage() {
   async function search(e?: React.FormEvent) {
     e?.preventDefault();
     if (!q.trim()) return;
-    setHits(await api<Hit[]>(`/workspaces/${ws}/graph/search?q=${encodeURIComponent(q)}`));
+    try { setHits(await api<Hit[]>(`/workspaces/${ws}/graph/search?q=${encodeURIComponent(q)}`)); }
+    catch (err) { toast(errMsg(err), 'err'); }
   }
 
   async function expand(id: string, replace = false) {
-    const sub = await api<Subgraph>(`/workspaces/${ws}/graph/neighborhood?ids=${id}&depth=1`);
-    merge(sub, replace);
-    setHighlight([id]);
+    try {
+      const sub = await api<Subgraph>(`/workspaces/${ws}/graph/neighborhood?ids=${encodeURIComponent(id)}&depth=1`);
+      merge(sub, replace);
+      setHighlight([id]);
+    } catch (e) { toast(errMsg(e), 'err'); }
   }
 
   // open with the whole graph when it is small enough to read
@@ -95,8 +99,10 @@ export default function GraphPage() {
   const visibleNodes = useMemo(() => nodes.filter((n) => !hidden.has(n.class_name)), [nodes, hidden]);
 
   async function loadAll() {
-    const sub = await api<Subgraph>(`/workspaces/${ws}/graph/export?format=json&limit=500`);
-    merge(sub, true); setHighlight([]);
+    try {
+      const sub = await api<Subgraph>(`/workspaces/${ws}/graph/export?format=json&limit=500`);
+      merge(sub, true); setHighlight([]);
+    } catch (e) { toast(errMsg(e), 'err'); }
   }
 
   async function runNl(e: React.FormEvent) {
@@ -107,7 +113,7 @@ export default function GraphPage() {
       merge(r.result, true);
       setHighlight(r.result.result_ids);
       setMsg(`${r.result.result_ids.length} result(s) · plan: ${JSON.stringify(r.draft)}`);
-    } catch (err) { setMsg(String(err)); }
+    } catch (err) { setMsg(errMsg(err)); }
   }
 
   return (
@@ -157,7 +163,7 @@ export default function GraphPage() {
                 <form className="row" onSubmit={(e) => { e.preventDefault();
                   const q = lgFind.trim().toLowerCase(); const hit = sk.nodes.find((n) => n.name.toLowerCase().includes(q));
                   if (hit) { setFocus(hit.id); inspect(hit.id); } else toast('Not in the loaded nodes', 'err'); }}>
-                  <input placeholder="Find in view…" value={lgFind} onChange={(e) => setLgFind(e.target.value)} />
+                  <input aria-label="Find in view" placeholder="Find in view…" value={lgFind} onChange={(e) => setLgFind(e.target.value)} />
                   <button className="ghost">Find</button>
                 </form>
               </>
@@ -171,16 +177,17 @@ export default function GraphPage() {
         )}
         {mode === 'explore' && <>
         <form onSubmit={search} className="row">
-          <input placeholder="Find entity…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input aria-label="Find entity" placeholder="Find entity…" value={q} onChange={(e) => setQ(e.target.value)} />
           <button>Search</button>
         </form>
         <ul className="hits">
           {hits.map((h) => (
-            <li key={h.id} onClick={() => expand(h.id, true)}><b>{h.name}</b> <span className="cls">{h.class_name}</span></li>
+            <li key={h.id} role="button" tabIndex={0} onClick={() => expand(h.id, true)}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); expand(h.id, true); } }}><b>{h.name}</b> <span className="cls">{h.class_name}</span></li>
           ))}
         </ul>
         <form onSubmit={runNl}>
-          <textarea rows={3} placeholder="Ask a structured question, e.g. 'Which regulator regulates HDFC Bank?'" value={nl} onChange={(e) => setNl(e.target.value)} />
+          <textarea rows={3} aria-label="Structured question" placeholder="Ask a structured question, e.g. 'Which regulator regulates HDFC Bank?'" value={nl} onChange={(e) => setNl(e.target.value)} />
           <button disabled={!nl.trim()}>Run query</button>
         </form>
         {msg && <p className="muted small">{msg}</p>}
@@ -191,7 +198,7 @@ export default function GraphPage() {
           <button className="ghost" title="Replay all approved facts into the graph (admin)" onClick={async () => {
             if (!confirm('Rebuild the graph from all approved facts? Safe to run any time.')) return;
             try { await post(`/workspaces/${ws}/graph/rebuild`); toast('Graph rebuild queued; it runs in the background'); }
-            catch (e) { toast(String(e), 'err'); }
+            catch (e) { toast(errMsg(e), 'err'); }
           }}>Rebuild</button>
         </div>
         {classes.length > 0 && (

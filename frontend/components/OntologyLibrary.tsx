@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from '@/components/Toast';
 import { api, notifyChanged, post } from '@/lib/api';
+import { errMsg } from '@/lib/util';
 
 type Pack = { id: string; name: string; domain: string; publisher: string; license: string; homepage: string; description: string };
 type Preview = { report: any; sample_classes: string[]; sample_relations: string[] };
@@ -16,7 +17,7 @@ export default function OntologyLibrary({ ws, onImported }: { ws: string; onImpo
   const [preview, setPreview] = useState<Record<string, Preview>>({});
   const [mode, setMode] = useState<'merge' | 'replace'>('merge');
 
-  useEffect(() => { api<Pack[]>('/ontology/library').then(setPacks).catch((e) => toast(String(e), 'err')); }, []);
+  useEffect(() => { api<Pack[]>('/ontology/library').then(setPacks).catch((e) => toast(errMsg(e), 'err')); }, []);
 
   const domains = useMemo(() => {
     const f = filter.toLowerCase();
@@ -35,13 +36,13 @@ export default function OntologyLibrary({ ws, onImported }: { ws: string; onImpo
         toast(`${p.name} imported → ontology v${r.version} (${r.report.resulting_classes} classes)`);
         notifyChanged(); onImported();
       }
-    } catch (e) { toast(String(e), 'err'); } finally { setBusy(null); }
+    } catch (e) { toast(errMsg(e), 'err'); } finally { setBusy(null); }
   }
 
   return (
     <div className="library">
       <div className="toolbar">
-        <input placeholder="Search ontologies… (FIBO, loans, manufacturing, sensors)" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ maxWidth: 380 }} />
+        <input aria-label="Search ontologies" placeholder="Search ontologies… (FIBO, loans, manufacturing, sensors)" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ maxWidth: 380 }} />
         <label>Mode <select value={mode} onChange={(e) => setMode(e.target.value as any)}>
           <option value="merge">merge into current</option><option value="replace">replace current</option>
         </select></label>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api, post } from '@/lib/api';
+import { errMsg, startPolling } from '@/lib/util';
 
 type Inbox = { inbox: string; exists: boolean; error?: string; folders: { path: string; files: number }[] };
 type Progress = {
@@ -18,24 +19,25 @@ export default function BulkPanel({ ws }: { ws: string }) {
   const [autoApprove, setAutoApprove] = useState('0.9');
   const [prog, setProg] = useState<Progress | null>(null);
   const [msg, setMsg] = useState('');
+  const [starting, setStarting] = useState(false);
 
-  const loadProgress = useCallback(() => api<Progress>(`/workspaces/${ws}/progress`).then(setProg).catch(() => {}), [ws]);
+  const loadProgress = useCallback(() => api<Progress>(`/workspaces/${ws}/progress`).then(setProg), [ws]);
   useEffect(() => {
     api<Inbox>('/inbox').then(setInbox).catch(() => {});
-    loadProgress();
-    const t = setInterval(loadProgress, 5000);
-    return () => clearInterval(t);
+    loadProgress().catch(() => {});
+    return startPolling(loadProgress, 5000);
   }, [loadProgress]);
 
   async function start() {
-    setMsg('');
+    if (starting) return;
+    setStarting(true); setMsg('');
     try {
       const threshold = autoApprove === '' ? null : Number(autoApprove);
       const r = await post(`/workspaces/${ws}/autobuild`, {
         path: folder, induce, rounds, min_support: minSupport, auto_apply_ontology: true, auto_approve_threshold: threshold,
       });
       setMsg(`Auto-build started (job ${r.job_id.slice(0, 8)}). Ingest → learn ontology → extract; progress below.`);
-    } catch (e) { setMsg(String(e)); }
+    } catch (e) { setMsg(errMsg(e)); } finally { setStarting(false); }
   }
 
   const total = prog ? Object.values(prog.documents).reduce((a, b) => a + b, 0) : 0;
@@ -62,7 +64,7 @@ export default function BulkPanel({ ws }: { ws: string }) {
             <label>min support <input type="number" min={1} max={50} value={minSupport} onChange={(e) => setMinSupport(+e.target.value)} style={{ width: 70 }} /></label>
             <label>auto-approve ≥ <input value={autoApprove} onChange={(e) => setAutoApprove(e.target.value)} style={{ width: 60 }} placeholder="off" /></label>
           </div>
-          <button onClick={start}>Start auto-build</button>
+          <button onClick={start} disabled={starting}>{starting ? 'Starting…' : 'Start auto-build'}</button>
           <p className="hint">Auto-approve only commits facts whose evidence was found verbatim, that pass ontology validation and meet the threshold. Everything else waits in Review. Leave it empty to review every fact.</p>
         </>
       )}

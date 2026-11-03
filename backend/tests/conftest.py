@@ -126,3 +126,66 @@ def client(fake_llm):
         yield c
     for ws in list(getattr(store, "_nodes", {})):
         store.clear(ws)
+
+
+# ── Azurite (Azure Storage emulator) for blob tests ─────────────────────────
+import shutil  # noqa: E402
+import socket  # noqa: E402
+import subprocess  # noqa: E402
+import time  # noqa: E402
+
+from graphbuilder.config import get_settings  # noqa: E402
+
+# Azurite's published development account (public, documented emulator key; not a secret)
+DEV_KEY = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=="
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture
+def unreachable_blob_conn() -> str:
+    """A storage connection string pointing at a port nobody listens on."""
+    return (f"DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey={DEV_KEY};"
+            f"BlobEndpoint=http://127.0.0.1:{free_port()}/devstoreaccount1;")
+
+
+@pytest.fixture(scope="module")
+def azurite():
+    conn = os.environ.get("AZURITE_CONNECTION_STRING")
+    if conn:
+        yield conn
+        return
+    exe = os.environ.get("AZURITE_BIN") or shutil.which("azurite-blob")
+    if not exe:
+        pytest.skip("Azurite not available (set AZURITE_CONNECTION_STRING or install azurite)")
+    port = free_port()
+    proc = subprocess.Popen([exe, "--blobHost", "127.0.0.1", "--blobPort", str(port), "--inMemoryPersistence",
+                             "--skipApiVersionCheck", "--silent"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(100):
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+            break
+        except OSError:
+            time.sleep(0.1)
+    yield (f"DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey={DEV_KEY};"
+           f"BlobEndpoint=http://127.0.0.1:{port}/devstoreaccount1;")
+    proc.terminate()
+    try:
+        proc.wait(5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+@pytest.fixture
+def blob_env(azurite, monkeypatch):
+    monkeypatch.setenv("GB_BLOB_CONNECTION_STRING", azurite)
+    monkeypatch.setenv("GB_BLOB_CONTAINER", "test-exports")
+    get_settings.cache_clear()
+    yield azurite
+    get_settings.cache_clear()
+
+

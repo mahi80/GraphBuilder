@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import httpx
 
+from .. import http_retry
 from ..config import get_settings
 
 
@@ -39,9 +40,9 @@ def rerank(query: str, documents: list[str], *, top_n: int | None = None,
     url = rerank_endpoint(st.rerank_url)
     headers = {"Authorization": f"Bearer {st.rerank_api_key}"} if st.rerank_api_key else {}
     http = client or httpx.Client(timeout=60)
-    r = http.post(url, headers=headers, json={"model": st.rerank_model, "query": query,
-                                              "documents": [d[:4000] for d in documents],
-                                              "top_n": top_n or len(documents)})
+    r = http_retry.post(http, url, attempts=2, what="rerank", headers=headers,
+                        json={"model": st.rerank_model, "query": query, "documents": [d[:4000] for d in documents],
+                              "top_n": top_n or len(documents)})
     r.raise_for_status()
     res = r.json().get("results", [])
     out = [(int(x["index"]), float(x.get("relevance_score", x.get("score", 0.0)))) for x in res]

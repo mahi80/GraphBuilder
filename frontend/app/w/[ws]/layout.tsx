@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast, Toaster } from '@/components/Toast';
 import UserMenu from '@/components/UserMenu';
 import { api, Stats } from '@/lib/api';
+import { errMsg, startPolling } from '@/lib/util';
 
 const TABS = [
   ['ingest', 'Ingest'], ['sources', 'AI Search'], ['data', 'Data'], ['review', 'Review'], ['ontology', 'Ontology'],
@@ -23,8 +24,9 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
   const [alertCount, setAlertCount] = useState(0);
   const seenAlerts = useRef<Set<string> | null>(null);
 
-  const refresh = useCallback(async () => {
-    try { setStats(await api<Stats>(`/workspaces/${ws}/stats`)); setError(''); } catch (e) { setError(String(e)); }
+  const refresh = useCallback(async (): Promise<boolean> => {
+    let ok = true;
+    try { setStats(await api<Stats>(`/workspaces/${ws}/stats`)); setError(''); } catch (e) { setError(errMsg(e)); ok = false; }
     try {
       // build monitor: badge + pop-up for every NEW warning/critical alert
       const r = await api<{ alerts: { id: string; severity: string; title: string; status: string }[] }>(`/workspaces/${ws}/alerts?status=open`);
@@ -35,14 +37,15 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
       }
       seenAlerts.current = new Set(r.alerts.map((a) => a.id));
     } catch { /* monitor unavailable */ }
+    return ok;
   }, [ws]);
 
   useEffect(() => {
     refresh();
-    const t = setInterval(refresh, 4000);
-    const onChange = () => refresh();
+    const stop = startPolling(async () => { if (!(await refresh())) throw new Error('stats unavailable'); }, 4000);
+    const onChange = () => { refresh(); };
     window.addEventListener('gb-changed', onChange);
-    return () => { clearInterval(t); window.removeEventListener('gb-changed', onChange); };
+    return () => { stop(); window.removeEventListener('gb-changed', onChange); };
   }, [refresh]);
 
   // guided flow: each step lights up as the workspace progresses

@@ -27,9 +27,16 @@ jobs:
             tinkerpop/gremlin-server:3.7.3
           for i in $(seq 1 60); do docker logs gremlin 2>&1 | grep -q "Channel started" && break; sleep 2; done
           docker logs gremlin 2>&1 | tail -3
-      - name: Tests (unit, API e2e, graph-store contract incl. live Gremlin)
+      - name: Start Azurite (Azure Blob Storage emulator)
+        run: |
+          docker run -d --name azurite -p 10000:10000 mcr.microsoft.com/azure-storage/azurite \
+            azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --inMemoryPersistence --skipApiVersionCheck --loose
+          for i in $(seq 1 30); do (echo > /dev/tcp/127.0.0.1/10000) 2>/dev/null && break; sleep 1; done
+      - name: Tests (unit, API e2e, graph-store contract incl. live Gremlin, blob exports on Azurite)
         env:
           GB_TEST_GREMLIN_URL: ws://localhost:8182/gremlin
+          # Azurite's published development account key (public emulator key, not a secret)
+          AZURITE_CONNECTION_STRING: "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;"
         run: pytest -q -rs
       - name: Gremlin logs on failure
         if: failure()

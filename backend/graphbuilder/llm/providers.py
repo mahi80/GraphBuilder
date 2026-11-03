@@ -13,16 +13,27 @@ import httpx
 from .base import LLM, LLMError, LLMResult
 
 
+class _Retryable(httpx.TransportError):
+    """A throttled / unavailable response; `wait` is the server's Retry-After (Azure OpenAI asks for 10-60 s)."""
+
+    def __init__(self, r: httpx.Response):
+        from ..http_retry import retry_after
+
+        super().__init__(f"retryable {r.status_code}: {r.text[:200]}")
+        self.wait = retry_after(r)
+
+
 def _retry(fn: Callable[[], Any], attempts: int, retry_on: tuple[type[BaseException], ...]) -> Any:
     delay = 1.0
+    attempts = max(attempts, 4)            # throttling on shared model deployments needs more than two tries
     for i in range(attempts + 1):
         try:
             return fn()
-        except retry_on:
+        except retry_on as e:
             if i == attempts:
                 raise
-            time.sleep(delay)
-            delay = min(delay * 2, 20)
+            time.sleep(min(max(getattr(e, "wait", None) or 0, delay), 60))
+            delay = min(delay * 2, 30)
     raise AssertionError("unreachable")
 
 
@@ -102,8 +113,8 @@ class OpenAICompatLLM(LLM):
     def _post(self, path: str, body: dict) -> dict:
         def call():
             r = self._http.post(path, params=self._params, json=body, headers=self._auth_headers())
-            if r.status_code in (429, 500, 502, 503, 504):
-                raise httpx.TransportError(f"retryable {r.status_code}: {r.text[:200]}")
+            if r.status_code in (408, 429, 500, 502, 503, 504):
+                raise _Retryable(r)
             if r.status_code >= 400:
                 raise LLMError(f"LLM HTTP {r.status_code}: {r.text[:500]}")
             return r.json()
@@ -239,8 +250,8 @@ class AnthropicLLM(LLM):
 
         def call():
             r = self._http.post("/v1/messages", json=body)
-            if r.status_code in (429, 500, 502, 503, 529):
-                raise httpx.TransportError(f"retryable {r.status_code}: {r.text[:200]}")
+            if r.status_code in (408, 429, 500, 502, 503, 529):
+                raise _Retryable(r)
             if r.status_code >= 400:
                 raise LLMError(f"Anthropic HTTP {r.status_code}: {r.text[:500]}")
             return r.json()

@@ -4,6 +4,7 @@ import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from '@/components/Toast';
 import { api, Job, notifyChanged, post, put } from '@/lib/api';
+import { errMsg } from '@/lib/util';
 
 type ColumnMap = { column: string; property: string; datatype: string; include: boolean; reason: string };
 type RelationMap = { columns: string[]; ref_table: string; ref_columns: string[]; relation: string; include: boolean };
@@ -29,7 +30,8 @@ async function download(path: string, fallback: string) {
   if (!r.ok) throw new Error(await r.text());
   const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') ?? '')?.[1] ?? fallback;
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(await r.blob()); a.download = name; a.click(); URL.revokeObjectURL(a.href);
+  a.href = URL.createObjectURL(await r.blob()); a.download = name; a.click();
+  const href = a.href; setTimeout(() => URL.revokeObjectURL(href), 1000);   // revoking immediately can cancel the download
 }
 
 export default function DataPage() {
@@ -52,17 +54,19 @@ export default function DataPage() {
 
   useEffect(() => {
     api<Config>(`/workspaces/${ws}/structured/config`).then(setCfg).catch(() => {});
-    loadList().catch((e) => toast(String(e), 'err')); loadOnto().catch(() => {});
+    loadList().catch((e) => toast(errMsg(e), 'err')); loadOnto().catch(() => {});
   }, [ws, loadList, loadOnto]);
 
   async function select(id: string) {
     if (dirty && !confirm('Discard unsaved mapping changes?')) return;
-    setCur(await api<Detail>(`/workspaces/${ws}/structured/${id}`)); setDirty(false); setOpen(null);
+    try {
+      setCur(await api<Detail>(`/workspaces/${ws}/structured/${id}`)); setDirty(false); setOpen(null);
+    } catch (e) { toast(errMsg(e), 'err'); }
   }
 
   async function run<T>(label: string, fn: () => Promise<T>): Promise<T | undefined> {
     setBusy(label);
-    try { return await fn(); } catch (e) { toast(String(e).replace(/^Error: /, ''), 'err'); } finally { setBusy(''); }
+    try { return await fn(); } catch (e) { toast(errMsg(e), 'err'); } finally { setBusy(''); }
   }
 
   async function connect(e: React.FormEvent) {
@@ -111,16 +115,21 @@ export default function DataPage() {
     const r = await run('load', () => post<{ job_id: string }>(`/workspaces/${ws}/structured/${cur.id}/materialize`));
     if (!r) return;
     setBusy('load');
-    for (let i = 0; i < 600; i++) {
-      await new Promise((ok) => setTimeout(ok, 1000));
-      const j = await api<Job>(`/workspaces/${ws}/jobs/${r.job_id}`);
-      if (j.status === 'done') {
-        toast(`Loaded ${j.result.nodes} nodes and ${j.result.edges} relations into the graph${j.result.errors.length ? ` (${j.result.errors.length} errors)` : ''}`, j.result.errors.length ? 'err' : 'ok');
-        break;
+    let finished = false, failures = 0;
+    try {
+      for (let i = 0; i < 600 && !finished; i++) {
+        await new Promise((ok) => setTimeout(ok, 1000));
+        let j: Job;
+        try { j = await api<Job>(`/workspaces/${ws}/jobs/${r.job_id}`); failures = 0; }
+        catch (e) { if (++failures >= 5) { toast(errMsg(e), 'err'); finished = true; } continue; }
+        if (j.status === 'done') {
+          toast(`Loaded ${j.result.nodes} nodes and ${j.result.edges} relations into the graph${j.result.errors.length ? ` (${j.result.errors.length} errors)` : ''}`, j.result.errors.length ? 'err' : 'ok');
+          finished = true;
+        } else if (j.status === 'failed') { toast(j.error.split('\n')[0], 'err'); finished = true; }
       }
-      if (j.status === 'failed') { toast(j.error.split('\n')[0], 'err'); break; }
-    }
-    setBusy(''); await select(cur.id); await loadList(); notifyChanged();
+      if (!finished) toast('Still loading in the background — check back later', 'info');
+    } finally { setBusy(''); }
+    await select(cur.id); loadList().catch(() => {}); notifyChanged();
   }
 
   const src = (t: TableMap) => cur?.snapshot.tables.find((s) => s.name === t.table);
@@ -163,7 +172,8 @@ export default function DataPage() {
           <h3>Mappings</h3>
           {list.length === 0 && <p className="muted small">None yet.</p>}
           {list.map((p) => (
-            <div key={p.id} className={`list-row ${cur?.id === p.id ? 'active' : ''}`} onClick={() => select(p.id)} style={{ cursor: 'pointer' }}>
+            <div key={p.id} className={`list-row ${cur?.id === p.id ? 'active' : ''}`} onClick={() => select(p.id)} style={{ cursor: 'pointer' }}
+              role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(p.id); } }}>
               <b>{p.name}</b> <span className="tag">{p.origin}</span>
               <div className="muted small">{p.included}/{p.tables} tables · {p.new_classes} new classes{p.last_run?.nodes != null ? ` · loaded ${p.last_run.nodes} rows` : ''}</div>
               <div className="muted small" style={{ wordBreak: 'break-all' }}>{p.location}</div>
@@ -205,7 +215,7 @@ export default function DataPage() {
             return (
               <div key={t.table} className={`map-table ${t.include ? '' : 'off'}`}>
                 <div className="toolbar" style={{ marginBottom: 0 }}>
-                  <input type="checkbox" checked={t.include} onChange={(e) => edit((m) => { m.tables[ti].include = e.target.checked; })} title="Include table" />
+                  <input type="checkbox" aria-label={`Include table ${t.table}`} checked={t.include} onChange={(e) => edit((m) => { m.tables[ti].include = e.target.checked; })} title="Include table" />
                   <b style={{ minWidth: 160, cursor: 'pointer' }} onClick={() => setOpen(isOpen ? null : t.table)}>{isOpen ? '▾' : '▸'} {t.table}</b>
                   <span>→</span>
                   <input list="onto-classes" style={{ width: 200 }} value={t.class_name}
@@ -226,7 +236,7 @@ export default function DataPage() {
                       <thead><tr><th></th><th>Column</th><th>Type</th><th>Property</th><th>Datatype</th><th>Note</th></tr></thead>
                       <tbody>{t.columns.map((c, ci) => (
                         <tr key={c.column} className={c.include ? '' : 'muted'}>
-                          <td><input type="checkbox" checked={c.include} onChange={(e) => edit((m) => { m.tables[ti].columns[ci].include = e.target.checked; })} /></td>
+                          <td><input type="checkbox" aria-label={`Include column ${c.column}`} checked={c.include} onChange={(e) => edit((m) => { m.tables[ti].columns[ci].include = e.target.checked; })} /></td>
                           <td>{c.column}{t.subject_columns.includes(c.column) && ' 🔑'}</td>
                           <td className="muted small">{s?.columns.find((x) => x.name === c.column)?.data_type}</td>
                           <td><input value={c.property} onChange={(e) => edit((m) => { m.tables[ti].columns[ci].property = e.target.value; })} /></td>
@@ -239,7 +249,7 @@ export default function DataPage() {
                       <h4>Relations (foreign keys)</h4>
                       {t.relations.map((r, ri) => (
                         <div key={ri} className="toolbar small">
-                          <input type="checkbox" checked={r.include} onChange={(e) => edit((m) => { m.tables[ti].relations[ri].include = e.target.checked; })} />
+                          <input type="checkbox" aria-label={`Include relation ${r.relation}`} checked={r.include} onChange={(e) => edit((m) => { m.tables[ti].relations[ri].include = e.target.checked; })} />
                           <span>{t.class_name}</span>
                           <input style={{ width: 160 }} value={r.relation} onChange={(e) => edit((m) => { m.tables[ti].relations[ri].relation = e.target.value; })} />
                           <span>→ {cur.mapping.tables.find((x) => x.table.split('.').pop() === r.ref_table.split('.').pop())?.class_name ?? r.ref_table}</span>

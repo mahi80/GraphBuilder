@@ -958,6 +958,24 @@ cd frontend && npm run typecheck && npm run build
 
 CI (GitHub Actions) runs the backend tests (including graph-store contract tests against a live TinkerPop Gremlin Server), the Next.js build, `terraform validate` (AWS and Azure), the Docker builds, and a **docker compose smoke test** of the full stack.
 
+### Error handling and retries (what to expect in production)
+
+| Area | Behaviour |
+|---|---|
+| Azure AI Search, Cohere, entity index | One retry policy (`http_retry`): connection errors, timeouts, 408 / 429 / 5xx, exponential backoff, `Retry-After` honoured. Sync paging: 6 attempts; query time: 2 (latency). After retries `/api/rag/retrieve` answers 502 / 503 with the upstream status, never a bare 500 |
+| Azure OpenAI / LLMs | At least 4 attempts, waits as long as `Retry-After` asks (up to 60 s) |
+| Cosmos Gremlin | Every call has a timeout (120 s); 429 waits `x-ms-retry-after-ms`; timeouts, 408, 449, 503 and dropped websockets are retried |
+| Blob Storage | Managed identity; storage-SDK retries at 1 s, 3 s, 9 s; failures become a clear 503 (`blob storage denied access …`, `… unavailable after retries`) |
+| Jobs | Heartbeat every 60 s while a job runs; a job whose worker died is re-queued, and failed after 3 lost workers (no endless crash loops). The worker loop survives database blips |
+| Sync | One sync per index at a time: `POST /api/rag/sync` returns the running job (`reused: true`) instead of starting an overlapping run. A multi-index sync with any failed index ends `failed` |
+| Data Factory | `StartSync` is not retried; `CheckJobs` retries 10 × 60 s so an API restart doesn't fail the run |
+| SSO | IdP metadata / OIDC discovery cached for an hour, last good copy kept on errors, https only; SAML requires Audience, NotOnOrAfter, bearer Recipient and InResponseTo (SP-initiated); with a role map only mapped values grant roles |
+| UI | Every action shows errors as a toast; pollers back off on errors and pause in hidden tabs; buttons are guarded against double submits |
+
+Tests: `pytest -q` runs the API end to end (sync → job summary → graph → retrieve → profile → blob export). Blob
+tests run against **Azurite** when `AZURITE_CONNECTION_STRING` is set or `azurite-blob` is installed
+(`npm i -g azurite`); CI starts Azurite and Gremlin Server in containers, and validates the Terraform.
+
 ### Known limits / roadmap
 | Area | Next |
 |---|---|

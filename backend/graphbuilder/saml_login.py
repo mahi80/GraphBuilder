@@ -21,7 +21,6 @@ import datetime as dt
 import secrets
 import time
 import zlib
-from functools import lru_cache
 from typing import Any
 from urllib.parse import urlencode
 from xml.sax.saxutils import escape
@@ -69,20 +68,65 @@ def acs_url(request: Request) -> str:
     return _base(request) + "/api/auth/saml/acs"
 
 
-@lru_cache
+_META: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def _local(url: str) -> bool:
+    from urllib.parse import urlparse
+
+    return (urlparse(url).hostname or "") in ("localhost", "127.0.0.1", "::1")
+
+
 def idp_metadata(source: str) -> dict[str, Any]:
-    """IdP entity ID, SSO URL (HTTP-Redirect) and signing certificates from a metadata URL, file path or XML."""
+    """IdP entity ID, SSO URL and signing certificates from a metadata URL, file path or XML.
+
+    URL metadata is cached for GB_SAML_METADATA_TTL_S (certificate rollover without a restart); if a refresh fails
+    the last good copy is kept. Plain http is refused (except localhost): the certificates in it are the trust anchor."""
+    hit = _META.get(source)
+    ttl = get_settings().saml_metadata_ttl_s
+    if hit and (not source.startswith(("https://", "http://")) or time.time() - hit[0] < ttl):
+        return hit[1]
+    try:
+        data = _load_metadata(source)
+    except (SAMLError, OSError, etree.XMLSyntaxError):
+        if hit:
+            return hit[1]
+        raise
+    _META[source] = (time.time(), data)
+    return data
+
+
+idp_metadata.cache_clear = _META.clear          # tests
+
+
+def _load_metadata(source: str) -> dict[str, Any]:
     if source.lstrip().startswith("<"):
         xml = source.encode()
     elif source.startswith(("https://", "http://")):
         import httpx
 
-        xml = httpx.get(source, timeout=20).content
+        if source.startswith("http://") and not _local(source):
+            raise SAMLError("IdP metadata must be fetched over https")
+        try:
+            r = httpx.get(source, timeout=20)
+            r.raise_for_status()
+        except httpx.HTTPError as e:
+            raise SAMLError(f"cannot fetch IdP metadata: {type(e).__name__}") from e
+        xml = r.content
     else:
         with open(source, "rb") as fh:
             xml = fh.read()
     root = _parse(xml)
-    ed = root if root.tag == f"{{{NS['md']}}}EntityDescriptor" else root.find(".//md:EntityDescriptor", NS)
+    want = get_settings().saml_idp_entity_id
+    eds = [root] if root.tag == f"{{{NS['md']}}}EntityDescriptor" else root.findall(".//md:EntityDescriptor", NS)
+    eds = [e for e in eds if e.find("md:IDPSSODescriptor", NS) is not None]
+    if want:
+        eds = [e for e in eds if e.get("entityID") == want]
+    if not eds:
+        raise SAMLError("metadata has no IdP entity" + (f" '{want}'" if want else ""))
+    if len(eds) > 1:
+        raise SAMLError("metadata lists several IdPs: set GB_SAML_IDP_ENTITY_ID")
+    ed = eds[0]
     idp = ed.find("md:IDPSSODescriptor", NS)
     if idp is None:
         raise SAMLError("metadata has no IDPSSODescriptor")
@@ -103,7 +147,7 @@ def _meta() -> dict[str, Any]:
     try:
         return idp_metadata(src)
     except (SAMLError, OSError, etree.XMLSyntaxError) as e:
-        raise HTTPException(500, f"cannot read IdP metadata: {e}") from e
+        raise HTTPException(503, f"cannot read IdP metadata: {e}") from e
 
 
 @router.get("/metadata")
@@ -134,7 +178,7 @@ def login(request: Request, next: str = "/"):
              f'<samlp:NameIDPolicy AllowCreate="true"/></samlp:AuthnRequest>')
     deflater = zlib.compressobj(9, zlib.DEFLATED, -15)
     encoded = base64.b64encode(deflater.compress(authn.encode()) + deflater.flush()).decode()
-    safe_next = next if next.startswith("/") and not next.startswith("//") else "/"
+    safe_next = next if next.startswith("/") and not next.startswith(("//", "/\\")) else "/"
     relay = jwt.encode({"rid": req_id, "next": safe_next, "exp": int(time.time()) + 900}, auth_mod._secret(),
                        algorithm="HS256")
     sep = "&" if "?" in meta["sso_url"] else "?"
@@ -195,27 +239,32 @@ def verify_response(saml_response_b64: str, *, certs: list[str], idp_entity_id: 
     if issuer != idp_entity_id:
         raise SAMLError("assertion issuer is not the configured IdP")
     cond = a.find("saml:Conditions", NS)
-    if cond is not None:
-        nb, noa = _time(cond.get("NotBefore")), _time(cond.get("NotOnOrAfter"))
-        if (nb and now + SKEW < nb) or (noa and now - SKEW >= noa):
-            raise SAMLError("assertion is outside its validity window")
-        auds = [x.text.strip() for x in cond.findall("saml:AudienceRestriction/saml:Audience", NS) if x.text]
-        if auds and sp_entity not in auds:
-            raise SAMLError("assertion is for a different audience")
+    if cond is None:
+        raise SAMLError("assertion has no Conditions (audience and validity are required)")
+    nb, noa = _time(cond.get("NotBefore")), _time(cond.get("NotOnOrAfter"))
+    if noa is None:
+        raise SAMLError("assertion has no NotOnOrAfter")
+    if (nb and now + SKEW < nb) or now - SKEW >= noa:
+        raise SAMLError("assertion is outside its validity window")
+    if noa - now > get_settings().saml_max_assertion_lifetime_s:
+        raise SAMLError("assertion validity is too long")
+    auds = [x.text.strip() for x in cond.findall("saml:AudienceRestriction/saml:Audience", NS) if x.text]
+    if sp_entity not in auds:
+        raise SAMLError("assertion is for a different audience")
     subj = a.find("saml:Subject", NS)
     if subj is None:
         raise SAMLError("assertion has no subject")
     ok_conf = False
     for sc in subj.findall("saml:SubjectConfirmation", NS):
         d = sc.find("saml:SubjectConfirmationData", NS)
-        if d is None:
+        if d is None or sc.get("Method") != "urn:oasis:names:tc:SAML:2.0:cm:bearer":
             continue
-        noa = _time(d.get("NotOnOrAfter"))
-        if d.get("Recipient") and d.get("Recipient") != acs:
+        cnoa = _time(d.get("NotOnOrAfter"))
+        if d.get("Recipient") != acs or cnoa is None or now - SKEW >= cnoa:
             continue
-        if noa and now - SKEW >= noa:
+        if request_id and d.get("InResponseTo") != request_id:      # SP-initiated: must answer OUR request
             continue
-        if request_id and d.get("InResponseTo") and d.get("InResponseTo") != request_id:
+        if not request_id and d.get("InResponseTo"):                # unsolicited, yet answers some request
             continue
         ok_conf = True
     if not ok_conf:
@@ -260,13 +309,21 @@ def acs(request: Request, SAMLResponse: str = Form(...), RelayState: str = Form(
         r = verify_response(SAMLResponse, certs=meta["certs"], idp_entity_id=meta["entity_id"],
                             sp_entity=sp_entity_id(request), acs=acs_url(request), request_id=rid)
     except SAMLError as e:
+        reason = str(e)
         with session_scope() as s:
-            audit(s, "", "saml", "auth.saml_rejected", "user", "", reason=str(e)[:300])
-        raise HTTPException(401, f"SAML sign-in rejected: {e}") from e
+            audit(s, "", "saml", "auth.saml_rejected", "user", "", reason=reason[:300])
+        if reason.startswith("signature verification failed"):   # verifier internals stay in the audit log
+            reason = "signature verification failed"
+        raise HTTPException(401, f"SAML sign-in rejected: {reason}") from e
+    aid = r["assertion_id"]
+    if len(aid) > 190:                                    # fits the replay key column on any database
+        import hashlib
+
+        aid = "sha256:" + hashlib.sha256(aid.encode()).hexdigest()
     with session_scope() as s:
-        if not r["assertion_id"] or s.get(SamlReplay, r["assertion_id"]) is not None:
+        if not aid or s.get(SamlReplay, aid) is not None:
             raise HTTPException(401, "SAML sign-in rejected: assertion already used")
-        s.add(SamlReplay(assertion_id=r["assertion_id"], used_at=now()))
+        s.add(SamlReplay(assertion_id=aid, used_at=now()))
         s.query(SamlReplay).filter(SamlReplay.used_at < now() - dt.timedelta(days=2)).delete()
     lower = {k.lower(): v for k, v in r["attributes"].items()}
     user = next((lower[a.lower()][0] for a in EMAIL_ATTRS if lower.get(a.lower())), None) or r["name_id"]
@@ -276,7 +333,7 @@ def acs(request: Request, SAMLResponse: str = Form(...), RelayState: str = Form(
             audit(s, "", user, "auth.sso_denied", "user", user[:64])
         raise HTTPException(403, "signed in, but you have no GraphBuilder role; ask an admin to assign one")
     p = auth_mod.Principal(sub=user, roles=roles)
-    resp = RedirectResponse(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/", status_code=303)
+    resp = RedirectResponse(nxt if nxt.startswith("/") and not nxt.startswith(("//", "/\\")) else "/", status_code=303)
     resp.set_cookie(auth_mod.SESSION_COOKIE, auth_mod.issue_session(p), httponly=True, samesite="lax",
                     secure=_cookie_secure(request), max_age=st.session_hours * 3600, path="/")
     with session_scope() as s:

@@ -92,7 +92,7 @@ ai_search_entity_index = true       # also let GraphBuilder keep its own 'gb-ent
 # oidc_jwks_url      = "https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys"
 # oidc_client_id     = "<application (client) ID>"
 # oidc_audience      = "<application (client) ID>"
-# oidc_client_secret = "<client secret value>"   # stored in Key Vault, never in app settings
+# oidc_client_secret: don't put it here. export TF_VAR_oidc_client_secret=... (stored in Key Vault, never in app settings)
 # oidc_role_map      = {}                         # only if you map groups instead of app roles
 
 # ── Network & sizing ──
@@ -265,7 +265,10 @@ Response fields are explained in the main README (section *Connect an existing R
 | **Logs** | Portal → Container App → *Log stream*, or Log Analytics workspace `log-graphbuilder-…` |
 | **Alerts** | Built-in monitor agent: set `alert_webhook_url` (Teams / Slack) in `terraform.tfvars` |
 | **Backups** | PostgreSQL: automatic, 7 days point-in-time restore (raise in the portal). Graphs can be rebuilt from PostgreSQL at any time: `python -m graphbuilder.cli rebuild-graph --ws <ws>` |
-| **Rotate secrets** | Change the value in Key Vault (new version); restart the app revision. SSO secret: update `oidc_client_secret` and re-deploy |
+| **Rotate secrets** | Terraform owns the Key Vault values, so rotate through Terraform (a value changed only in Key Vault is put back on the next deploy): API keys and the SSO secret: export the new `TF_VAR_...` value and re-run `deploy/azure.sh`; session key: `terraform apply -replace=random_password.session`; database password: `-replace=random_password.db`. Then restart the app revisions |
+| **More secrets** | `TF_VAR_extra_secrets='{"GB_OPENAI_API_KEY":"...","GB_SOURCES":"..."}'`: each becomes a Key Vault secret referenced by api, worker and the sync jobs. Never put secrets in `extra_env` (plain app settings) |
+| **Exports to Blob Storage** | `POST /api/workspaces/{ws}/export/okf/blob` and `rag profile --blob` write to the `graphbuilder-exports` container with the app's managed identity (Storage Blob Data Contributor) |
+| **Hardening before prod** | Storage account and PostgreSQL are reachable from Azure services by default: move them behind private endpoints (implementation plan, change 10); keep Terraform state in a locked-down remote backend, because it contains the generated passwords and keys |
 | **Add a product graph** | add it to `cosmos_graphs`, re-deploy, then [onboard-index.md](onboard-index.md) |
 | **Remove everything** | `terraform -chdir=infra/azure destroy` (Key Vault is soft-deleted and recoverable for 7 days) |
 

@@ -25,6 +25,7 @@ dependencies = [
   "pyjwt[crypto]>=2.8",
   "defusedxml>=0.7",
   "azure-identity>=1.17",
+  "azure-storage-blob>=12.19",
   "pyyaml>=6.0",
   "signxml>=4.0",
 ]

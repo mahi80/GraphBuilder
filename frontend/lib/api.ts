@@ -39,7 +39,7 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
   if (r.status === 401 && typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')
       && !path.startsWith('/auth/')) {
     // session missing/expired -> sign in, then come back here
-    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
     throw new Error('Please sign in');
   }
   const ct = r.headers.get('content-type') ?? '';
