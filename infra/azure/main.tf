@@ -590,3 +590,85 @@ resource "azurerm_container_app" "web" {
   }
   depends_on = [azurerm_role_assignment.acr_pull, azurerm_container_app.api]
 }
+
+# ── Index -> graph sync as Container Apps Jobs ────────────────────────────────────────────────────────────────
+# gb-sync-manual: start it for the initial build (portal, az CLI, ADF): `rag sync --all` in-process, same identity,
+#   Key Vault secrets and private network as the apps. Per product line: override the command at start time with
+#   `python -m graphbuilder.cli rag sync --all --ws <workspace>` and start several executions in parallel.
+# gb-sync-nightly: the same command on var.sync_cron; incremental (only new / changed / removed chunks).
+# A non-zero exit (any index failed) marks the execution failed, so schedulers and alerts see it.
+resource "azurerm_container_app_job" "sync" {
+  for_each                     = merge({ manual = "" }, var.sync_cron != "" ? { nightly = var.sync_cron } : {})
+  name                         = "gb-sync-${each.key}"
+  location                     = azurerm_resource_group.this.location
+  resource_group_name          = azurerm_resource_group.this.name
+  container_app_environment_id = azurerm_container_app_environment.this.id
+  replica_timeout_in_seconds   = var.sync_timeout_s
+  replica_retry_limit          = 1
+  tags                         = local.tags
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.app.id]
+  }
+  registry {
+    server   = local.registry
+    identity = azurerm_user_assigned_identity.app.id
+  }
+  dynamic "secret" {
+    for_each = local.secret_names
+    content {
+      name                = secret.value
+      key_vault_secret_id = azurerm_key_vault_secret.app[secret.value].versionless_id
+      identity            = azurerm_user_assigned_identity.app.id
+    }
+  }
+  dynamic "manual_trigger_config" {
+    for_each = each.value == "" ? [1] : []
+    content {
+      parallelism              = 1
+      replica_completion_count = 1
+    }
+  }
+  dynamic "schedule_trigger_config" {
+    for_each = each.value != "" ? [1] : []
+    content {
+      cron_expression          = each.value
+      parallelism              = 1
+      replica_completion_count = 1
+    }
+  }
+  template {
+    container {
+      name    = "sync"
+      image   = "${local.registry}/graphbuilder-api:${var.image_tag}"
+      command = ["python", "-m", "graphbuilder.cli", "rag", "sync", "--all"]
+      cpu     = var.sync_cpu
+      memory  = var.sync_memory
+      dynamic "env" {
+        for_each = local.app_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = local.secret_env
+        content {
+          name        = env.key
+          secret_name = env.value
+        }
+      }
+      volume_mounts {
+        name = "inbox"
+        path = "/data/inbox"
+      }
+    }
+    volume {
+      name         = "inbox"
+      storage_type = "AzureFile"
+      storage_name = azurerm_container_app_environment_storage.share["inbox"].name
+    }
+  }
+  depends_on = [azurerm_role_assignment.acr_pull, azurerm_cosmosdb_gremlin_graph.graph, time_sleep.kv_rbac]
+}

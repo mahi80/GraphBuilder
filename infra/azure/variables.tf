@@ -292,3 +292,26 @@ variable "retrieve_rerank" {
     error_message = "retrieve_rerank must be auto, off, semantic or cohere"
   }
 }
+
+# ── Index -> graph sync as Container Apps Jobs (initial build + schedule) ──
+variable "sync_cron" {
+  type        = string
+  default     = "30 20 * * *" # 02:00 IST; "" = no scheduled sync job
+  description = "UTC cron for the scheduled incremental sync (rag sync --all); empty disables it"
+}
+
+variable "sync_timeout_s" {
+  type        = number
+  default     = 43200
+  description = "Max run time of one sync job execution (the sync resumes where it stopped if re-run)"
+}
+
+variable "sync_cpu" {
+  type    = number
+  default = 2
+}
+
+variable "sync_memory" {
+  type    = string
+  default = "4Gi"
+}

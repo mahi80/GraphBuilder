@@ -615,6 +615,33 @@ about 8× faster at the default of 8 in our 5 ms-latency test). Relations whose 
 the error; any other graph failure rolls the batch back so a re-run retries it. Single-vertex reads and writes carry the
 partition key (`has(pk, bucket(id))`), so they stay in one partition (`GB_COSMOS_PK_LOOKUPS=false` turns that off).
 
+**Running the sync: Container Apps Jobs and Azure Data Factory.** Moving an index into Cosmos isn't a copy: chunk text
+and vectors stay in AI Search, and GraphBuilder builds validated facts with provenance, so the work runs in the same
+Container Apps environment as the tool (managed identity, Key Vault, private network):
+
+| Piece | Runs as | Notes |
+|---|---|---|
+| Initial build | Container Apps Job `gb-sync-manual` (`rag sync --all`), or `POST /api/rag/sync` (gb-worker replicas) | Per product line: `rag sync --all --ws <workspace>` / `{"workspace": "<ws>"}`; resumable; non-zero exit if an index failed |
+| Nightly / after refresh | Container Apps Job `gb-sync-nightly` (`sync_cron`, default 02:00 IST) | Incremental: only new, changed and removed chunks |
+| Orchestration | Azure Data Factory (`deploy/adf/`) | Calls `POST /api/rag/sync`, polls `GET /api/rag/jobs/summary?ids=…` until `finished`, fails the run on any failed job |
+
+ADF can't do the move itself (its Azure AI Search connector is sink-only and it has no Cosmos Gremlin sink); see
+[deploy/adf/README.md](deploy/adf/README.md). Raise Cosmos autoscale RU/s and `GB_COSMOS_CONCURRENCY` for the initial
+build, lower them afterwards.
+
+**Querying the graph once it's in Cosmos.** Callers never send Gremlin: every query goes through the API, which builds
+parameterized, read-only, workspace-scoped traversals (no injection, no writes):
+
+| Need | Call |
+|---|---|
+| Best chunks for a question (index + graph, judged) | `POST /api/rag/retrieve` |
+| Verified facts + supporting chunks for a question or chunk ids | `POST /api/workspaces/{ws}/graph/context` (`/api/rag/context` for several product lines) |
+| Find entities by name | `GET /api/workspaces/{ws}/graph/search?q=IGX` |
+| One entity / its neighbourhood | `GET …/graph/nodes/{id}`, `GET …/graph/neighborhood?ids=…&depth=2` |
+| Structured traversal | `POST /api/workspaces/{ws}/query/plan`, e.g. commands available in an application: `{"start_class": "Application", "start_names": ["Rich Client"], "hops": [{"relation": "availableIn", "direction": "in", "target_class": "Command"}]}` |
+| Question in plain language → traversal | `POST /api/workspaces/{ws}/query` (the LLM writes a plan that is validated against the ontology, never raw Gremlin) |
+| Ad-hoc Gremlin (admins) | Inside the VNet only, read-only QA queries (implementation plan, Appendix D) |
+
 **Cosmos DB for Apache Gremlin notes.** Cosmos accepts Gremlin as text scripts only (no bytecode), so GraphBuilder's Cosmos adapter sends parameterized scripts using only the steps Cosmos supports. It sets a hashed `/pk` partition key on every vertex and retries `429` throttling with Cosmos' retry-after. Create graph containers with partition key path `/pk` (the Azure Terraform does this). Microsoft recommends driver 3.4.x for Cosmos and GraphBuilder ships 3.7, so run `python -m graphbuilder.cli rag cosmos-check --ws <workspace>` once against your account to confirm writes, reads and traversals work. Cosmos Gremlin has no full-text or vector search, which is why entity search runs in Postgres or Azure AI Search.
 
 ---

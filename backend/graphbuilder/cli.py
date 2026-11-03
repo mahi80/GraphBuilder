@@ -359,6 +359,10 @@ def cmd_rag(a) -> None:  # noqa: C901 - small dispatcher
         cfg = sources()
         kw = {"extract": a.extract, "limit": a.limit, "auto_approve_threshold": a.auto_approve}
         if a.all:
+            if a.ws:                                      # one product line (= one Cosmos graph)
+                cfg = cfg.model_copy(update={"indexes": [x for x in cfg.indexes if x.ws == a.ws]})
+                if not cfg.indexes:
+                    sys.exit(f"no source writes to workspace '{a.ws}'")
             results = sync_all(cfg, ACTOR, progress=_sync_line, **kw)
         elif a.source:
             results = [sync_one(cfg, a.source, ACTOR, progress=_sync_line, **kw)]
@@ -366,6 +370,9 @@ def cmd_rag(a) -> None:  # noqa: C901 - small dispatcher
             sys.exit("usage: rag sync <source> | --all")
         for r in results:
             print(json.dumps(r))
+        failed = [r for r in results if r.get("error")]
+        if failed:                                        # non-zero exit so Container Apps Jobs / ADF see it
+            sys.exit(f"{len(failed)} of {len(results)} source(s) failed: {', '.join(r['source'] for r in failed)}")
         return
     if a.action == "retrieve" or (a.action == "eval" and a.retrieve):
         from .graph import get_graph_store

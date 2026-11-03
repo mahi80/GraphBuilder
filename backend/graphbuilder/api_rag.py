@@ -77,6 +77,7 @@ def rag_preflight(source: str, sample: int = Query(5, ge=1, le=50), s: Session =
 
 class SyncIn(BaseModel):
     source: str | None = None            # None = every enabled source (one job each, so workers run them in parallel)
+    workspace: str | None = None         # only the sources of this product line (= one Cosmos graph)
     extract: bool = False
     limit: int | None = Field(None, ge=1)
     auto_approve_threshold: float | None = Field(None, ge=0, le=1)
@@ -85,14 +86,42 @@ class SyncIn(BaseModel):
 @router.post("/rag/sync", status_code=202)
 def start_sync(body: SyncIn, s: Session = Depends(get_session), p: Principal = Depends(require("admin"))):
     cfg = _cfg()
-    targets = [cfg.get(body.source)] if body.source else [x for x in cfg.indexes if x.enabled]
+    try:
+        targets = [cfg.get(body.source)] if body.source else [x for x in cfg.indexes if x.enabled]
+    except KeyError as e:
+        raise HTTPException(404, str(e)) from e
+    if body.workspace:
+        targets = [x for x in targets if x.ws == body.workspace]
+        if not targets:
+            raise HTTPException(404, f"no enabled source writes to workspace '{body.workspace}'")
     ids = []
     for src in targets:
         params = {"source": src.name, "extract": body.extract, "limit": body.limit,
                   "auto_approve_threshold": body.auto_approve_threshold}
         ids.append({"source": src.name, "workspace": src.ws,
                     "job_id": jobs.enqueue(s, src.ws, "rag_sync", params, p.sub).id})
-    return {"jobs": ids}
+    return {"jobs": ids, "job_ids": ",".join(x["job_id"] for x in ids)}
+
+
+@router.get("/rag/jobs/summary")
+def jobs_summary(ids: str = Query(..., min_length=1, description="comma-separated job ids from POST /rag/sync"),
+                 s: Session = Depends(get_session), _: Principal = Depends(require("viewer"))):
+    """One status for a set of jobs (for schedulers such as Azure Data Factory: poll until `finished`)."""
+    from .db import Job
+
+    want = [i for i in dict.fromkeys(ids.split(",")) if i][:1000]
+    rows = {j.id: j for j in s.scalars(select(Job).where(Job.id.in_(want)))}
+    counts = {"queued": 0, "running": 0, "done": 0, "failed": 0, "missing": 0}
+    failed = []
+    for i in want:
+        j = rows.get(i)
+        st = j.status if j else "missing"
+        counts[st if st in counts else "running"] += 1
+        if j and j.status == "failed":
+            failed.append({"job_id": i, "workspace": j.workspace_id, "error": (j.error or "").split("\n")[0][:300]})
+    finished = counts["queued"] == 0 and counts["running"] == 0
+    return {"total": len(want), **counts, "finished": finished,
+            "succeeded": finished and counts["failed"] == 0 and counts["missing"] == 0, "failed_jobs": failed}
 
 
 @router.get("/workspaces/{ws}/rag/estimate")

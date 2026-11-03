@@ -47,3 +47,8 @@ output "saml_sp_metadata_url" {
   value       = "${var.public_url != "" ? var.public_url : "https://web.${azurerm_container_app_environment.this.default_domain}"}/api/auth/saml/metadata"
   description = "Give this URL to your IdP admin when using SAML (entity ID + ACS URL)"
 }
+
+output "sync_jobs" {
+  description = "Container Apps Jobs for index -> graph sync (start gb-sync-manual for the initial build)"
+  value       = { for k, j in azurerm_container_app_job.sync : k => j.id }
+}
