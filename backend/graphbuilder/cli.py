@@ -626,7 +626,8 @@ def main(argv: list[str] | None = None) -> None:
                                       "cosmos-check", "eval", "retrieve"])
     p.add_argument("--no-graph", action="store_true", help="retrieve/eval: index hits only (no graph fusion)")
     p.add_argument("--retrieve", action="store_true", help="eval: score the full retrieval path (rag retrieve)")
-    p.add_argument("--rerank", choices=["off", "semantic", "cohere"], help="retrieve/eval: final judge (default: env)")
+    p.add_argument("--rerank", choices=["auto", "off", "semantic", "cohere"],
+                   help="retrieve/eval: final judge (default GB_RETRIEVE_RERANK=auto: Cohere when configured)")
     p.add_argument("--compare", action="store_true", help="eval --retrieve: index only vs fused vs fused + rerankers")
     p.add_argument("--sample", type=int, default=5, help="preflight: documents to read per index")
     p.add_argument("--json", action="store_true", help="preflight: machine-readable output")

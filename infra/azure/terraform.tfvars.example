@@ -60,3 +60,9 @@ worker_replicas = 1
 extra_env = {
   # GB_CHUNK_SIZE = "2000"
 }
+
+# Final judge for retrieval (rag retrieve): Cohere Rerank v3.5 deployed in Azure AI Foundry as a serverless API.
+# Foundry portal -> model catalog -> Cohere Rerank v3.5 -> Deploy -> copy the Target URL and key.
+# rerank_url     = "https://<deployment>.<region>.models.ai.azure.com"
+# rerank_model   = "cohere-rerank-v3.5"
+# rerank_api_key = ""   # goes to Key Vault; keep it out of Git (pass with TF_VAR_rerank_api_key)

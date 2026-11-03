@@ -262,3 +262,33 @@ variable "saml_role_attribute" {
   default     = ""
   description = "SAML attribute that carries groups/roles (common names such as 'groups' and the Microsoft group claim are tried automatically)"
 }
+
+# ── Final judge for retrieval: Cohere Rerank deployed in Azure AI Foundry (serverless API) ──
+variable "rerank_url" {
+  type        = string
+  default     = ""
+  description = "Target URL of the Cohere Rerank deployment in Azure AI Foundry (/v2/rerank is added); empty = no reranker"
+}
+
+variable "rerank_model" {
+  type        = string
+  default     = "cohere-rerank-v3.5"
+  description = "Model / deployment name sent with each rerank request"
+}
+
+variable "rerank_api_key" {
+  type        = string
+  default     = ""
+  sensitive   = true
+  description = "Key of the Foundry rerank deployment (stored in Key Vault, read by the apps with the managed identity)"
+}
+
+variable "retrieve_rerank" {
+  type        = string
+  default     = "auto"
+  description = "auto (Cohere when rerank_url is set) | off | semantic | cohere"
+  validation {
+    condition     = contains(["auto", "off", "semantic", "cohere"], var.retrieve_rerank)
+    error_message = "retrieve_rerank must be auto, off, semantic or cohere"
+  }
+}

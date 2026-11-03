@@ -56,13 +56,15 @@ class Settings(BaseSettings):
     # Chunk fusion for /graph/context: weights of the two ranked lists in RRF, and an optional reranker
     fusion_index_weight: float = 1.0          # chunks found by the source index's own hybrid search
     fusion_graph_weight: float = 1.0          # chunks that support graph facts
-    rerank_url: str = ""                      # /rerank endpoint: vLLM (bge-reranker), Cohere, Foundry rerank deployment
+    rerank_url: str = ""                      # Cohere Rerank on Azure AI Foundry: the deployment's Target URL (/v2/rerank is
+                                              # added), Cohere API https://api.cohere.com/v2, or vLLM .../v1
     rerank_model: str = ""                    # e.g. BAAI/bge-reranker-v2-m3 or rerank-v3.5
     rerank_api_key: str = ""
     rerank_candidates: int = 30               # how many fused chunks the reranker sees
     # Final judge for rag retrieve: one reranker scores index AND graph chunks against the question on one scale.
-    #   off | semantic (Azure semantic ranker on the merged ids) | cohere (GB_RERANK_URL /rerank: Cohere, Foundry, vLLM)
-    retrieve_rerank: Literal["off", "semantic", "cohere"] = "off"
+    #   auto (cohere when GB_RERANK_URL + GB_RERANK_MODEL are set, else off) | off | semantic (Azure semantic ranker on
+    #   the merged ids) | cohere (GB_RERANK_URL: Cohere Rerank on Azure AI Foundry, Cohere API, or vLLM bge-reranker)
+    retrieve_rerank: Literal["auto", "off", "semantic", "cohere"] = "auto"
     retrieve_rerank_candidates: int = 50      # merged chunks sent to the reranker (semantic ranker max: 50 per index)
     # Entity search: db (Postgres full-text + BM25/vector/RRF in the app) or azure_search (a small Azure AI Search
     # index of graph entities; hybrid BM25 + vector + RRF run by the service). Needed at large scale.

@@ -529,6 +529,32 @@ found the better chunks"; `rag eval --retrieve --compare --file eval.jsonl` give
 vs fused vs fused + semantic vs fused + Cohere: recall, MRR, topic recall, latency). For internal documentation use a
 Cohere model deployed in your own tenant (Foundry), not the public Cohere API.
 
+**Cohere Rerank on Azure AI Foundry as the judge (recommended).** `GB_RETRIEVE_RERANK=auto` (default) uses Cohere as
+soon as a reranker is configured:
+1. Foundry portal → model catalog → **Cohere Rerank v3.5** → Deploy (serverless API) → copy the **Target URL** and **key**.
+   Pick a region your data-residency rules allow; the model is offered in a limited set of regions.
+2. Settings (Terraform: `rerank_url`, `rerank_model`, `rerank_api_key`; the key goes to Key Vault and reaches the apps
+   through the managed identity):
+   `GB_RERANK_URL=https://<deployment>.<region>.models.ai.azure.com` (GraphBuilder calls `/v2/rerank`),
+   `GB_RERANK_MODEL=cohere-rerank-v3.5`, `GB_RERANK_API_KEY` from Key Vault.
+3. Check: `rag retrieve -q "…" --rerank cohere` shows `rerank` scores; `rag eval --retrieve --compare` shows what it adds.
+
+If the reranker is unreachable the fused order is returned with a note, so retrieval keeps working.
+
+**Calling it from your retrieval service (API contract).** Your pipeline already sends query, product, version, top k and
+extra filters; the same fields work here (`query`/`question`, `top_k`/`k`):
+```json
+POST /api/rag/retrieve            (Entra token of the calling service; app role viewer)
+{"query": "how do I create a hole", "product": "Solid Edge", "version": "2027", "top_k": 8,
+ "filters": {"lang": "en", "access": ["public", "customer"], "application/any": ["Part"]},
+ "filter": "topic_type ne 'reference'",
+ "use_graph": true, "rerank": "cohere", "include_text": true}
+```
+`filters` become escaped OData clauses (a list matches any value; `field/any` for collection fields); `filter` is a raw
+OData expression for anything else and must be balanced. Both are ANDed with the product / version scope, so they can
+narrow but never widen what is searched. The same call works in every environment (dev, int, uat, preprod, prod):
+point the service at that environment's GraphBuilder URL.
+
 Each result: `rank`, `score`, `fused_score`, `rerank_score`, `reasons` (`index`, `graph`), `index`, `product`, `version`, `parent_id`, `chunk_ids`,
 `hit_chunk_ids`, `breadcrumb`, `title`, `url`, `text`, `facts`. The AI Search tab has a **Retrieval tester** for the same
 call. Measure it with `rag eval --retrieve --file eval.jsonl --k 8` (chunk and parent-topic recall / MRR, latency;

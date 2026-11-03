@@ -283,3 +283,59 @@ def test_azure_semantic_rerank_over_merged_ids(monkeypatch):
     assert judge["search"] == "*" and judge["queryType"] == "semantic" and judge["semanticConfiguration"] == "sem"
     assert "search.in(chunk_id, 'a_1|b_1', '|')" in judge["filter"] and "(access ne 'internal')" in judge["filter"]
     assert [x.parent_id for x in r.results] == ["p2", "p1"] and r.results[0].rerank_score == 3.4
+
+
+def test_foundry_rerank_endpoint_and_auto_judge(client, tmp_path, monkeypatch):
+    import graphbuilder.rag.rerank as rr
+
+    assert rr.rerank_endpoint("https://cohere-rr.eastus2.models.ai.azure.com") == \
+        "https://cohere-rr.eastus2.models.ai.azure.com/v2/rerank"                  # Foundry Target URL
+    assert rr.rerank_endpoint("https://api.cohere.com/v2/") == "https://api.cohere.com/v2/rerank"
+    assert rr.rerank_endpoint("http://vllm:8000/v1") == "http://vllm:8000/v1/rerank"
+    assert rr.rerank_endpoint("https://x/v2/rerank") == "https://x/v2/rerank"
+
+    cfg = _cfg(tmp_path)
+    req = RetrieveRequest(question="hole diameter", product="Solid Edge")       # rerank not given -> auto
+    assert retrieve(cfg, req).stats["rerank"] == "off"                          # nothing configured
+    monkeypatch.setattr(rr, "enabled", lambda: True)
+    monkeypatch.setattr(rr, "rerank", lambda q, docs, **kw: [(i, 1.0 - i / 100) for i in range(len(docs))])
+    r = retrieve(cfg, req)
+    assert r.stats["rerank"] == "cohere" and r.results[0].rerank_score is not None   # Cohere is the judge
+
+
+def test_api_contract_for_existing_pipeline(client, tmp_path, monkeypatch):
+    """The caller's own names (query, top_k) and extra filters; filters can never widen the scope."""
+    from graphbuilder.rag.retrieve import check_odata, odata_filters
+
+    assert odata_filters({"lang": "en"}) == ["lang eq 'en'"]
+    assert odata_filters({"access": ["public", "customer"]}) == ["search.in(access, 'public|customer', '|')"]
+    assert odata_filters({"application/any": ["Part"]}) == ["application/any(x: search.in(x, 'Part', '|'))"]
+    assert odata_filters({"released": True}) == ["released eq true"]
+    assert odata_filters({"title": "O'Brien"}) == ["title eq 'O''Brien'"]
+    with pytest.raises(RetrieveError):
+        odata_filters({"lang) or (true": "x"})
+    with pytest.raises(RetrieveError):
+        check_odata("lang eq 'en') or (version eq '2026'")         # would escape the AND with the scope
+
+    cfg = _cfg(tmp_path)
+    monkeypatch.setattr("graphbuilder.api_rag._cfg", lambda: cfg)
+    body = {"query": "hole", "product": "Solid Edge", "version": "2027", "top_k": 2, "use_graph": False,
+            "filters": {"title": "Extrude a profile"}}
+    r = client.post("/api/rag/retrieve", json=body).json()
+    assert [x["parent_id"] for x in r["results"]] == []              # 'hole' never appears in the extrude topic
+    body["query"], body["filters"] = "extrude material", {"title": ["Extrude a profile", "Nope"]}
+    r = client.post("/api/rag/retrieve", json=body).json()
+    assert [x["parent_id"] for x in r["results"]] == ["t-ext"]
+    bad = client.post("/api/rag/retrieve", json={**body, "filter": "a eq 'x') or (b eq 'y'"})
+    assert bad.status_code == 422
+
+
+def test_azure_extra_filters_are_anded_with_scope(monkeypatch):
+    monkeypatch.setenv("GB_AZURE_SEARCH_KEY", "k")
+    seen: list[dict] = []
+    client = httpx.Client(transport=httpx.MockTransport(_azure_handler(seen)))
+    retrieve(_azure_cfg(), RetrieveRequest(question="hole", use_graph=False, filters={"lang": "en"},
+                                           filter="topic_type ne 'reference'"), client=client)
+    f = seen[0]["filter"]
+    assert "(version eq '2027')" in f and "(lang eq 'en')" in f and "((topic_type ne 'reference'))" in f
+    assert f.count(" and ") >= 4 and seen[1]["filter"].count("(lang eq 'en')") == 1   # siblings keep the filters

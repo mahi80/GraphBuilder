@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -58,12 +58,62 @@ class Scope(BaseModel):
     candidates: list[str] = Field(default_factory=list)            # products to choose from when ambiguous
 
 
+FIELD_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)?$")
+
+
+def odata_filters(filters: dict[str, Any]) -> list[str]:
+    """{field: value | [values]} -> safe OData clauses (values escaped, field names checked).
+    A list matches any of its values; on a collection field use "field/any" as the key."""
+    out: list[str] = []
+    for field, val in filters.items():
+        if not FIELD_RE.match(field):
+            raise RetrieveError(f"invalid filter field '{field}'")
+        vals = val if isinstance(val, list) else [val]
+        if not vals:
+            continue
+        if any(not isinstance(v, (str, int, float, bool)) for v in vals):
+            raise RetrieveError(f"filter '{field}': values must be strings, numbers or booleans")
+        if field.endswith("/any"):
+            base = field[:-4]
+            strs = "|".join(str(v) for v in vals)
+            out.append(f"{base}/any(x: search.in(x, {_odata_str(strs)}, '|'))")
+        elif all(isinstance(v, str) for v in vals) and len(vals) > 1:
+            out.append(f"search.in({field}, {_odata_str('|'.join(vals))}, '|')")
+        else:
+            out.append(" or ".join(f"{field} eq {_odata_str(v) if isinstance(v, str) else str(v).lower()}"
+                                   for v in vals))
+    return out
+
+
+def check_odata(expr: str) -> str:
+    """A raw OData filter from a trusted caller: must be balanced so it cannot escape the AND with the scope."""
+    depth, quote = 0, False
+    for ch in expr:
+        if ch == "'":
+            quote = not quote
+        elif not quote and ch == "(":
+            depth += 1
+        elif not quote and ch == ")":
+            depth -= 1
+            if depth < 0:
+                break
+    if depth != 0 or quote:
+        raise RetrieveError("filter: unbalanced parentheses or quotes")
+    return expr
+
+
 class RetrieveRequest(BaseModel):
-    question: str = Field(min_length=1)
+    model_config = {"populate_by_name": True}
+
+    question: str = Field(min_length=1, validation_alias=AliasChoices("question", "query"))
     product: str | None = None
     version: str | None = None
     indexes: list[str] = Field(default_factory=list, description="explicit index names (skip scope detection)")
-    k: int = Field(8, ge=1, le=50, description="results (parent topics) to return")
+    filters: dict[str, Any] = Field(default_factory=dict, description='extra filters, e.g. {"lang": "en", '
+                                    '"access": ["public", "customer"], "application/any": ["Part"]}')
+    filter: str = Field("", description="extra raw OData filter (ANDed with scope; must be balanced)")
+    k: int = Field(8, ge=1, le=50, validation_alias=AliasChoices("k", "top_k"),
+                   description="results (parent topics) to return")
     k_index: int = Field(50, ge=1, le=100, description="hits per index from hybrid search")
     window: int = Field(1, ge=0, le=5, description="neighbour chunks kept around each hit")
     whole_topic_max: int = Field(4, ge=0, le=50, description="return the whole topic when it has <= N chunks")
@@ -71,9 +121,19 @@ class RetrieveRequest(BaseModel):
     max_targets: int = Field(3, ge=1, le=10)
     use_graph: bool = True
     include_text: bool = True
-    rerank: Literal["off", "semantic", "cohere"] | None = Field(
-        None, description="final judge over index + graph chunks; default GB_RETRIEVE_RERANK")
+    rerank: Literal["auto", "off", "semantic", "cohere"] | None = Field(
+        None, description="final judge over index + graph chunks; default GB_RETRIEVE_RERANK (auto: cohere if set)")
     rerank_candidates: int | None = Field(None, ge=1, le=200, description="default GB_RETRIEVE_RERANK_CANDIDATES")
+
+    @field_validator("filter")
+    @classmethod
+    def _balanced(cls, v: str) -> str:
+        if v:
+            try:
+                check_odata(v)
+            except RetrieveError as e:
+                raise ValueError(str(e)) from e
+        return v
 
 
 class Result(BaseModel):
@@ -208,12 +268,13 @@ class Index:
     """One target index: hybrid search, siblings of a parent, documents by id."""
 
     def __init__(self, cfg: SourcesFile, src: SourceDef, target: Target, client: httpx.Client | None = None,
-                 session: Session | None = None):
+                 session: Session | None = None, extra: list[str] | None = None, match=None):
         if src.opensearch_index:
             raise RetrieveError(f"{src.name}: retrieve supports Azure AI Search and JSONL sources")
         self.cfg, self.src, self.t, self.f = cfg, src, target, _fields(cfg, src)
         self.client, self.s = client, session
-        self.base = _scope_filters(cfg, src, target)
+        self.base = _scope_filters(cfg, src, target) + list(extra or [])
+        self.match = match                    # JSONL only: python check for the request's `filters`
 
     # Azure plumbing
     def _post(self, body: dict[str, Any]) -> list[dict[str, Any]]:
@@ -230,7 +291,7 @@ class Index:
         p = Path(self.src.jsonl)
         docs = _load_jsonl(str(p), p.stat().st_mtime)
         f, t = self.f, self.t
-        return [d for d in docs if not _skipped(d, self.cfg, self.src)
+        return [d for d in docs if not _skipped(d, self.cfg, self.src) and (self.match is None or self.match(d))
                 and (not f.product or not t.product or _str(d.get(f.product)) == t.product)
                 and (not f.version or not t.version or _str(d.get(f.version)) == t.version)]
 
@@ -326,7 +387,11 @@ def retrieve(cfg: SourcesFile, req: RetrieveRequest, *, session: Session | None 
         return RetrieveResponse(scope=scope, results=[], stats=stats)
 
     targets = [(t, cfg.get(t.index)) for t in scope.targets]
-    idx = {t.index: Index(cfg, src, t, client, session) for t, src in targets}
+    extra = odata_filters(req.filters) + ([f"({req.filter})"] if req.filter else [])
+    match = _matcher(req.filters) if req.filters else None
+    if req.filter and any(src.jsonl for _, src in targets):
+        stats["notes"].append("raw OData `filter` is ignored for JSONL sources (use `filters`)")
+    idx = {t.index: Index(cfg, src, t, client, session, extra, match) for t, src in targets}
     qvec = _qvec(llm, req.question, [src for _, src in targets], stats)
 
     # 2 hybrid search per index
@@ -406,6 +471,10 @@ def retrieve(cfg: SourcesFile, req: RetrieveRequest, *, session: Session | None 
 
     # 4b final judge: one reranker scores index and graph chunks against the question on one scale
     mode = req.rerank or st.retrieve_rerank
+    if mode == "auto":
+        from . import rerank as rr
+
+        mode = "cohere" if rr.enabled() else "off"
     rscore: dict[str, float] = {}
     stats["rerank"] = mode
     if mode != "off" and order:
@@ -561,3 +630,14 @@ def _compare(order, index_keys, graph_keys, rscore, chosen) -> dict[str, dict[st
         if vals:
             out[lab]["avg_rerank"] = round(sum(vals) / len(vals), 4)
     return out
+
+
+def _matcher(filters: dict[str, Any]):
+    def ok(d: dict[str, Any]) -> bool:
+        for field, val in filters.items():
+            vals = {str(v) for v in (val if isinstance(val, list) else [val])}
+            have = set(_values(d.get(field[:-4] if field.endswith("/any") else field)))
+            if not have & vals:
+                return False
+        return True
+    return ok

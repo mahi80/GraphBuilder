@@ -251,6 +251,9 @@ locals {
     GB_PUBLIC_URL             = var.public_url != "" ? var.public_url : "https://web.${azurerm_container_app_environment.this.default_domain}"
     GB_ENTITY_SEARCH          = var.ai_search_entity_index ? "azure_search" : ""
     GB_ENTITY_SEARCH_ENDPOINT = var.ai_search_entity_index && var.ai_search_service_id != "" ? "https://${element(split("/", var.ai_search_service_id), 8)}.search.windows.net" : ""
+    GB_RERANK_URL             = var.rerank_url
+    GB_RERANK_MODEL           = var.rerank_url != "" ? var.rerank_model : ""
+    GB_RETRIEVE_RERANK        = var.retrieve_rerank
     GB_REDACT_PII             = "true"
     GB_AUTO_APPROVE_THRESHOLD = var.auto_approve_threshold
     GB_INBOX_DIR              = "/data/inbox"
@@ -273,6 +276,7 @@ locals {
     var.azure_search_key != "" ? { "azure-search-key" = var.azure_search_key } : {},
     var.vllm_api_key != "" ? { "vllm-api-key" = var.vllm_api_key } : {},
     var.oidc_client_secret != "" ? { "oidc-client-secret" = var.oidc_client_secret } : {},
+    var.rerank_api_key != "" ? { "rerank-api-key" = var.rerank_api_key } : {},
   )
   secret_env = merge(
     { GB_DATABASE_URL = "database-url", GB_SECRET_KEY = "secret-key", GB_LOCAL_USERS = "local-users" },
@@ -284,6 +288,7 @@ locals {
     var.azure_search_key != "" ? { GB_AZURE_SEARCH_KEY = "azure-search-key" } : {},
     var.vllm_api_key != "" ? { GB_VLLM_API_KEY = "vllm-api-key" } : {},
     var.oidc_client_secret != "" ? { GB_OIDC_CLIENT_SECRET = "oidc-client-secret" } : {},
+    var.rerank_api_key != "" ? { GB_RERANK_API_KEY = "rerank-api-key" } : {},
   )
   secret_names = nonsensitive(toset(keys(local.secrets)))
 }
