@@ -525,6 +525,22 @@ It ends with a preview of the graph facts the metadata would create and exits no
 can gate a pipeline. Reading the index definition needs an admin key or *Search Service Contributor*; with a query key
 the paging check runs as a real query instead.
 
+**Profile before building.** `python -m graphbuilder.cli rag profile --all --csv profile.csv` (or
+`GET /api/rag/profile?workspace=polarion`) reads the true chunk count and a sample of each index (text and mapped
+fields, never vectors) and writes nothing:
+
+| Column | Tells you |
+|---|---|
+| chunks, chunks per topic, books / chapters | Real size and structure |
+| field fill rates | Which products have application / command metadata and which need `content:` (Polarion: empty) |
+| standards, markup, cross-references per chunk | How rich the text-based graph will be |
+| encoding issues | Chunks with broken UTF-8 (bullets as `â€¢`) |
+| shared text | Share of a version's chunks identical to another version of the product (deduplication) |
+| estimated nodes, edges, Cosmos RU and GB, sync hours | Sizing for Cosmos throughput and the build window (read rate is measured) |
+
+Problems are listed per index and the command exits non-zero if an index can't be read. JSON-list strings in
+metadata (`command_context: "[]"`, `'["Sketch", "Extrude"]'`) are parsed as lists, so `"[]"` counts as empty.
+
 **Batch build (per index; safe to stop and re-run)**
 ```bash
 python -m graphbuilder.cli rag list

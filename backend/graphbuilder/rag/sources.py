@@ -276,6 +276,15 @@ def _values(v: Any, split: str = "") -> list[str]:
     for x in items:
         if x is None:
             continue
+        sx = str(x).strip()
+        if sx.startswith("[") and sx.endswith("]"):     # a JSON list stored in a string, e.g. command_context "[]"
+            try:
+                got = json.loads(sx)
+            except ValueError:
+                got = None
+            if isinstance(got, list):
+                out += _values(got, split)
+                continue
         parts = str(x).split(split) if split else [str(x)]
         out += [p.strip() for p in parts if p.strip()]
     return list(dict.fromkeys(out))

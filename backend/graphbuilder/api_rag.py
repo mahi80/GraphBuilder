@@ -75,6 +75,26 @@ def rag_preflight(source: str, sample: int = Query(5, ge=1, le=50), s: Session =
     return preflight(cfg, src, sample=sample, ontology=onto)
 
 
+@router.get("/rag/profile")
+def rag_profile(source: str | None = None, workspace: str | None = None,
+                sample: int = Query(1000, ge=10, le=5000), _: Principal = Depends(require("editor"))):
+    """What is really in the indexes: chunk counts, field fill rates, structure, text entities, encoding problems,
+    shared text across versions, and the estimated graph (nodes, edges, Cosmos RU / GB, sync time). Reads only.
+    One source, one workspace (product line), or every enabled source."""
+    from .rag.profile import profile_many, summary
+
+    cfg = _cfg()
+    try:
+        targets = [cfg.get(source)] if source else [x for x in cfg.indexes if x.enabled and (
+            not workspace or x.ws == workspace)]
+    except KeyError as e:
+        raise HTTPException(404, str(e)) from e
+    if not targets:
+        raise HTTPException(404, f"no enabled sources for workspace '{workspace}'")
+    res = profile_many(cfg, targets, sample=sample)
+    return {"summary": summary(res), "indexes": [r.model_dump() for r in res]}
+
+
 class SyncIn(BaseModel):
     source: str | None = None            # None = every enabled source (one job each, so workers run them in parallel)
     workspace: str | None = None         # only the sources of this product line (= one Cosmos graph)

@@ -10,6 +10,7 @@
   python -m graphbuilder.cli status --ws loans [--watch]
   python -m graphbuilder.cli export --ws loans --format ttl -o graph.ttl
   python -m graphbuilder.cli rag preflight --all              # check every index against rag-sources.yaml (reads only)
+  python -m graphbuilder.cli rag profile --all --csv p.csv    # chunk counts, field fill, estimated graph size (reads only)
   python -m graphbuilder.cli export --ws tc --format okf --product Teamcenter --version 2412 -o tc-okf/   # or .zip
   python -m graphbuilder.cli rag list                                        # indexes in config/rag-sources.yaml
   python -m graphbuilder.cli rag sync --all [--extract]                      # stream every index -> its workspace
@@ -344,7 +345,7 @@ def cmd_rag(a) -> None:  # noqa: C901 - small dispatcher
                 from .db import Workspace
 
                 onto = onto_svc.get_active(s, src.ws)[1] if s.get(Workspace, src.ws) else None
-            r = preflight(cfg, src, sample=a.sample, ontology=onto)
+            r = preflight(cfg, src, sample=a.sample or 5, ontology=onto)
             results.append(r)
             if not a.json:
                 print(format_result(r) + "\n", flush=True)
@@ -355,6 +356,24 @@ def cmd_rag(a) -> None:  # noqa: C901 - small dispatcher
         print(f"{len(results)} index(es): {len(results) - bad - warn} ok, {warn} with warnings, {bad} failing",
               file=sys.stderr)
         sys.exit(1 if bad else 0)
+    if a.action == "profile":
+        from .rag.profile import format_table, profile_many, summary, to_csv
+
+        cfg = sources()
+        targets = [cfg.get(a.source)] if a.source else [x for x in cfg.indexes if x.enabled and (
+            not a.ws or x.ws == a.ws)]
+        if not targets:
+            sys.exit("no matching indexes in rag-sources.yaml")
+        res = profile_many(cfg, targets, sample=a.sample or 2000,
+                           progress=None if a.json else lambda r: print(f"profiled {r.source}", file=sys.stderr))
+        if a.csv:
+            Path(a.csv).write_text(to_csv(res))
+            print(f"wrote {a.csv}", file=sys.stderr)
+        if a.json:
+            print(json.dumps({"summary": summary(res), "indexes": [r.model_dump() for r in res]}, indent=1))
+        else:
+            print(format_table(res))
+        sys.exit(1 if any(r.error for r in res) else 0)
     if a.action == "sync":
         cfg = sources()
         kw = {"extract": a.extract, "limit": a.limit, "auto_approve_threshold": a.auto_approve}
@@ -630,14 +649,15 @@ def main(argv: list[str] | None = None) -> None:
 
     p = sub.add_parser("rag", help="existing RAG indexes (Azure AI Search / OpenSearch) -> graph; graph context")
     p.add_argument("action", choices=["list", "preflight", "sync", "estimate", "extract", "context", "index-entities",
-                                      "cosmos-check", "eval", "retrieve"])
+                                      "cosmos-check", "eval", "retrieve", "profile"])
     p.add_argument("--no-graph", action="store_true", help="retrieve/eval: index hits only (no graph fusion)")
     p.add_argument("--retrieve", action="store_true", help="eval: score the full retrieval path (rag retrieve)")
     p.add_argument("--rerank", choices=["auto", "off", "semantic", "cohere"],
                    help="retrieve/eval: final judge (default GB_RETRIEVE_RERANK=auto: Cohere when configured)")
     p.add_argument("--compare", action="store_true", help="eval --retrieve: index only vs fused vs fused + rerankers")
-    p.add_argument("--sample", type=int, default=5, help="preflight: documents to read per index")
-    p.add_argument("--json", action="store_true", help="preflight: machine-readable output")
+    p.add_argument("--sample", type=int, help="documents to read per index (preflight 5, profile 2000)")
+    p.add_argument("--json", action="store_true", help="preflight/profile: machine-readable output")
+    p.add_argument("--csv", help="profile: also write one row per index to this CSV file")
     p.add_argument("--file")
     p.add_argument("--k", type=int, default=8)
     p.add_argument("source", nargs="?")
