@@ -31,7 +31,7 @@ pasted as is; replace only the `<placeholders>`.
 | 3 | A **Microsoft Foundry** (or Azure OpenAI) resource with a chat model **deployment** | Foundry portal → your project → *Models + endpoints*. Note the deployment name |
 | 4 | Your **Azure AI Search** service (the one holding your RAG indexes) | Portal → AI Search → your service → *Properties* → Resource ID |
 | 5 | AI Search allows Entra ID access | AI Search → *Settings → Keys* → API access control = **Role-based access control** or **Both** |
-| 6 | The list of graphs you want (recommended: **one per product**, e.g. `teamcenter`, `nx`, `polarion`) | Decide with the product owners |
+| 6 | The list of graphs you want (recommended: **one per product**, e.g. `plm`, `cad`, `alm`) | Decide with the product owners |
 | 7 | (For SSO) someone who can create an **App registration** in Entra ID | Entra admin center → App registrations → *New registration* is enabled for you |
 | 8 | Quota for Container Apps and PostgreSQL in your region (Cosmos DB has no quota step) | Portal → Subscriptions → *Usage + quotas* |
 
@@ -79,7 +79,7 @@ foundry_role        = "Azure AI User"          # "Cognitive Services OpenAI User
 
 # ── Graph store: Azure Cosmos DB for Apache Gremlin, one graph per product ──
 graph_store            = "cosmos"
-cosmos_graphs          = ["teamcenter", "nx", "polarion"]
+cosmos_graphs          = ["plm", "cad", "alm"]
 cosmos_throughput_mode = "shared"   # graphs share the database RU/s (max 25 graphs per database); or "per_graph"
 cosmos_max_throughput  = 10000      # autoscale ceiling; raise for the first bulk load, lower afterwards
 
@@ -154,7 +154,7 @@ Open the URL and sign in as `admin`. Then check:
 |---|---|---|
 | API and graph store | `<url>/api/health` | `"status":"ok"`, `"graph_backend":"cosmos"` |
 | Models | **Ingest** page, LLM box | `foundry` and your deployment name |
-| Cosmos read/write | Cloud Shell: `az containerapp exec -g <rg> -n api --command "python -m graphbuilder.cli rag cosmos-check --ws teamcenter"` | every line `ok`, then `graph store works` |
+| Cosmos read/write | Cloud Shell: `az containerapp exec -g <rg> -n api --command "python -m graphbuilder.cli rag cosmos-check --ws plm"` | every line `ok`, then `graph store works` |
 
 `<rg>` is in `terraform -chdir=infra/azure output resource_group`.
 
@@ -203,7 +203,7 @@ az storage file upload --account-name $SA --share-name inbox --source rag-source
 ```
 (or Portal → storage account → File shares → inbox → Upload). **Changes are picked up immediately**, with no restart.
 
-**6.4 Create the workspaces** (one per graph) in the app: home page → *New workspace*, ids `teamcenter`, `nx`, …. The
+**6.4 Create the workspaces** (one per graph) in the app: home page → *New workspace*, ids `plm`, `cad`, …. The
 first one also needs the ontology (see the main README, *Ontology*), and the others can copy it (`ontology_from:` in
 the YAML).
 
@@ -216,13 +216,13 @@ prefix each with `az containerapp exec -g <rg> -n api --command "…"`.
 
 | Step | AI Search tab | Command | What to expect |
 |---|---|---|---|
-| Pilot import | Step 2: *Sync* on one index | `python -m graphbuilder.cli rag sync tc-2412-docs --limit 2000` | "2000 chunks read · N new" |
-| Size & cost | Step 3 numbers | `python -m graphbuilder.cli rag estimate --ws teamcenter --workers 4` | chunks, dedup %, tokens, hours |
-| Pilot extraction | Step 3: *Pilot: 200 chunks* | `python -m graphbuilder.cli rag extract --ws teamcenter --max-chunks 200` | facts appear in **Review** |
+| Pilot import | Step 2: *Sync* on one index | `python -m graphbuilder.cli rag sync plm-4-2-docs --limit 2000` | "2000 chunks read · N new" |
+| Size & cost | Step 3 numbers | `python -m graphbuilder.cli rag estimate --ws plm --workers 4` | chunks, dedup %, tokens, hours |
+| Pilot extraction | Step 3: *Pilot: 200 chunks* | `python -m graphbuilder.cli rag extract --ws plm --max-chunks 200` | facts appear in **Review** |
 | Check quality | **Review** tab | approve / fix a sample; set an auto-approve threshold you trust | |
 | Full import | Step 2: *Sync all* | `python -m graphbuilder.cli rag sync --all` | no LLM cost, minutes per index |
-| Full extraction | Step 3: *Extract latest versions* | `python -m graphbuilder.cli rag extract --ws teamcenter --latest --auto-approve 0.9` | runs on the workers |
-| Large-scale entity search | Step 4: *Push entities to AI Search* (when `GB_ENTITY_SEARCH=azure_search`) | `python -m graphbuilder.cli rag index-entities --ws teamcenter` | entities pushed to `gb-entities` |
+| Full extraction | Step 3: *Extract latest versions* | `python -m graphbuilder.cli rag extract --ws plm --latest --auto-approve 0.9` | runs on the workers |
+| Large-scale entity search | Step 4: *Push entities to AI Search* (when `GB_ENTITY_SEARCH=azure_search`) | `python -m graphbuilder.cli rag index-entities --ws plm` | entities pushed to `gb-entities` |
 
 **Going faster:** raise `worker_replicas` (and `GB_EXTRACT_CONCURRENCY`) in `terraform.tfvars` and re-run
 `./deploy/azure.sh`. Watch for HTTP 429 in the Foundry metrics (model quota) and in Cosmos DB → *Metrics* →
@@ -248,9 +248,9 @@ Your chatbot backend calls `POST <url>/api/workspaces/<workspace>/graph/context`
 from azure.identity import DefaultAzureCredential
 import httpx
 token = DefaultAzureCredential().get_token("api://<client-id>/.default").token
-ctx = httpx.post(f"{GB_URL}/api/workspaces/teamcenter/graph/context", headers={"Authorization": f"Bearer {token}"},
-                 json={"question": q, "chunk_ids": [f"tc-2412-docs:{h['chunk_id']}" for h in hits],
-                       "product": "Teamcenter", "version": "2412"}).json()
+ctx = httpx.post(f"{GB_URL}/api/workspaces/plm/graph/context", headers={"Authorization": f"Bearer {token}"},
+                 json={"question": q, "chunk_ids": [f"plm-4-2-docs:{h['chunk_id']}" for h in hits],
+                       "product": "Acme PLM", "version": "4.2"}).json()
 ```
 Response fields are explained in the main README (section *Connect an existing RAG chatbot*).
 

@@ -92,7 +92,7 @@
  {
   "img": "r5_build",
   "cap": "Build: chunk \u2192 ontology \u2192 checked facts \u2192 Cosmos graph",
-  "vo": "Here is the build, for one example chunk from the twenty-four twelve index. GraphBuilder stores its text once, extracts facts using the product ontology, checks every quote against the chunk, and after review writes them into the Teamcenter graph in Cosmos DB, with your chunk id attached."
+  "vo": "Here is the build, for one example chunk from the four point two index. GraphBuilder stores its text once, extracts facts using the product ontology, checks every quote against the chunk, and after review writes them into the Acme PLM graph in Cosmos DB, with your chunk id attached."
  },
  {
   "img": "r1_aisearch",
@@ -127,12 +127,12 @@
  {
   "img": "r6_query_a",
   "cap": "Query: same question to your Azure index and to the graph",
-  "vo": "Now a question: how do I load IGX graphics for NX in Teamcenter? The same question goes to your Azure index, which finds matching chunks with BM25 and your own vectors, and to entity search, which finds Load IGX graphics, NX and Teamcenter in the graph."
+  "vo": "Now a question: how do I load 3D graphics for Acme CAD in Acme PLM? The same question goes to your Azure index, which finds matching chunks with BM25 and your own vectors, and to entity search, which finds Load 3D graphics, Acme CAD and Acme PLM in the graph."
  },
  {
   "img": "r6_query_b",
   "cap": "Graph adds the prerequisites \u00b7 both lists fused",
-  "vo": "From those entities, the graph walk finds what vector search misses: configure the NX integration first, and set the IGX preference. Index hits and graph chunks are fused, so chunks found by both rank first. The chatbot gets verified facts and the best chunk ids."
+  "vo": "From those entities, the graph walk finds what vector search misses: configure the Acme CAD integration first, and set the 3D graphics preference. Index hits and graph chunks are fused, so chunks found by both rank first. The chatbot gets verified facts and the best chunk ids."
  },
  {
   "img": "r4_context",

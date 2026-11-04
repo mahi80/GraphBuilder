@@ -22,7 +22,7 @@
 | 1:17 | Ask |
 | 1:25 | Outro |
 
-The reel uses a sample Teamcenter index (techdocs schema), a sample preferences database and scripted model output; the
+The reel uses a sample Acme PLM index, a sample preferences database and scripted model output; the
 content is illustrative, not real product documentation.
 
 ## Full walkthrough chapters
@@ -35,7 +35,7 @@ content is illustrative, not real product documentation.
 | 2:03 | Existing RAG indexes (Azure AI Search) → product graphs in Cosmos DB |
 | 3:01 | AI Search tab: live sync, size & cost, build |
 | 3:32 | Index metadata → graph, no LLM (application, command, topic) |
-| 4:13 | Worked example: build and query "load IGX graphics for NX" |
+| 4:13 | Worked example: build and query "load 3D graphics for Acme CAD" |
 | 4:59 | Chatbot context: verified facts + fused chunks |
 | 5:11 | OKF bundle export |
 | 5:35 | Graph: explore, class overview, 50k-node large view |

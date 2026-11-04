@@ -179,7 +179,7 @@ index.md                      okf_version: "0.2"
 log.md                        review history (audit trail), newest first
 ontology/classes/Part.md      type: Ontology Class   — parent, schema table, allowed relations, entity count
 ontology/relations/usedBy.md  type: Ontology Relation — domain, range, inverse
-entities/Part/igx-loader.md   type: Part — properties, relations, evidence quotes with footnotes
+entities/Part/graphics-loader.md   type: Part — properties, relations, evidence quotes with footnotes
 ```
 
 - **Typed relations.** OKF links carry no type, so each entity also lists
@@ -192,8 +192,8 @@ entities/Part/igx-loader.md   type: Part — properties, relations, evidence quo
 
 ```bash
 # UI: Ontology → Export → OKF bundle: pick a product / version (or all), check the summary, Download .zip
-curl -o tc-2412-okf.zip "$GB/api/workspaces/tc/export/okf?product=Teamcenter&version=2412"
-python -m graphbuilder.cli export --ws tc --format okf --product Teamcenter --version 2412 -o tc-okf/   # or -o x.zip
+curl -o plm-4-2-okf.zip "$GB/api/workspaces/plm/export/okf?product=Acme%20PLM&version=4.2"
+python -m graphbuilder.cli export --ws plm --format okf --product "Acme PLM" --version 4.2 -o plm-okf/   # or -o x.zip
 ```
 
 The CLI checks the bundle against OKF §11 conformance (every page has a `type`) and reports any `/link` that doesn't resolve.
@@ -319,14 +319,14 @@ Ways to speed it up:
 
 ---
 
-### DITA documentation (e.g. Siemens Teamcenter, NX, Capital, Polarion)
+### DITA documentation (structured product documentation)
 
 Upload a **.zip** of a documentation set on the Ingest tab, or drop the folder into `data/inbox/` and use Bulk auto-build or the CLI.
 
 | DITA feature | How GraphBuilder uses it |
 |---|---|
 | ditamap / bookmap (incl. sub-maps) | Each **top-level map becomes one document**; topics referenced by a map aren't ingested twice |
-| Topic hierarchy | Every topic starts with a breadcrumb, e.g. `[Teamcenter Administration > Workflows > Creating a workflow template]  (task)`, so facts keep their place in the docs |
+| Topic hierarchy | Every topic starts with a breadcrumb, e.g. `[Acme PLM Administration > Workflows > Creating a workflow template]  (task)`, so facts keep their place in the docs |
 | `conref`, `conkeyref`, `keyref` / `keydef` | Reused content and product-name keys are resolved |
 | `<task>` | Steps are numbered (`Step 2: Choose File > New Root Template.`) |
 | `<reference>` tables (`simpletable`, `table`, `properties`) | Rendered row by row (`EPM-set-status \| Action handler \| Applies a release status`) |
@@ -342,7 +342,7 @@ GB_LLM_PROVIDER=ollama
 GB_LLM_MODEL_ROUTES=schema=foundry:gpt-ontology-prod,nlquery=foundry:gpt-ontology-prod,extract=ollama:qwen2.5:14b,chat=ollama:mistral:latest
 ```
 ```bash
-python -m graphbuilder.cli autobuild data/inbox/teamcenter-docs --ws tc-2412 --library iof-core --rounds 15 --auto-approve 0.9
+python -m graphbuilder.cli autobuild data/inbox/plm-docs --ws plm-4-2 --library iof-core --rounds 15 --auto-approve 0.9
 ```
 Check with your security team before sending internal documentation to an external model API. Foundry, Bedrock or local models keep the data inside your tenant.
 
@@ -426,7 +426,7 @@ Already have a RAG chatbot over chunked docs, with `chunk_id`, `parent_id`, URL,
         ◀── verified facts [F1..] (+ products/versions each applies to) · related chunk ids · prompt block
 ```
 
-**How a question is answered** (e.g. *"How do I load IGX graphics for NX in Teamcenter?"*)
+**How a question is answered** (e.g. *"How do I load 3D graphics for Acme CAD in Acme PLM?"*)
 
 | Step | What happens |
 |---|---|
@@ -478,7 +478,7 @@ The AI Search tab shows the mapping per index (step 1) and the metadata facts ad
 
 **Titles first, text as fallback.** Users name things the way the documentation titles them, so `book_title`,
 `chapter_title` and `title` become `Book` → `Chapter` → topic nodes (`scope: book_id` keeps "Installation" in two
-books apart). Where the metadata fields are empty (Polarion, for example), `content:` adds entities from the chunk
+books apart). Where the metadata fields are empty (some indexes, for example), `content:` adds entities from the chunk
 text without an LLM:
 
 ```yaml
@@ -526,13 +526,13 @@ can gate a pipeline. Reading the index definition needs an admin key or *Search 
 the paging check runs as a real query instead.
 
 **Profile before building.** `python -m graphbuilder.cli rag profile --all --csv profile.csv` (or
-`GET /api/rag/profile?workspace=polarion`) reads the true chunk count and a sample of each index (text and mapped
+`GET /api/rag/profile?workspace=alm`) reads the true chunk count and a sample of each index (text and mapped
 fields, never vectors) and writes nothing:
 
 | Column | Tells you |
 |---|---|
 | chunks, chunks per topic, books / chapters | Real size and structure |
-| field fill rates | Which products have application / command metadata and which need `content:` (Polarion: empty) |
+| field fill rates | Which products have application / command metadata and which need `content:` (some indexes: empty) |
 | standards, markup, cross-references per chunk | How rich the text-based graph will be |
 | encoding issues | Chunks with broken UTF-8 (bullets as `â€¢`) |
 | shared text | Share of a version's chunks identical to another version of the product (deduplication) |
@@ -544,27 +544,22 @@ metadata (`command_context: "[]"`, `'["Sketch", "Extrude"]'`) are parsed as list
 **Batch build (per index; safe to stop and re-run)**
 ```bash
 python -m graphbuilder.cli rag list
-python -m graphbuilder.cli rag sync tc-2412-docs --limit 2000      # pilot: first 2,000 chunks
-python -m graphbuilder.cli rag estimate --ws teamcenter --workers 8 # real chunks, dedup saving, tokens, hours
-python -m graphbuilder.cli rag extract --ws teamcenter --latest --max-chunks 2000 --auto-approve 0.9
-python -m graphbuilder.cli status --ws teamcenter                   # review backlog, ETA
-python -m graphbuilder.cli rag sync --all                           # then everything (no LLM calls)
-python -m graphbuilder.cli rag extract --ws teamcenter --latest     # latest version first; older ones add only changed text
-python -m graphbuilder.cli rebuild-graph --ws teamcenter            # (re)write approved facts to Cosmos in parallel
-python -m graphbuilder.cli rag index-entities --ws teamcenter       # entity index -> Azure AI Search (large scale)
+python -m graphbuilder.cli rag sync plm-4-2-docs --limit 2000        # pilot: first 2,000 chunks
+python -m graphbuilder.cli rag estimate --ws plm --workers 8         # real chunks, dedup saving, tokens, hours
+python -m graphbuilder.cli rag extract --ws plm --latest --max-chunks 2000 --auto-approve 0.9
+python -m graphbuilder.cli status --ws plm                           # review backlog, ETA
+python -m graphbuilder.cli rag sync --all                            # then everything (no LLM calls)
+python -m graphbuilder.cli rag extract --ws plm --latest             # latest version first; older ones add only changed text
+python -m graphbuilder.cli rebuild-graph --ws plm                    # (re)write approved facts to Cosmos in parallel
+python -m graphbuilder.cli rag index-entities --ws plm               # entity index -> Azure AI Search (large scale)
 ```
 Workers do the extraction: `docker compose up -d --scale worker=8` (or more Container Apps worker replicas). Every step is resumable: synced chunks are skipped unless their text changed, extracted chunks are recorded, and re-running a job continues where it stopped.
-
-**Implementation plan for 50+ techdocs indexes** (Cosmos layout, managed identity and Key Vault, build and validation,
-retrieval flow with Cohere on Azure AI Foundry, rollout across dev / int / uat / preprod / prod; v1.2 adds findings
-from the live Polarion 2612 index, the titles-first graph, sizing for 10 GB+ indexes and Azure infrastructure):
-[docs/plan/GraphBuilder_Siemens_PLM_Implementation_Plan_v1.2.docx](docs/plan/GraphBuilder_Siemens_PLM_Implementation_Plan_v1.2.docx).
 
 **Retrieval only (no generation).** One call returns the chunks that best match a question, from the right
 product / version index and the graph, grouped by parent topic. No LLM writes anything:
 ```bash
-python -m graphbuilder.cli rag retrieve -q "how do I create a hole in Solid Edge 2027" --k 8
-curl -X POST $GB/api/rag/retrieve -d '{"question": "how do I create a hole", "product": "Solid Edge"}'
+python -m graphbuilder.cli rag retrieve -q "how do I create a hole in Acme MCAD 2027" --k 8
+curl -X POST $GB/api/rag/retrieve -d '{"question": "how do I create a hole", "product": "Acme MCAD"}'
 ```
 | Step | What happens |
 |---|---|
@@ -598,7 +593,7 @@ If the reranker is unreachable the fused order is returned with a note, so retri
 extra filters; the same fields work here (`query`/`question`, `top_k`/`k`):
 ```json
 POST /api/rag/retrieve            (Entra token of the calling service; app role viewer)
-{"query": "how do I create a hole", "product": "Solid Edge", "version": "2027", "top_k": 8,
+{"query": "how do I create a hole", "product": "Acme MCAD", "version": "2027", "top_k": 8,
  "filters": {"lang": "en", "access": ["public", "customer"], "application/any": ["Part"]},
  "filter": "topic_type ne 'reference'",
  "use_graph": true, "rerank": "cohere", "include_text": true}
@@ -618,22 +613,22 @@ call. Measure it with `rag eval --retrieve --file eval.jsonl --k 8` (chunk and p
 import httpx
 gb = httpx.Client(base_url="https://graphbuilder.internal/api", headers={"Authorization": f"Bearer {token}"})
 
-hits = my_search(question, product="Teamcenter", version="2412")          # your existing retrieval
-ctx = gb.post("/workspaces/teamcenter/graph/context", json={
-    "question": question, "chunk_ids": [f"tc-2412-docs:{h.id}" for h in hits],
-    "product": "Teamcenter", "version": "2412"}).json()
+hits = my_search(question, product="Acme PLM", version="4.2")           # your existing retrieval
+ctx = gb.post("/workspaces/plm/graph/context", json={
+    "question": question, "chunk_ids": [f"plm-4-2-docs:{h.id}" for h in hits],
+    "product": "Acme PLM", "version": "4.2"}).json()
 extra = fetch_chunks_by_id([c["chunk_id"] for c in ctx["chunks"]])       # graph found these too
 prompt = f"{ctx['prompt']}\n\nDocumentation:\n{render(hits + extra)}\n\nQuestion: {question}"
 ```
 **Tuning the chunk ranking.** Index hits and graph-supporting chunks are fused with weighted RRF (`GB_FUSION_INDEX_WEIGHT`, `GB_FUSION_GRAPH_WEIGHT`, or `index_weight` / `graph_weight` per request). Optionally a cross-encoder reranks the fused top 30: set `GB_RERANK_URL` + `GB_RERANK_MODEL` to any `/rerank` endpoint (vLLM serving e.g. `BAAI/bge-reranker-v2-m3` on your GPUs, Cohere, or a rerank model in Microsoft Foundry); if it is down, the fused order is used. Measure instead of guessing: put 100–200 real questions with the chunks a correct answer needs in a JSONL file and run
 ```bash
-python -m graphbuilder.cli rag eval --ws teamcenter --file eval.jsonl --k 8
+python -m graphbuilder.cli rag eval --ws plm --file eval.jsonl --k 8
 # mode            recall@k     MRR   nDCG@k
 # index / graph / fused / fused+rerank / fused g=0.3 … g=2.0      <- best
 ```
 then set `GB_FUSION_GRAPH_WEIGHT` to the best value (`POST /api/workspaces/{ws}/rag/eval` does the same).
 
-Cross-product questions (NX ↔ Teamcenter): `POST /api/rag/context {"workspaces": ["nx", "teamcenter"], "question": ...}` fans out over both graphs and merges the results.
+Cross-product questions (Acme CAD ↔ Acme PLM): `POST /api/rag/context {"workspaces": ["cad", "plm"], "question": ...}` fans out over both graphs and merges the results.
 
 **Sizing a big build (e.g. 50 indexes × 10 GB)**
 
@@ -646,17 +641,17 @@ Cross-product questions (NX ↔ Teamcenter): `POST /api/rag/context {"workspaces
 | Workers | Extraction scales linearly with workers × GPU throughput |
 | Cosmos RU/s | Raise autoscale RU/s for the initial graph load, lower it afterwards |
 
-**Many products (e.g. 100+ indexes across Teamcenter, NX, Capital, Polarion, Designcenter).** Don't build one graph or
+**Many products (e.g. 100+ indexes across Acme PLM, Acme CAD, Acme EW, Acme ALM, Acme Design).** Don't build one graph or
 one ontology per index. Group by product line and treat version as a filter:
 
 | Decision | Recommendation |
 |---|---|
 | Graphs | One workspace (one Cosmos graph) **per product line**, all its versions inside; about 5–10 graphs, not 100. Dedup and version filters work across versions |
 | Index → graph | One `rag-sources.yaml` entry per index with its `product`, `version` and `workspace` |
-| Ontology | One shared **core PLM ontology** (Product, Version, Task, Feature, Preference, Component, Client, ErrorMessage, Role, API …) plus a small extension per product (Teamcenter: BusinessObject, Workflow; NX: Command, Part; Capital: Harness, Wire, Connector; Polarion: WorkItem, Requirement, TestCase) |
+| Ontology | One shared **core PLM ontology** (Product, Version, Task, Feature, Preference, Component, Client, ErrorMessage, Role, API …) plus a small extension per product (Acme PLM: BusinessObject, Workflow; Acme CAD: Command, Part; Acme EW: Harness, Wire, Connector; Acme ALM: WorkItem, Requirement, TestCase) |
 | Building it | Sample ~200 chunks per product across its top breadcrumb sections → **Learn from documents** proposes classes and relations → review and merge into the core → pilot extraction → lock the version |
-| Cross-product links | Integrations (NX ↔ Teamcenter, Polarion ↔ Teamcenter …) in a small `plm-master` graph; questions that span products use the fan-out endpoint (`/api/rag/context` with several workspaces) |
-| Rollout | Start with the two most connected products (e.g. Teamcenter and NX), latest versions first; add the others one at a time |
+| Cross-product links | Integrations (Acme CAD ↔ Acme PLM, Acme ALM ↔ Acme PLM …) in a small `plm-master` graph; questions that span products use the fan-out endpoint (`/api/rag/context` with several workspaces) |
+| Rollout | Start with the two most connected products (e.g. Acme PLM and Acme CAD), latest versions first; add the others one at a time |
 
 **Bulk writes.** Metadata facts are approved in batches (`approve_batch`): same validation, provenance, entity index and
 audit as one-by-one approval, but one parallel graph write per import batch (`GB_COSMOS_CONCURRENCY` requests at a time,
@@ -685,7 +680,7 @@ parameterized, read-only, workspace-scoped traversals (no injection, no writes):
 |---|---|
 | Best chunks for a question (index + graph, judged) | `POST /api/rag/retrieve` |
 | Verified facts + supporting chunks for a question or chunk ids | `POST /api/workspaces/{ws}/graph/context` (`/api/rag/context` for several product lines) |
-| Find entities by name | `GET /api/workspaces/{ws}/graph/search?q=IGX` |
+| Find entities by name | `GET /api/workspaces/{ws}/graph/search?q=graphics` |
 | One entity / its neighbourhood | `GET …/graph/nodes/{id}`, `GET …/graph/neighborhood?ids=…&depth=2` |
 | Structured traversal | `POST /api/workspaces/{ws}/query/plan`, e.g. commands available in an application: `{"start_class": "Application", "start_names": ["Rich Client"], "hops": [{"relation": "availableIn", "direction": "in", "target_class": "Command"}]}` |
 | Question in plain language → traversal | `POST /api/workspaces/{ws}/query` (the LLM writes a plan that is validated against the ontology, never raw Gremlin) |
@@ -882,7 +877,7 @@ setting (`graph_store = "cosmos"`) plus `rebuild-graph`.
                                           PostgreSQL · Gremlin Server · Key Vault · Storage · ACR (new)
 ```
 
-**POC scope (about 2 weeks):** 2 indexes (Polarion 2612 and one NX version), 30–50 real user questions, compare
+**POC scope (about 2 weeks):** 2 indexes (Acme ALM 5.2 and one Acme CAD version), 30–50 real user questions, compare
 Azure alone vs Azure + graph with the Cohere judge.
 
 **What is needed**
@@ -1060,7 +1055,7 @@ tests run against **Azurite** when `AZURITE_CONNECTION_STRING` is set or `azurit
 | Search at scale | Done for Azure (`GB_ENTITY_SEARCH=azure_search`); an OpenSearch entity backend for AWS is next |
 | Cosmos DB Gremlin | Adapter tested against a fake that speaks Cosmos' JSON shape; run `rag cosmos-check` against your account before the first big load |
 | Scanned PDFs | Add OCR (Textract / Tesseract) |
-| PLM ontologies | Starter core PLM ontology + per-product extensions; importers for the Teamcenter BMIDE data model and OSLC (Polarion) |
+| PLM ontologies | Starter core PLM ontology + per-product extensions; importers for the PLM data model and OSLC |
 | Docs hierarchy in the graph | Composite keys for metadata entities, so Chapter (book + chapter) and Release (product + version) become nodes |
 | Keyless Cosmos / PostgreSQL | Entra token auth for Cosmos Gremlin (after a driver spike) and PostgreSQL, removing the last two secrets |
 | Retrieval at scale | Per-index embedding model in the catalog (if indexes use different models); RU per element in job stats; Terraform private networking (private endpoints, DNS, internal Container Apps) |
