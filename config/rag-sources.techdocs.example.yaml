@@ -48,7 +48,7 @@ metadata:
     - {from: topic, relation: inEnvironment, to: taskEnvironment}
     - {from: topic, relation: inChapter, to: chapter_title}
     - {from: chapter_title, relation: inBook, to: book_title}
-  # Entities from the text, for indexes whose metadata fields are empty (e.g. Polarion): standards (21 CFR Part 11,
+  # Entities from the text, for indexes whose metadata fields are empty (e.g. some indexes): standards (21 CFR Part 11,
   # ISO 26262), DITA markup left in the chunk (<menucascade>, <keyword>, <uicontrol>), and cross-reference link
   # text resolved to the topic with that title (Topic refersTo Topic). No LLM; generic UI words are ignored.
   content:
@@ -60,7 +60,7 @@ metadata:
   review: false                        # true: metadata facts wait in the review queue instead
 
 # Retrieval (rag retrieve / POST /api/rag/retrieve)
-aliases: {Teamcenter: [TC], Solid Edge: [SE]}   # other names users type for a product
+aliases: {Acme PLM: [PLM], Acme MCAD: [MCAD]}   # other names users type for a product
 query_filter: "access ne 'internal'"             # added to every retrieval query (match your access field)
 # Graph seeds from the question: titles first; content terms only when titles match fewer than k entities
 seed_tiers:
@@ -73,25 +73,25 @@ ontology_from: plm-master              # optional: shared core PLM ontology; the
 # Index names carry a build timestamp (techdocs_<product_id>_<release_id>_index_<yyyymmdd_hhmmss>): point
 # `index` at an index alias (Azure AI Search aliases resolve for queries) so a rebuild needs no config change.
 indexes:
-  - index: techdocs-polarion-2612      # alias -> techdocs_230235217_pl20260609990343258_index_<timestamp>
-    product: Polarion
-    version: "2612"
-    workspace: polarion
+  - index: techdocs-acme-alm-5-2      # alias -> techdocs_230235217_acme_alm_20260609_index_<timestamp>
+    product: Acme ALM
+    version: "5.2"
+    workspace: alm
     vector_field: embedding
     semantic_config: default
-  - index: techdocs_designcenter_solid_edge_2027_index
-    product: Solid Edge
+  - index: techdocs_acme_mcad_2027_index
+    product: Acme MCAD
     version: "2027"
-    workspace: solid-edge
+    workspace: mcad
     vector_field: embedding            # reuse the index's own vectors for hybrid search at query time
     semantic_config: default           # the index's semantic ranker configuration (optional)
-  # - index: techdocs_designcenter_solid_edge_2026_index
-  #   product: Solid Edge
+  # - index: techdocs_acme_mcad_2026_index
+  #   product: Acme MCAD
   #   version: "2026"
-  #   workspace: solid-edge
+  #   workspace: mcad
   #   vector_field: embedding
-  # - index: techdocs_teamcenter_teamcenter_2412_index
-  #   product: Teamcenter
-  #   version: "2412"
-  #   workspace: teamcenter
+  # - index: techdocs_acme_plm_4_2_index
+  #   product: Acme PLM
+  #   version: "4.2"
+  #   workspace: plm
   #   vector_field: embedding

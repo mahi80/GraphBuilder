@@ -31,30 +31,30 @@ ontology_from: plm-master              # copy the reviewed PLM ontology from thi
 # workspace = graph. Put all versions of a product in ONE workspace (dedup across versions, filter by version),
 # or give every index its own workspace/graph. With Cosmos DB, each workspace maps to one graph container.
 indexes:
-  - index: tc-2406-docs
-    product: Teamcenter
-    version: "2406"
-    workspace: teamcenter
+  - index: plm-4-0-docs
+    product: Acme PLM
+    version: "4.0"
+    workspace: plm
     vector_field: contentVector        # reuse the index's own embeddings at query time (hybrid search)
     semantic_config: default           # optional: Azure semantic ranker
-  - index: tc-2412-docs
-    product: Teamcenter
-    version: "2412"
-    workspace: teamcenter
+  - index: plm-4-2-docs
+    product: Acme PLM
+    version: "4.2"
+    workspace: plm
     vector_field: contentVector
     vectorizer: true                   # index has an integrated vectorizer: the service embeds the query text
-  - index: nx-2406-docs
-    product: NX
-    version: "2406"
-    workspace: nx
+  - index: cad-4-0-docs
+    product: Acme CAD
+    version: "4.0"
+    workspace: cad
     filter: "language eq 'en'"
-  - opensearch_index: polarion-2410-chunks
-    product: Polarion
-    version: "2410"
-    workspace: polarion
+  - opensearch_index: alm-4-0-chunks
+    product: Acme ALM
+    version: "4.0"
+    workspace: alm
     vector_field: embedding            # knn_vector field
     fields: {id: chunk_id, text: text, parent: doc_id, url: source_url, title: title, breadcrumb: path}
-  # - jsonl: /data/inbox/exports/capital-2025.jsonl   # any other vector store, exported as JSON lines
-  #   name: capital-2025
-  #   product: Capital
+  # - jsonl: /data/inbox/exports/ew-2025.jsonl   # any other vector store, exported as JSON lines
+  #   name: ew-2025
+  #   product: Acme EW
   #   version: "2025"
