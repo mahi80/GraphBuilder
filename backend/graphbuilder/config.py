@@ -83,7 +83,7 @@ class Settings(BaseSettings):
     cosmos_gremlin_host: str = ""            # <account>.gremlin.cosmos.azure.com
     cosmos_key: str = ""                     # primary key (Gremlin data plane uses keys; keep it in Key Vault)
     cosmos_database: str = "graphbuilder"
-    cosmos_graphs: dict[str, str] = {}       # workspace -> graph container, e.g. {"tc-2412": "teamcenter"}
+    cosmos_graphs: dict[str, str] = {}       # workspace -> graph container, e.g. {"plm-4-2": "plm"}
     cosmos_partition_key: str = "pk"         # must match the container's partition key path (/pk)
     cosmos_concurrency: int = 8              # parallel requests per process (raise with provisioned RU/s)
     cosmos_pk_lookups: bool = True           # single-vertex reads/writes add has(pk, bucket(id)): one partition

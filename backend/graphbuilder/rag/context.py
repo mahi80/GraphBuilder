@@ -45,7 +45,7 @@ class ContextFact(BaseModel):
     source: str
     target: str
     confidence: float
-    applies_to: list[str] = Field(default_factory=list)        # "Teamcenter 2406", ...
+    applies_to: list[str] = Field(default_factory=list)        # "Acme PLM 4.0", ...
     chunks: list[ChunkRef] = Field(default_factory=list)
 
 
@@ -178,7 +178,7 @@ def seed_tiers() -> list[list[str]]:
 
 def _without_product(question: str, product: str | None, aliases: list[str] | None = None) -> str:
     """The product name is already the scope; left in the question it matches every title that contains it
-    ("REST API User Guide for Polarion") and crowds out the real topic."""
+    ("REST API User Guide for Acme ALM") and crowds out the real topic."""
     import re
 
     for name in [product or "", *(aliases or [])]:

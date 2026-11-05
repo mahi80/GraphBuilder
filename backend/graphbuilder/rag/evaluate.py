@@ -1,8 +1,8 @@
 """Measure chunk retrieval: index-only vs graph-only vs fused (vs fused + rerank), and pick the graph weight.
 
 Eval file (JSONL), one question per line, with the chunks a correct answer needs:
-    {"question": "How do I load IGX graphics in Teamcenter?", "product": "Teamcenter", "version": "2412",
-     "relevant": ["tc-2412-docs:12345", "tc-2412-docs:12377"]}
+    {"question": "How do I load 3D graphics in Acme PLM?", "product": "Acme PLM", "version": "4.2",
+     "relevant": ["plm-4-2-docs:12345", "plm-4-2-docs:12377"]}
 `relevant` entries are "index:chunk_id" or a bare chunk id.
 
 Besides chunk-level recall@k / MRR / nDCG, every mode reports parent-level recall and MRR: a hit on any chunk of

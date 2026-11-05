@@ -7,16 +7,16 @@ One YAML file describes all indexes (e.g. one per product), the field names, and
     fields: {id: chunk_id, text: content, parent: parent_id, url: url, title: title, breadcrumb: breadcrumb}
     order_by: chunk_id                        # a sortable field: lets the import page past Azure's 100k $skip limit
     indexes:
-      - {index: tc-2412-docs, product: Teamcenter, version: "2412"}
-      - {index: nx-2406-docs, product: NX, version: "2406", filter: "lang eq 'en'"}
-      - {jsonl: /data/exports/polarion-2410.jsonl, name: polarion-2410, product: Polarion, version: "2410"}
+      - {index: plm-4-2-docs, product: Acme PLM, version: "4.2"}
+      - {index: cad-4-0-docs, product: Acme CAD, version: "4.0", filter: "lang eq 'en'"}
+      - {jsonl: /data/exports/alm-4-0.jsonl, name: alm-4-0, product: Acme ALM, version: "4.0"}
 
 Amazon OpenSearch (managed domain or Serverless) works the same way; existing vectors are not needed or touched:
 
     opensearch: {endpoint: https://search-docs-xyz.ap-south-1.es.amazonaws.com, auth: sigv4, service: es,
                  region: ap-south-1}           # service: aoss for OpenSearch Serverless; auth: basic -> user/password env
     indexes:
-      - {opensearch_index: nx-2406-chunks, product: NX, version: "2406"}
+      - {opensearch_index: cad-4-0-chunks, product: Acme CAD, version: "4.0"}
 """
 
 from __future__ import annotations
@@ -209,7 +209,7 @@ class SourcesFile(BaseModel):
     seed: str = ""                      # or a seed name, e.g. bfsi
     indexes: list[SourceDef] = Field(default_factory=list)
     # Retrieval (rag retrieve / POST /api/rag/retrieve)
-    aliases: dict[str, list[str]] = Field(default_factory=dict)   # product -> other names, e.g. {Teamcenter: [TC]}
+    aliases: dict[str, list[str]] = Field(default_factory=dict)   # product -> other names, e.g. {Acme PLM: [PLM]}
     query_filter: str = ""              # OData filter added to every retrieval query, e.g. "access ne 'internal'"
     # graph seeds: entities named in the question are looked up tier by tier (titles first, then content terms);
     # a later tier is only searched when the earlier ones found fewer than k entities. Empty: one search, all classes.

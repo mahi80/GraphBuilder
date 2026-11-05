@@ -236,7 +236,7 @@ class MultiContextIn(ContextRequest):
 @router.post("/rag/context")
 def multi_context(body: MultiContextIn, s: Session = Depends(get_session), store: GraphStore = Depends(store_dep),
                   p: Principal = Depends(require("viewer"))):
-    """Fan out over several graphs (e.g. NX + Teamcenter for a cross-product question) and merge the results."""
+    """Fan out over several graphs (e.g. Acme CAD + Acme PLM for a cross-product question) and merge the results."""
     llm = get_llm()
     facts: list[ContextFact] = []
     chunks, entities, per_ws = [], [], {}

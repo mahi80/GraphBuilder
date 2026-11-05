@@ -329,7 +329,7 @@ Upload a **.zip** of a documentation set on the Ingest tab, or drop the folder i
 | Topic hierarchy | Every topic starts with a breadcrumb, e.g. `[Acme PLM Administration > Workflows > Creating a workflow template]  (task)`, so facts keep their place in the docs |
 | `conref`, `conkeyref`, `keyref` / `keydef` | Reused content and product-name keys are resolved |
 | `<task>` | Steps are numbered (`Step 2: Choose File > New Root Template.`) |
-| `<reference>` tables (`simpletable`, `table`, `properties`) | Rendered row by row (`EPM-set-status \| Action handler \| Applies a release status`) |
+| `<reference>` tables (`simpletable`, `table`, `properties`) | Rendered row by row (`set-status \| Action handler \| Applies a release status`) |
 | `<glossentry>` | Treated as curated definitions; strong evidence for ontology classes during learning |
 | `prodname`, `vrm` version, `audience`, `othermeta` | Recorded as document metadata |
 | Draft comments, index terms, external links | Skipped |
@@ -682,7 +682,7 @@ parameterized, read-only, workspace-scoped traversals (no injection, no writes):
 | Verified facts + supporting chunks for a question or chunk ids | `POST /api/workspaces/{ws}/graph/context` (`/api/rag/context` for several product lines) |
 | Find entities by name | `GET /api/workspaces/{ws}/graph/search?q=graphics` |
 | One entity / its neighbourhood | `GET …/graph/nodes/{id}`, `GET …/graph/neighborhood?ids=…&depth=2` |
-| Structured traversal | `POST /api/workspaces/{ws}/query/plan`, e.g. commands available in an application: `{"start_class": "Application", "start_names": ["Rich Client"], "hops": [{"relation": "availableIn", "direction": "in", "target_class": "Command"}]}` |
+| Structured traversal | `POST /api/workspaces/{ws}/query/plan`, e.g. commands available in an application: `{"start_class": "Application", "start_names": ["Desktop Client"], "hops": [{"relation": "availableIn", "direction": "in", "target_class": "Command"}]}` |
 | Question in plain language → traversal | `POST /api/workspaces/{ws}/query` (the LLM writes a plan that is validated against the ontology, never raw Gremlin) |
 | Ad-hoc Gremlin (admins) | Inside the VNet only, read-only QA queries (implementation plan, Appendix D) |
 

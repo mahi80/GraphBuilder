@@ -268,9 +268,9 @@ export default function AiSearchPage() {
             <pre>{`endpoint: https://<search-service>.search.windows.net
 order_by: chunk_id
 indexes:
-  - index: tc-2412
-    product: Teamcenter
-    version: "2412"
+  - index: plm-4-2
+    product: Acme PLM
+    version: "4.2"
     workspace: ${ws}`}</pre>
             <p className="muted small">Full checklist: <code>docs/deploy/onboard-index.md</code></p>
           </div>)}
@@ -382,7 +382,7 @@ indexes:
         </div>
         <h4>🔎 Retrieval tester <span className="muted small">POST /api/rag/retrieve: best-matching chunks, no generation</span></h4>
         <form onSubmit={doRetrieve} className="toolbar">
-          <input style={{ flex: 1, minWidth: 320 }} aria-label="Retrieval question" placeholder="Ask what a user would ask, e.g. how do I create a hole in Solid Edge 2027" value={rq} onChange={(e) => setRq(e.target.value)} />
+          <input style={{ flex: 1, minWidth: 320 }} aria-label="Retrieval question" placeholder="Ask what a user would ask, e.g. how do I create a hole in Acme MCAD 2027" value={rq} onChange={(e) => setRq(e.target.value)} />
           <select value={rprod} onChange={(e) => { setRprod(e.target.value); setRver(''); }}>
             <option value="">product: detect</option>
             {products.map((p) => <option key={p} value={p}>{p}</option>)}

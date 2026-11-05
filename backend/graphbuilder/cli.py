@@ -11,14 +11,14 @@
   python -m graphbuilder.cli export --ws loans --format ttl -o graph.ttl
   python -m graphbuilder.cli rag preflight --all              # check every index against rag-sources.yaml (reads only)
   python -m graphbuilder.cli rag profile --all --csv p.csv    # chunk counts, field fill, estimated graph size (reads only)
-  python -m graphbuilder.cli export --ws tc --format okf --product Teamcenter --version 2412 -o tc-okf/   # or .zip
+  python -m graphbuilder.cli export --ws plm --format okf --product Acme PLM --version 4.2 -o plm-okf/   # or .zip
   python -m graphbuilder.cli rag list                                        # indexes in config/rag-sources.yaml
   python -m graphbuilder.cli rag sync --all [--extract]                      # stream every index -> its workspace
-  python -m graphbuilder.cli rag estimate --ws tc-2412 [--workers 8]         # chunks, dedup, tokens, hours
-  python -m graphbuilder.cli rag extract --ws teamcenter --latest [--max-chunks 2000]
-  python -m graphbuilder.cli rag context --ws teamcenter -q "How do I load IGX graphics in Teamcenter?"
-  python -m graphbuilder.cli rag cosmos-check --ws teamcenter                # live write/read/traverse test
-  python -m graphbuilder.cli rag eval --ws teamcenter --file eval.jsonl --k 8  # index vs graph vs fused, best weight
+  python -m graphbuilder.cli rag estimate --ws plm-4-2 [--workers 8]         # chunks, dedup, tokens, hours
+  python -m graphbuilder.cli rag extract --ws plm --latest [--max-chunks 2000]
+  python -m graphbuilder.cli rag context --ws plm -q "How do I load 3D graphics in Acme PLM?"
+  python -m graphbuilder.cli rag cosmos-check --ws plm                       # live write/read/traverse test
+  python -m graphbuilder.cli rag eval --ws plm --file eval.jsonl --k 8         # index vs graph vs fused, best weight
   python -m graphbuilder.cli structured introspect --ws loans --name core --source core [--llm]
   python -m graphbuilder.cli structured introspect --ws loans --name core --om-schema mysql_prod.bank.core --source core
   python -m graphbuilder.cli structured export <id> --ws loans -o out/       # mapping.ttl (R2RML) + ontology.ttl

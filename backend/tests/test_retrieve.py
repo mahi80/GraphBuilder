@@ -28,12 +28,12 @@ META = {
 
 def doc(cid, parent, title, text, cmd, version="2027", book="Part Modeling Guide", access="public"):
     return {"chunk_id": cid, "parents": parent, "title": title, "content": text, "topic_type": "task",
-            "book_title": book, "chapter_title": "Features", "url": f"https://docs/se/{version}/{parent}",
-            "application": ["Part"], "command_context": cmd, "product": "Solid Edge", "version": version,
+            "book_title": book, "chapter_title": "Features", "url": f"https://docs/mcad/{version}/{parent}",
+            "application": ["Part"], "command_context": cmd, "product": "Acme MCAD", "version": version,
             "access": access}
 
 
-SE27 = [
+MCAD27 = [
     doc("h_1", "t-hole", "Create a hole", "Choose Home tab, Solids group, Hole command.", "Hole"),
     doc("h_2", "t-hole", "Create a hole", "Click the cylindrical face where the hole goes.", "Hole"),
     doc("h_3", "t-hole", "Create a hole", "Set the hole diameter and depth.", "Hole"),
@@ -42,80 +42,80 @@ SE27 = [
     doc("e_1", "t-ext", "Extrude a profile", "Extrude adds material along a direction.", "Extrude"),
     doc("x_1", "t-int", "Internal hole notes", "Internal hole debugging notes.", "Debug", access="internal"),
 ]
-SE26 = [doc("h_1", "t-hole", "Create a hole", "Hole command in the 2026 release, click a face.", "Hole",
+MCAD26 = [doc("h_1", "t-hole", "Create a hole", "Hole command in the 2026 release, click a face.", "Hole",
             version="2026")]
-TC = [{"chunk_id": "tc_1", "parents": "t-bom", "title": "Load a BOM", "content": "Open the BOM in Structure Manager.",
-       "topic_type": "task", "book_title": "Structure Manager", "chapter_title": "BOM", "url": "https://docs/tc/bom",
-       "application": ["Structure Manager"], "command_context": "Load", "product": "Teamcenter", "version": "2412"}]
+PLM = [{"chunk_id": "plm_1", "parents": "t-bom", "title": "Load a BOM", "content": "Open the BOM in Part Modeling.",
+       "topic_type": "task", "book_title": "Part Modeling", "chapter_title": "BOM", "url": "https://docs/plm/bom",
+       "application": ["Part Modeling"], "command_context": "Load", "product": "Acme PLM", "version": "4.2"}]
 
 
 def _cfg(tmp_path, **extra):
     files = {}
-    for name, docs in (("se27", SE27), ("se26", SE26), ("tc", TC)):
+    for name, docs in (("mcad27", MCAD27), ("mcad26", MCAD26), ("plm", PLM)):
         f = tmp_path / f"{name}.jsonl"
         f.write_text("\n".join(json.dumps(d) for d in docs))
         files[name] = str(f)
-    return SourcesFile(fields=FIELDS, metadata=META, aliases={"Teamcenter": ["TC"], "Solid Edge": ["SE"]}, indexes=[
-        {"jsonl": files["se27"], "name": "se_2027", "product": "Solid Edge", "version": "2027", "workspace": "se"},
-        {"jsonl": files["se26"], "name": "se_2026", "product": "Solid Edge", "version": "2026", "workspace": "se"},
-        {"jsonl": files["tc"], "name": "tc_2412", "product": "Teamcenter", "version": "2412", "workspace": "tc"},
+    return SourcesFile(fields=FIELDS, metadata=META, aliases={"Acme PLM": ["PLM"], "Acme MCAD": ["MCAD"]}, indexes=[
+        {"jsonl": files["mcad27"], "name": "mcad_2027", "product": "Acme MCAD", "version": "2027", "workspace": "mcad"},
+        {"jsonl": files["mcad26"], "name": "mcad_2026", "product": "Acme MCAD", "version": "2026", "workspace": "mcad"},
+        {"jsonl": files["plm"], "name": "plm_4_2", "product": "Acme PLM", "version": "4.2", "workspace": "plm"},
     ], **extra)
 
 
 def test_natural_version_order():
-    assert sorted(["2412", "2406", "v14.10", "v14.2"], key=natural_key)[:2] == ["2406", "2412"]
+    assert sorted(["4.2", "4.0", "v14.10", "v14.2"], key=natural_key)[:2] == ["4.0", "4.2"]
     assert natural_key("v14.2") < natural_key("v14.10")
     assert sorted(["h_10", "h_2", "h_1"], key=natural_key) == ["h_1", "h_2", "h_10"]
 
 
 def test_scope_detection(tmp_path):
     cfg = _cfg(tmp_path)
-    s = resolve_scope(cfg, "How do I create a hole in Solid Edge?")
-    assert [t.index for t in s.targets] == ["se_2027"] and "latest" in s.notes[0]      # no version -> latest
-    s = resolve_scope(cfg, "hole command in SE 2026")
-    assert [t.index for t in s.targets] == ["se_2026"] and s.detected["version"] == ["2026"]
-    s = resolve_scope(cfg, "what changed for holes between Solid Edge 2026 and 2027")
-    assert {t.index for t in s.targets} == {"se_2026", "se_2027"}                         # version comparison
-    s = resolve_scope(cfg, "load a BOM in TC and place a hole in Solid Edge")
-    assert {t.index for t in s.targets} == {"tc_2412", "se_2027"}                         # cross-product
+    s = resolve_scope(cfg, "How do I create a hole in Acme MCAD?")
+    assert [t.index for t in s.targets] == ["mcad_2027"] and "latest" in s.notes[0]      # no version -> latest
+    s = resolve_scope(cfg, "hole command in MCAD 2026")
+    assert [t.index for t in s.targets] == ["mcad_2026"] and s.detected["version"] == ["2026"]
+    s = resolve_scope(cfg, "what changed for holes between Acme MCAD 2026 and 2027")
+    assert {t.index for t in s.targets} == {"mcad_2026", "mcad_2027"}                         # version comparison
+    s = resolve_scope(cfg, "load a BOM in PLM and place a hole in Acme MCAD")
+    assert {t.index for t in s.targets} == {"plm_4_2", "mcad_2027"}                         # cross-product
     s = resolve_scope(cfg, "how do I place a hole?")
-    assert s.ambiguous and not s.targets and set(s.candidates) == {"Solid Edge", "Teamcenter"}
-    s = resolve_scope(cfg, "anything", product="solid edge", version="2030")              # not indexed -> older
+    assert s.ambiguous and not s.targets and set(s.candidates) == {"Acme MCAD", "Acme PLM"}
+    s = resolve_scope(cfg, "anything", product="acme mcad", version="2030")              # not indexed -> older
     assert [t.version for t in s.targets] == ["2027"] and "not indexed" in s.notes[0]
     with pytest.raises(RetrieveError):
-        resolve_scope(cfg, "x", product="NX")
-    assert [t.index for t in resolve_scope(cfg, "x", indexes=["tc_2412"]).targets] == ["tc_2412"]
+        resolve_scope(cfg, "x", product="Acme CAD")
+    assert [t.index for t in resolve_scope(cfg, "x", indexes=["plm_4_2"]).targets] == ["plm_4_2"]
 
 
 def test_retrieve_groups_by_parent_with_window_and_graph(client, tmp_path):
     cfg = _cfg(tmp_path)
-    for name, ws in (("se_2027", "se"), ("se_2026", "se")):
+    for name, ws in (("mcad_2027", "mcad"), ("mcad_2026", "mcad")):
         client.post("/api/workspaces", json={"id": ws, "name": ws})
         sync_source(ws, cfg, cfg.get(name), "t")
-    req = RetrieveRequest(question="diameter and depth", product="Solid Edge", k=5, window=1, whole_topic_max=2)
+    req = RetrieveRequest(question="diameter and depth", product="Acme MCAD", k=5, window=1, whole_topic_max=2)
     with session_scope() as s:
         r = retrieve(cfg, req, session=s, store=get_graph_store(), llm=None)
-    assert [t.index for t in r.scope.targets] == ["se_2027"]
+    assert [t.index for t in r.scope.targets] == ["mcad_2027"]
     top = r.results[0]
-    assert top.parent_id == "t-hole" and top.index == "se_2027" and top.version == "2027"
+    assert top.parent_id == "t-hole" and top.index == "mcad_2027" and top.version == "2027"
     assert "h_3" in top.hit_chunk_ids                                     # the diameter chunk matched
     assert top.chunk_ids == sorted(top.chunk_ids, key=natural_key)        # chunk order inside the parent
     assert top.chunk_ids == ["h_2", "h_3", "h_4"] and top.hit_chunk_ids == ["h_3"]   # hit +- 1 neighbour
     assert top.breadcrumb == "Part Modeling Guide > Features > Create a hole"
-    assert top.url == "https://docs/se/2027/t-hole" and "diameter" in top.text
+    assert top.url == "https://docs/mcad/2027/t-hole" and "diameter" in top.text
     assert top.reasons == ["graph", "index"]                              # also supports graph facts
     assert any("Hole" in f for f in top.facts)                            # metadata graph fact on the hit chunk
-    assert all(x.index == "se_2027" for x in r.results)                   # strict scope: no 2026 chunks
+    assert all(x.index == "mcad_2027" for x in r.results)                   # strict scope: no 2026 chunks
     assert not any("x_1" in x.chunk_ids for x in r.results)               # access: internal never returned
     assert len({x.parent_id for x in r.results}) == len(r.results)        # one result per parent
     assert r.stats["compare"]["both"]["candidates"] > 0                  # graph confirms index hits (agreement)
 
-    whole = RetrieveRequest(question="Solid Edge hole diameter", whole_topic_max=10)
+    whole = RetrieveRequest(question="Acme MCAD hole diameter", whole_topic_max=10)
     with session_scope() as s:
         r2 = retrieve(cfg, whole, session=s, store=get_graph_store(), llm=None)
     assert r2.results[0].chunk_ids == ["h_1", "h_2", "h_3", "h_4", "h_5"]  # short topic -> whole topic
 
-    nog = RetrieveRequest(question="Solid Edge hole diameter", use_graph=False)
+    nog = RetrieveRequest(question="Acme MCAD hole diameter", use_graph=False)
     r3 = retrieve(cfg, nog)                                               # no DB / graph: index only
     assert r3.results and all(x.reasons == ["index"] for x in r3.results) and not r3.results[0].facts
 
@@ -123,16 +123,16 @@ def test_retrieve_groups_by_parent_with_window_and_graph(client, tmp_path):
 def test_retrieve_api_scope_and_ambiguity(client, tmp_path, monkeypatch):
     cfg = _cfg(tmp_path)
     monkeypatch.setattr("graphbuilder.api_rag._cfg", lambda: cfg)
-    r = client.post("/api/rag/retrieve", json={"question": "Open the BOM", "product": "TC"})
+    r = client.post("/api/rag/retrieve", json={"question": "Open the BOM", "product": "PLM"})
     assert r.status_code == 200
     body = r.json()
-    assert body["scope"]["targets"][0]["index"] == "tc_2412" and body["results"][0]["chunk_ids"] == ["tc_1"]
-    assert "workspace tc not built yet" in " ".join(body["stats"]["notes"])
+    assert body["scope"]["targets"][0]["index"] == "plm_4_2" and body["results"][0]["chunk_ids"] == ["plm_1"]
+    assert "workspace plm not built yet" in " ".join(body["stats"]["notes"])
     amb = client.post("/api/rag/retrieve", json={"question": "how do I place a hole"}).json()
     assert amb["scope"]["ambiguous"] and amb["results"] == []
-    assert client.post("/api/rag/retrieve", json={"question": "x", "product": "NX"}).status_code == 400
-    sc = client.get("/api/rag/scope", params={"question": "hole in SE 2026"}).json()
-    assert sc["targets"][0]["index"] == "se_2026"
+    assert client.post("/api/rag/retrieve", json={"question": "x", "product": "Acme CAD"}).status_code == 400
+    sc = client.get("/api/rag/scope", params={"question": "hole in MCAD 2026"}).json()
+    assert sc["targets"][0]["index"] == "mcad_2026"
 
 
 def _azure_handler(seen, parent_filterable=True):
@@ -160,8 +160,8 @@ def _azure_handler(seen, parent_filterable=True):
 def _azure_cfg(**over):
     return SourcesFile(endpoint="https://svc.search.windows.net", fields=FIELDS, metadata=META,
                        query_filter="access ne 'internal'", indexes=[{
-                           "index": "techdocs_se_2027", "product": "Solid Edge", "version": "2027",
-                           "workspace": "se", "vector_field": "embedding", "semantic_config": "sem", **over}])
+                           "index": "techdocs_acme_mcad_2027", "product": "Acme MCAD", "version": "2027",
+                           "workspace": "mcad", "vector_field": "embedding", "semantic_config": "sem", **over}])
 
 
 def test_azure_request_shape(monkeypatch):
@@ -179,7 +179,7 @@ def test_azure_request_shape(monkeypatch):
     assert q["vectorQueries"] == [{"k": 50, "fields": "embedding", "kind": "vector", "vector": [0.1, 0.2, 0.3]}]
     assert q["vectorFilterMode"] == "preFilter" and q["queryType"] == "semantic" and q["top"] == 50
     assert "embedding" not in q["select"].split(",") and "access" in q["select"].split(",")
-    assert "(access ne 'internal')" in q["filter"] and "(product eq 'Solid Edge')" in q["filter"]
+    assert "(access ne 'internal')" in q["filter"] and "(product eq 'Acme MCAD')" in q["filter"]
     assert "(version eq '2027')" in q["filter"]
     assert len(r.results) == 1 and r.results[0].chunk_ids == ["a_2"]      # window 0; internal doc dropped
     assert seen[1]["filter"].endswith("(parents eq 'p1')")                 # sibling fetch, scope filters kept
@@ -190,10 +190,10 @@ def test_azure_parent_not_filterable_falls_back_to_import_map(client, monkeypatc
 
     monkeypatch.setenv("GB_AZURE_SEARCH_KEY", "k")
     with session_scope() as s:
-        s.add(Workspace(id="se", name="se", created_by="t"))
+        s.add(Workspace(id="mcad", name="mcad", created_by="t"))
         for cid in ("a_1", "a_2", "a_3"):
-            s.add(ExternalChunk(workspace_id="se", source="techdocs_se_2027", external_id=cid, parent_id="p1",
-                                content_sha=cid, product="Solid Edge", version="2027"))
+            s.add(ExternalChunk(workspace_id="mcad", source="techdocs_acme_mcad_2027", external_id=cid, parent_id="p1",
+                                content_sha=cid, product="Acme MCAD", version="2027"))
     seen: list[dict] = []
     client_ = httpx.Client(transport=httpx.MockTransport(_azure_handler(seen, parent_filterable=False)))
     with session_scope() as s:
@@ -206,10 +206,10 @@ def test_azure_parent_not_filterable_falls_back_to_import_map(client, monkeypatc
 def test_retrieve_eval_parent_metrics(client, tmp_path):
     assert parent_score(["a", "b", "a"], {"b"}, 2) == {"parent_recall": 1.0, "parent_mrr": 0.5}
     cfg = _cfg(tmp_path)
-    client.post("/api/workspaces", json={"id": "se", "name": "se"})
-    sync_source("se", cfg, cfg.get("se_2027"), "t")
-    items = [EvalItem(question="hole diameter", product="Solid Edge", version="2027", relevant=["se_2027:h_3"]),
-             EvalItem(question="extrude material", product="Solid Edge", relevant=["e_1"])]
+    client.post("/api/workspaces", json={"id": "mcad", "name": "mcad"})
+    sync_source("mcad", cfg, cfg.get("mcad_2027"), "t")
+    items = [EvalItem(question="hole diameter", product="Acme MCAD", version="2027", relevant=["mcad_2027:h_3"]),
+             EvalItem(question="extrude material", product="Acme MCAD", relevant=["e_1"])]
     with session_scope() as s:
         res = run_retrieve_eval(s, get_graph_store(), None, cfg, items, k=3)
     m = res["results"]
@@ -221,8 +221,8 @@ def test_cohere_rerank_judges_index_and_graph_chunks(client, tmp_path, monkeypat
     import graphbuilder.rag.rerank as rr
 
     cfg = _cfg(tmp_path)
-    client.post("/api/workspaces", json={"id": "se", "name": "se"})
-    sync_source("se", cfg, cfg.get("se_2027"), "t")
+    client.post("/api/workspaces", json={"id": "mcad", "name": "mcad"})
+    sync_source("mcad", cfg, cfg.get("mcad_2027"), "t")
     seen = {}
 
     def fake_rerank(query, documents, **kw):              # Cohere /rerank: prefers the extrude chunk
@@ -231,7 +231,7 @@ def test_cohere_rerank_judges_index_and_graph_chunks(client, tmp_path, monkeypat
 
     monkeypatch.setattr(rr, "enabled", lambda: True)
     monkeypatch.setattr(rr, "rerank", fake_rerank)
-    req = RetrieveRequest(question="hole diameter or extrude", product="Solid Edge", rerank="cohere")
+    req = RetrieveRequest(question="hole diameter or extrude", product="Acme MCAD", rerank="cohere")
     with session_scope() as s:
         r = retrieve(cfg, req, session=s, store=get_graph_store(), llm=None)
     assert seen["query"] == "hole diameter or extrude"
@@ -295,7 +295,7 @@ def test_foundry_rerank_endpoint_and_auto_judge(client, tmp_path, monkeypatch):
     assert rr.rerank_endpoint("https://x/v2/rerank") == "https://x/v2/rerank"
 
     cfg = _cfg(tmp_path)
-    req = RetrieveRequest(question="hole diameter", product="Solid Edge")       # rerank not given -> auto
+    req = RetrieveRequest(question="hole diameter", product="Acme MCAD")       # rerank not given -> auto
     assert retrieve(cfg, req).stats["rerank"] == "off"                          # nothing configured
     monkeypatch.setattr(rr, "enabled", lambda: True)
     monkeypatch.setattr(rr, "rerank", lambda q, docs, **kw: [(i, 1.0 - i / 100) for i in range(len(docs))])
@@ -319,7 +319,7 @@ def test_api_contract_for_existing_pipeline(client, tmp_path, monkeypatch):
 
     cfg = _cfg(tmp_path)
     monkeypatch.setattr("graphbuilder.api_rag._cfg", lambda: cfg)
-    body = {"query": "hole", "product": "Solid Edge", "version": "2027", "top_k": 2, "use_graph": False,
+    body = {"query": "hole", "product": "Acme MCAD", "version": "2027", "top_k": 2, "use_graph": False,
             "filters": {"title": "Extrude a profile"}}
     r = client.post("/api/rag/retrieve", json=body).json()
     assert [x["parent_id"] for x in r["results"]] == []              # 'hole' never appears in the extrude topic

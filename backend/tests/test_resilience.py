@@ -16,16 +16,16 @@ def _cfg(tmp_path):
     f = tmp_path / "x.jsonl"
     f.write_text(json.dumps({"chunk_id": "c1", "content": "text"}))
     return SourcesFile(indexes=[
-        {"jsonl": str(f), "name": "pl_2612", "product": "Polarion", "version": "2612", "workspace": "pl"},
-        {"jsonl": str(tmp_path / "missing.jsonl"), "name": "pl_2512", "product": "Polarion", "version": "2512",
-         "workspace": "pl"}])
+        {"jsonl": str(f), "name": "alm_5_2", "product": "Acme ALM", "version": "5.2", "workspace": "alm"},
+        {"jsonl": str(tmp_path / "missing.jsonl"), "name": "alm_5_1", "product": "Acme ALM", "version": "5.1",
+         "workspace": "alm"}])
 
 
 def test_sync_reuses_running_job_and_parses_ids(client, tmp_path, monkeypatch):
     monkeypatch.setattr("graphbuilder.api_rag._cfg", lambda: _cfg(tmp_path))
-    client.post("/api/workspaces", json={"id": "pl", "name": "pl"})
-    first = client.post("/api/rag/sync", json={"source": "pl_2612"}).json()
-    again = client.post("/api/rag/sync", json={"source": "pl_2612"}).json()      # e.g. an ADF re-send
+    client.post("/api/workspaces", json={"id": "alm", "name": "alm"})
+    first = client.post("/api/rag/sync", json={"source": "alm_5_2"}).json()
+    again = client.post("/api/rag/sync", json={"source": "alm_5_2"}).json()      # e.g. an ADF re-send
     assert again["job_ids"] == first["job_ids"] and again["jobs"][0]["reused"] is True
     r = client.get("/api/rag/jobs/summary", params={"ids": f" {first['job_ids']} , "})
     assert r.status_code == 200 and r.json()["total"] == 1 and r.json()["missing"] == 0
@@ -33,7 +33,7 @@ def test_sync_reuses_running_job_and_parses_ids(client, tmp_path, monkeypatch):
     assert client.get("/api/rag/jobs/summary", params={"ids": ",".join(f"j{i}" for i in range(1001))}).status_code == 400
     with session_scope() as s:
         s.get(Job, first["job_ids"]).status = "done"
-    third = client.post("/api/rag/sync", json={"source": "pl_2612"}).json()       # finished: a new run is allowed
+    third = client.post("/api/rag/sync", json={"source": "alm_5_2"}).json()       # finished: a new run is allowed
     assert third["job_ids"] != first["job_ids"]
 
 
@@ -55,13 +55,13 @@ def test_crash_looping_job_is_failed_not_requeued_forever():
 
 def test_sync_all_failure_marks_job_failed(client, tmp_path, monkeypatch):
     monkeypatch.setattr("graphbuilder.rag.service.sources", lambda: _cfg(tmp_path))
-    client.post("/api/workspaces", json={"id": "pl", "name": "pl"})
+    client.post("/api/workspaces", json={"id": "alm", "name": "alm"})
     with session_scope() as s:
-        jid = jobs.enqueue(s, "pl", "rag_sync", {}, "t").id                    # no source: every index
+        jid = jobs.enqueue(s, "alm", "rag_sync", {}, "t").id                    # no source: every index
     jobs.drain()
     with session_scope() as s:
         j = s.get(Job, jid)
-        assert j.status == "failed" and "1 of 2 index(es) failed" in j.error and "pl_2512" in j.error
+        assert j.status == "failed" and "1 of 2 index(es) failed" in j.error and "alm_5_1" in j.error
 
 
 def test_worker_loop_survives_errors(monkeypatch):
@@ -109,7 +109,7 @@ def test_retrieve_maps_search_errors(client, monkeypatch):
 
     monkeypatch.setattr("graphbuilder.api_rag._cfg", lambda: SourcesFile())
     monkeypatch.setattr("graphbuilder.api_rag.retrieve", fail)
-    r = client.post("/api/rag/retrieve", json={"query": "hello", "product": "Polarion"})
+    r = client.post("/api/rag/retrieve", json={"query": "hello", "product": "Acme ALM"})
     assert r.status_code == 503 and "429" in r.json()["detail"]
 
     def down(*a, **k):
