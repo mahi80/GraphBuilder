@@ -20,7 +20,7 @@ Versions are never overwritten or deleted. Changes are:
 | corrected | The same `element_id` approved again with new content, or `POST /temporal/correct` | Old version gets `retired_at` + `superseded_by_id`; new version gets `supersedes_id`. Old `retired_at` = new `recorded_at`. |
 | retracted | `POST /temporal/retract` | Old version retired; a marker version with `reason: "retracted"` (`recorded_at` = `retired_at`) closes the chain; the element is removed from the graph through the GraphStore; its approved candidates become `rejected` (so a graph rebuild does not bring it back); the entity index row is deleted. Retracting an entity also retracts the relations attached to it. |
 
-**Valid time of a new version**: a date stated in the candidate payload or its `properties` under `valid_from`,
+**Valid time of a new version**: a date stated at the top level of the candidate payload (not inside `properties`, where approval rejects properties the ontology does not define) under `valid_from`,
 `effective_date`, `effective_from`, `as_of`, `start_date` (any case / `_` / `-` / camelCase); else `document_date`,
 `doc_date`, `published_at`, `publication_date` in the payload; else the recording time. `valid_to` likewise from
 `valid_to`, `valid_until`, `effective_to`, `end_date`, `expiry_date`, `expiration_date`. Accepted formats: ISO date or

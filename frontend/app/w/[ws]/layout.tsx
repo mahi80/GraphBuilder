@@ -11,7 +11,8 @@ import { errMsg, startPolling } from '@/lib/util';
 
 const TABS = [
   ['ingest', 'Ingest'], ['sources', 'AI Search'], ['data', 'Data'], ['review', 'Review'], ['ontology', 'Ontology'],
-  ['graph', 'Graph'], ['ask', 'Ask'], ['monitor', 'Monitor'], ['audit', 'Audit'],
+  ['graph', 'Graph'], ['ask', 'Ask'], ['data/ask', 'Ask data'], ['connectors', 'Connectors'], ['history', 'History'],
+  ['duplicates', 'Duplicates'], ['reasoning', 'Rules'], ['monitor', 'Monitor'], ['audit', 'Audit'],
 ] as const;
 
 /** 1,234 / 51.2k / 1.2M: header counts must stay short at any graph size */
@@ -66,7 +67,7 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
         <span className="ws-name">{ws}</span>
         <nav>
           {TABS.map(([slug, label]) => (
-            <Link key={slug} href={`/w/${ws}/${slug}`} className={path?.endsWith(`/${slug}`) ? 'tab active' : 'tab'}>
+            <Link key={slug} href={`/w/${ws}/${slug}`} className={path?.endsWith(`/${slug}`) && !(slug === 'ask' && path?.endsWith('/data/ask')) ? 'tab active' : 'tab'}>
               {label}
               {slug === 'review' && stats?.candidates?.pending ? <span className="badge pulse">{stats.candidates.pending}</span> : null}
               {slug === 'monitor' && alertCount > 0 ? <span className="badge alert-badge">{alertCount}</span> : null}

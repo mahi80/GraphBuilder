@@ -43,7 +43,9 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
     throw new Error('Please sign in');
   }
   const ct = r.headers.get('content-type') ?? '';
-  const body = ct.includes('json') ? await r.json() : await r.text();
+  const raw = r.status === 204 ? '' : await r.text();
+  let body: any = raw;
+  if (raw && ct.includes('json')) { try { body = JSON.parse(raw); } catch { body = raw; } }
   if (!r.ok) {
     const detail = typeof body === 'object' && body?.detail ? body.detail : body;
     throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));

@@ -22,6 +22,32 @@ https://github.com/user-attachments/assets/4ae6d2e7-3e88-4572-9879-0ec7b59ce5d5
 
 ---
 
+## What it can do
+
+| Area | Capability | Guide |
+|---|---|---|
+| **Bring data in** | Upload PDF, Word, PowerPoint, Excel / ODS, CSV, Markdown, HTML, JSON, e-mail, DITA; scans, images and audio through optional OCR / transcription services | [formats](docs/features/formats.md) |
+| | Scheduled connectors: web pages and sitemaps, RSS, GitHub, Jira, Notion, WebDAV, S3-compatible buckets; a push API for other systems | [connectors](docs/features/connectors.md) |
+| | Existing RAG indexes (Azure AI Search, OpenSearch) read in place: no re-chunking, no vector copies | [section 6](#6-connect-an-existing-rag-chatbot-azure-ai-search--opensearch-at-scale) |
+| | Databases through OpenMetadata → ontology + R2RML | [section 5](#5-structured-databases--openmetadata--ontology--r2rml) |
+| **Govern** | LLM proposes, people approve with the evidence alongside; versioned ontology; audit log | [section 3](#3-using-the-app) |
+| | Time-aware facts: when a fact was true and when the system learned it; corrections keep history; "as of" and "what changed" queries; tamper-evident decision ledger | [temporal](docs/features/temporal.md) |
+| | Duplicate entities found in three stages (names, embeddings, model check); every merge can be undone | [resolution](docs/features/resolution.md) |
+| | Ontology rules (transitive, symmetric, inverse, sub-relations, chains) derive facts, off by default; conflict detection; built-in packs (schema.org, W3C Org, PROV-O, FOAF, IOF Core) | [reasoning](docs/features/reasoning.md) |
+| **Use** | Retrieval API: index + graph, judged by a reranker, with a "not covered by the docs" verdict | [section 6](#6-connect-an-existing-rag-chatbot-azure-ai-search--opensearch-at-scale) |
+| | Ask your databases: questions planned against the ontology, verified, compiled to read-only SQL, declined when not answerable | [text-to-SQL](docs/features/text2sql.md) |
+| | Read-only MCP server for agents (`graphbuilder-mcp`) | [admin API](docs/admin-api.md) |
+| **Operate** | Admin console: connect, map, check, run, evaluate, schedule without editing files; generated test questions, silent-error metrics, regression gate on changes | [admin console](docs/admin-console.md) |
+| | Azure and AWS Terraform, managed identity, Key Vault, OIDC / SAML sign-in | [section 10](#10-deploy-to-the-cloud-azure-or-aws) |
+
+**Status of the newer modules.** Formats, connectors, temporal, resolution, reasoning and text-to-SQL are covered by
+automated tests (535 backend tests, 95 % coverage) but have not run against production systems yet: connectors are
+tested against simulated services, text-to-SQL executes on SQLite only (other dialects are compiled and parsed), entity
+merging is exercised on the in-memory graph store, and the W3C Org, PROV-O and FOAF packs need checking against the
+published vocabularies. Each guide lists its known gaps.
+
+---
+
 ## Contents
 1. [How it works](#1-how-it-works)
 2. [Install with Docker (recommended)](#2-install-with-docker-recommended)
@@ -719,7 +745,7 @@ cp .env.example .env
 #   GB_OLLAMA_BASE_URL=http://localhost:11434                  <- localhost when not using Docker
 #   GB_LLM_MODEL_ROUTES=extract=qwen2.5:7b,...                 <- models from `ollama list`
 python3 -m venv ~/venvs/gb && source ~/venvs/gb/bin/activate   # venv on the Linux disk (faster than /mnt/c)
-pip install -e ./backend                                       # note ./backend, run from the repo root
+(cd backend && uv sync)                                        # creates backend/.venv as pinned in uv.lock; then use backend/.venv/bin/uvicorn
 uvicorn graphbuilder.main:app --app-dir backend --port 8000 --reload --reload-dir backend/graphbuilder
 ```
 Port 8000 taken (`[Errno 98] Address already in use`)? Use `--port 8010`, and use the same port in the frontend step below.
@@ -1023,10 +1049,25 @@ See [`config/README.md`](config/README.md) for what each profile does.
 
 ## 12. Development & tests
 
+Dependencies are managed with [uv](https://docs.astral.sh/uv/): `backend/pyproject.toml` declares them and
+`backend/uv.lock` pins them (dev tools are a dependency group, so production images never contain them).
+
 ```bash
-cd backend && pip install -e ".[dev]" && pytest      # unit + end-to-end API + import + Ollama + graph contract tests
-cd frontend && npm run typecheck && npm run build
+cd backend && uv sync && uv run pytest && uv run ruff check .     # tests with coverage (fails under 90 %)
+cd frontend && npm ci && npm run typecheck && npm test && npm run build
 ```
+
+| Task | Command (from `backend/`) |
+|---|---|
+| Add / upgrade a dependency | `uv add "httpx>=0.28"` · `uv lock --upgrade-package httpx` |
+| Production install (what the Docker image does) | `uv sync --frozen --no-dev` |
+| MCP server extra | `uv sync --extra mcp` |
+| CLI | `uv run python -m graphbuilder.cli --help` |
+
+Feature modules (formats, connectors, temporal, resolution, reasoning, text-to-SQL) own their tables, API router and
+job handlers and are loaded by `graphbuilder/extensions.py`; the rules for adding one are in
+[docs/dev/feature-modules.md](docs/dev/feature-modules.md). SonarQube: `sonar-project.properties` plus the CI job,
+enabled by the repository secrets `SONAR_HOST_URL` and `SONAR_TOKEN`.
 
 CI (GitHub Actions) runs the backend tests (including graph-store contract tests against a live TinkerPop Gremlin Server), the Next.js build, `terraform validate` (AWS and Azure), the Docker builds, and a **docker compose smoke test** of the full stack.
 
