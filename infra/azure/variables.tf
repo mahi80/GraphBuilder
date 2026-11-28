@@ -212,7 +212,7 @@ variable "graph_store" {
 variable "cosmos_graphs" {
   type        = list(string)
   default     = []
-  description = "Graph containers to create (one per workspace/product), e.g. [\"plm\", \"cad\", \"alm\"]"
+  description = "Graph containers to create (one per workspace/product), e.g. [\"pdm\", \"cad\", \"alm\"]"
 }
 
 variable "cosmos_throughput_mode" {

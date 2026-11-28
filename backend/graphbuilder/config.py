@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     rag_sources_file: str = "config/rag-sources.yaml"
     # Azure Blob Storage for exports (OKF bundles, index profiles). Managed identity in Azure (role: Storage Blob
     # Data Contributor on the container); a connection string only for Azurite / local development.
+    sync_cron: str = ""                       # the nightly sync job's schedule (set by Terraform; shown in the console)
     blob_account_url: str = ""                # https://<account>.blob.core.windows.net
     blob_container: str = "graphbuilder-exports"
     blob_connection_string: str = ""          # Azurite: UseDevelopmentStorage=true or the full emulator string
@@ -73,6 +74,14 @@ class Settings(BaseSettings):
     #   the merged ids) | cohere (GB_RERANK_URL: Cohere Rerank on Azure AI Foundry, Cohere API, or vLLM bge-reranker)
     retrieve_rerank: Literal["auto", "off", "semantic", "cohere"] = "auto"
     retrieve_rerank_candidates: int = 50      # merged chunks sent to the reranker (semantic ranker max: 50 per index)
+    # answerability: below these best-match scores a question is reported as not covered by the docs (tune with eval)
+    retrieve_min_score_cohere: float = 0.2      # Cohere relevance, 0..1
+    retrieve_min_score_semantic: float = 1.5    # Azure semantic ranker, 0..4
+    # regression gate on catalog changes (admin console): off | warn (save, report) | block (refuse unless forced)
+    change_gate: Literal["off", "warn", "block"] = "warn"
+    gate_sample: int = 50                       # questions from the saved regression set per check
+    gate_tolerance: float = 0.02                # allowed drop in topic recall / rise in silent errors
+    gate_max_lost: int = 0                      # questions allowed to lose their chunk
     # Entity search: db (Postgres full-text + BM25/vector/RRF in the app) or azure_search (a small Azure AI Search
     # index of graph entities; hybrid BM25 + vector + RRF run by the service). Needed at large scale.
     entity_search: Literal["db", "azure_search"] = "db"
@@ -83,7 +92,7 @@ class Settings(BaseSettings):
     cosmos_gremlin_host: str = ""            # <account>.gremlin.cosmos.azure.com
     cosmos_key: str = ""                     # primary key (Gremlin data plane uses keys; keep it in Key Vault)
     cosmos_database: str = "graphbuilder"
-    cosmos_graphs: dict[str, str] = {}       # workspace -> graph container, e.g. {"plm-4-2": "plm"}
+    cosmos_graphs: dict[str, str] = {}       # workspace -> graph container, e.g. {"tc-2412": "pdm"}
     cosmos_partition_key: str = "pk"         # must match the container's partition key path (/pk)
     cosmos_concurrency: int = 8              # parallel requests per process (raise with provisioned RU/s)
     cosmos_pk_lookups: bool = True           # single-vertex reads/writes add has(pk, bucket(id)): one partition

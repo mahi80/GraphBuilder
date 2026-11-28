@@ -16,6 +16,7 @@ from typing import Any, Literal
 import httpx
 from pydantic import BaseModel, Field
 
+from .. import http_retry
 from ..ontology.model import Ontology
 from .sources import (
     MetadataMap,
@@ -312,7 +313,7 @@ def preflight(cfg: SourcesFile, src: SourceDef, *, sample: int = 5, client: http
     res = PreflightResult(source=src.name, kind=kind, workspace=src.ws, product=src.product, version=src.version)
     try:
         if kind == "azure":
-            docs = _azure(cfg, src, res, sample, client or httpx.Client(timeout=60))
+            docs = _azure(cfg, src, res, sample, client or http_retry.shared_client(60))
         elif kind == "opensearch":
             docs = _opensearch(cfg, src, res, sample, client or httpx.Client(timeout=60, auth=_os_auth(cfg.opensearch)))
         else:

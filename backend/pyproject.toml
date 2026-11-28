@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "graphbuilder"
 version = "0.1.0"
-description = "Governed, LLM-assisted knowledge graph & ontology builder on Amazon Neptune (Gremlin)"
+description = "Governed knowledge graph and ontology builder for documents, search indexes and databases"
 requires-python = ">=3.11"
 license = {text = "Apache-2.0"}
 authors = [{name = "Mahendra Bhandari"}]
@@ -31,13 +31,31 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5", "morph-kgc>=2.8"]   # morph-kgc: independent R2RML engine used to cross-check our output
+mcp = [
+    "mcp>=2.0,<3",
+]
+
+[project.scripts]
+graphbuilder-mcp = "graphbuilder.mcp_server:main"   # read-only MCP tools for agents (extra: mcp)
+
+[dependency-groups]
+# uv sync installs these by default (uv sync --no-dev for production); pip >= 25.1: pip install -e . --group dev
+dev = [
+  "pytest>=8",
+  "pytest-cov>=5",
+  "ruff>=0.5",
+  "morph-kgc>=2.8",          # independent R2RML engine used to cross-check our output
+  "mcp>=2.0,<3",
+]
+
+[tool.uv]
+required-version = ">=0.5"
 
 [tool.setuptools.packages.find]
 include = ["graphbuilder*"]
 
 [tool.setuptools.package-data]
-graphbuilder = ["ontology/seeds/*.json", "ontology/catalog.json"]
+graphbuilder = ["ontology/seeds/*.json", "ontology/catalog.json", "integrations/*.json"]
 
 [tool.ruff]
 line-length = 130
@@ -49,7 +67,19 @@ ignore = ["B008"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "--cov=graphbuilder --cov-report=term-missing:skip-covered --cov-report=xml:coverage.xml"
 markers = ["gremlin: requires a live Gremlin Server (GB_TEST_GREMLIN_URL)"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["E501"]
+
+[tool.coverage.run]
+source = ["graphbuilder"]
+branch = true
+relative_files = true            # coverage.xml paths SonarQube can map
+
+[tool.coverage.report]
+fail_under = 90                  # CI fails below this (line + branch); live Gremlin / Azurite tests add more in CI
+show_missing = true
+skip_empty = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "if __name__ == .__main__.:", "pragma: no cover"]

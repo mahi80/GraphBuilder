@@ -20,3 +20,12 @@ data/ontology-cache/
 infra/*/terraform.tfvars
 .env.backup.*
 frontend/tsconfig.tsbuildinfo
+
+# build / test artifacts
+backend/build/
+*.egg-info/
+coverage.xml
+.coverage
+htmlcov/
+frontend/coverage/
+.scannerwork/

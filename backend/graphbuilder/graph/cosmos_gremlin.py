@@ -405,11 +405,11 @@ class CosmosGremlinGraphStore(GraphStore):
             self.q(ws, "g.V().has('_ws', ws).limit(500).drop()", ws=ws)
 
     def ping(self) -> bool:
-        graph = next(iter(self.graphs.values()), None) or self.ping_graph
-        if not graph:
+        ws = next(iter(self.graphs), None) or self.ping_graph   # q() maps a workspace to its graph container
+        if not ws:
             return True                                   # nothing to probe until a workspace exists
         try:
-            self.q(graph, "g.V().limit(1).count()")
+            self.q(ws, "g.V().limit(1).count()")
             return True
         except Exception:
             return False

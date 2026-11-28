@@ -72,9 +72,9 @@ def test_metadata_import_writes_one_graph_batch_per_import_batch(client, tmp_pat
 
     monkeypatch.setattr(store, "upsert_many", spy)
     docs = [{"chunk_id": f"c{i}", "content": f"Step {i} of the hole task.", "parents": "t-hole", "title": "Hole",
-             "topic_type": "task", "application": ["Part"], "command_context": "Hole", "product": "Acme MCAD",
+             "topic_type": "task", "application": ["Part"], "command_context": "Hole", "product": "CAD Lite",
              "version": "2027"} for i in range(5)]
-    f = tmp_path / "mcad.jsonl"
+    f = tmp_path / "se.jsonl"
     f.write_text("\n".join(json.dumps(d) for d in docs))
     cfg = SourcesFile(fields={"id": "chunk_id", "text": "content", "parent": "parents", "title": "title",
                               "product": "product", "version": "version"},
@@ -84,7 +84,7 @@ def test_metadata_import_writes_one_graph_batch_per_import_batch(client, tmp_pat
                                 "relations": [{"from": "command_context", "relation": "availableIn",
                                                "to": "application"},
                                               {"from": "topic", "relation": "usesCommand", "to": "command_context"}]},
-                      indexes=[{"jsonl": str(f), "name": "mcad", "product": "Acme MCAD", "version": "2027",
+                      indexes=[{"jsonl": str(f), "name": "se", "product": "CAD Lite", "version": "2027",
                                 "workspace": "mb"}])
     client.post("/api/workspaces", json={"id": "mb", "name": "mb"})
     st = sync_source("mb", cfg, cfg.indexes[0], "t")

@@ -157,10 +157,65 @@ class Result(BaseModel):
     facts: list[str] = Field(default_factory=list)
 
 
+class Coverage(BaseModel):
+    """Does the documentation answer this question? Lets the chatbot say "not covered" instead of guessing."""
+
+    answerable: Literal["yes", "partial", "no"] = "yes"
+    reason: str = ""
+    top_score: float | None = None          # best judge score (Cohere 0..1 or semantic 0..4); None without a judge
+    threshold: float | None = None
+    missing_terms: list[str] = Field(default_factory=list)   # specific terms from the question found in no result
+
+
 class RetrieveResponse(BaseModel):
     scope: Scope
     results: list[Result]
     stats: dict[str, Any]
+    coverage: Coverage = Field(default_factory=Coverage)
+
+
+_ACRONYM_SKIP = {"HOW", "WHAT", "WHY", "THE", "AND", "FOR", "API", "UI", "PDF", "URL", "ID", "OK"}
+
+
+def key_terms(question: str, product: str | None = None) -> list[str]:
+    """Specific things a question names that an answer must mention: standards (ISO 13485, 21 CFR Part 11),
+    quoted phrases, acronyms (FDA) and codes with digits (E1234). The product name is the scope, not a term."""
+    from .metadata import _STD, _standard
+
+    out: dict[str, str] = {}
+    for m in _STD.findall(question):
+        s = _standard(m)
+        out[s.lower()] = s
+    q = _STD.sub(" ", question)
+    for m in re.findall(r"[\"“]([^\"”]{3,60})[\"”]", q):
+        out[m.lower()] = m
+    for m in re.findall(r"\b(?:[A-Z]{2,}[A-Z0-9-]*|[A-Za-z]+-?\d+[A-Za-z0-9-]*)\b", q):
+        if m.upper() in _ACRONYM_SKIP or (product and m.lower() == product.lower()) or m.isdigit():
+            continue
+        out.setdefault(m.lower(), m)
+    return list(out.values())
+
+
+def assess_coverage(question: str, results: list[Result], judge: str, product: str | None = None,
+                    with_text: bool = True) -> Coverage:
+    from ..config import get_settings
+
+    st = get_settings()
+    if not results:
+        return Coverage(answerable="no", reason="no matching chunks in the documentation")
+    hay = " ".join(f"{r.title} {r.breadcrumb} {r.text} {' '.join(r.facts)}" for r in results).lower()
+    missing = [t for t in (key_terms(question, product) if with_text else [])
+               if re.search(rf"(?<![a-z0-9]){re.escape(t.lower())}(?![a-z0-9])", hay) is None]
+    scores = [r.rerank_score for r in results if r.rerank_score is not None]
+    top = max(scores) if scores else None
+    thr = {"cohere": st.retrieve_min_score_cohere, "semantic": st.retrieve_min_score_semantic}.get(judge)
+    if top is not None and thr is not None and top < thr:
+        return Coverage(answerable="no", top_score=top, threshold=thr, missing_terms=missing,
+                        reason=f"best match scores {top:.2f}, below {thr:.2f}: the documentation likely doesn't cover this")
+    if missing:
+        return Coverage(answerable="partial", top_score=top, threshold=thr, missing_terms=missing,
+                        reason="not found in any returned chunk: " + ", ".join(missing))
+    return Coverage(answerable="yes", top_score=top, threshold=thr)
 
 
 # ── scope ───────────────────────────────────────────────────────────────────
@@ -282,7 +337,7 @@ class Index:
         endpoint = (self.src.endpoint or self.cfg.endpoint).rstrip("/")
         key = os.environ.get(self.cfg.api_key_env, "") if self.cfg.api_key_env else ""
         headers = {"api-key": key} if key else _token.header()
-        http = self.client or httpx.Client(timeout=60)
+        http = self.client or http_retry.shared_client(60)
         r = http_retry.post(http, f"{endpoint}/indexes/{self.src.index}/docs/search", attempts=2,
                             what=f"{self.src.index} search", params={"api-version": self.cfg.api_version},
                             json=body, headers=headers)
@@ -386,7 +441,8 @@ def retrieve(cfg: SourcesFile, req: RetrieveRequest, *, session: Session | None 
     scope = resolve_scope(cfg, req.question, req.product, req.version, req.indexes, req.max_targets)
     stats["ms"]["scope"] = round((time.monotonic() - t0) * 1000)
     if not scope.targets:
-        return RetrieveResponse(scope=scope, results=[], stats=stats)
+        return RetrieveResponse(scope=scope, results=[], stats=stats,
+                                coverage=Coverage(answerable="no", reason="no index matches this product / version"))
 
     targets = [(t, cfg.get(t.index)) for t in scope.targets]
     extra = odata_filters(req.filters) + ([f"({req.filter})"] if req.filter else [])
@@ -573,7 +629,9 @@ def retrieve(cfg: SourcesFile, req: RetrieveRequest, *, session: Session | None 
     stats["results"] = len(results)
     stats["compare"] = _compare(order, index_keys, graph_keys, rscore, chosen)
     stats["ms"]["total"] = round((time.monotonic() - t0) * 1000)
-    return RetrieveResponse(scope=scope, results=results, stats=stats)
+    cov = assess_coverage(req.question, results, stats.get("rerank", "off") if rscore else "off", req.product,
+                          with_text=req.include_text)
+    return RetrieveResponse(scope=scope, results=results, stats=stats, coverage=cov)
 
 
 def _rerank(mode: str, question: str, cand: list[str], docs: dict, idx: dict[str, Index],

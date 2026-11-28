@@ -8,7 +8,7 @@ body { margin: 0; background: var(--bg); font-size: 14px; }
 a { color: var(--accent); text-decoration: none; }
 input, select, textarea, button, .button { font: inherit; border-radius: 6px; }
 input, select, textarea { border: 1px solid var(--line); padding: 6px 8px; background: #fff; width: 100%; }
-input[type='checkbox'] { width: auto; }
+input[type='checkbox'], input[type='radio'] { width: auto; margin-right: 6px; }
 label input, label select { width: auto; margin-left: 4px; }
 textarea { resize: vertical; }
 button, .button { background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); padding: 6px 12px; cursor: pointer; white-space: nowrap; display: inline-block; }
@@ -173,6 +173,8 @@ kbd { background: #f1f5f9; border: 1px solid var(--line); border-bottom-width: 2
 button.secondary { background: #fff; color: var(--accent); border-color: var(--line); }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
 .form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.form-grid label.check { flex-direction: row; align-items: flex-start; gap: 6px; }
+.form-grid label.check input { margin-top: 3px; }
 .form-grid .span2 { grid-column: span 2; }
 .list-row { padding: 8px; border-radius: 8px; border: 1px solid transparent; }
 .list-row:hover { background: #f8fafc; } .list-row.active { border-color: var(--accent); background: #eff6ff; }
@@ -239,3 +241,17 @@ a.button.disabled { opacity: .5; pointer-events: auto; cursor: not-allowed; }
 .cid { white-space: nowrap; margin-right: 4px; padding: 0 4px; border-radius: 4px; background: rgba(127,127,127,.12); font-size: 11px; }
 .cid.hit { background: rgba(47,85,151,.22); font-weight: 600; }
 .cmp-tbl { max-width: 560px; margin: 6px 0 10px; }
+
+/* admin console (Connections & runs) */
+.admin-tabs { flex-wrap: wrap; }
+.pill.warn { background: #ffedd5; color: #c2410c; }
+.modal-back { position: fixed; inset: 0; background: rgba(15,23,42,.45); display: grid; place-items: center; z-index: 40; padding: 16px; }
+.modal { width: min(720px, 100%); max-height: 90vh; overflow: auto; margin: 0; box-shadow: 0 10px 40px rgba(15,23,42,.25); }
+.checklist { list-style: none; padding: 0; margin: 8px 0 0; }
+.checklist li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.checklist li > div { flex: 1; } .checklist li.next { background: #eff6ff; box-shadow: inset 3px 0 0 var(--accent); padding-left: 8px; }
+.fill { display: inline-flex; align-items: center; gap: 6px; }
+.fill .track { display: inline-block; width: 90px; height: 8px; border-radius: 4px; background: #e2e8f0; overflow: hidden; }
+.fill i { display: block; height: 100%; border-radius: 4px; }
+tr.best td { background: #f0fdf4; font-weight: 600; }
+.copy-box { display: flex; gap: 8px; align-items: flex-start; } .copy-box > pre, .copy-box > code { flex: 1; min-width: 0; overflow-x: auto; margin: 0; padding: 4px 8px; }

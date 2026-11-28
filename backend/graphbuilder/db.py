@@ -204,6 +204,29 @@ class ExternalChunk(Base):
     synced_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class RagConfig(Base):
+    """The index catalog (rag-sources) as edited in the admin console: every save is a new version."""
+
+    __tablename__ = "rag_config"
+    version: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    body: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class AdminCheck(Base):
+    """Latest result of a check run from the admin console (connection test, preflight, profile, eval)."""
+
+    __tablename__ = "admin_checks"
+    kind: Mapped[str] = mapped_column(String(30), primary_key=True)      # connection | preflight | profile | eval
+    target: Mapped[str] = mapped_column(String(200), primary_key=True)   # index name, or "*"
+    status: Mapped[str] = mapped_column(String(10), default="ok")        # ok | warn | fail
+    detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    actor: Mapped[str] = mapped_column(String(200), default="")
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
 class SamlReplay(Base):
     """SAML assertion IDs already used (replay protection across API replicas)."""
 

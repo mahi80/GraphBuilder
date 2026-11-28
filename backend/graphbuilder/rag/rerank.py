@@ -39,7 +39,7 @@ def rerank(query: str, documents: list[str], *, top_n: int | None = None,
         return []
     url = rerank_endpoint(st.rerank_url)
     headers = {"Authorization": f"Bearer {st.rerank_api_key}"} if st.rerank_api_key else {}
-    http = client or httpx.Client(timeout=60)
+    http = client or http_retry.shared_client(60)
     r = http_retry.post(http, url, attempts=2, what="rerank", headers=headers,
                         json={"model": st.rerank_model, "query": query, "documents": [d[:4000] for d in documents],
                               "top_n": top_n or len(documents)})

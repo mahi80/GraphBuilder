@@ -25,7 +25,7 @@ def _http(client: httpx.Client | None = None):
     if not st.entity_search_endpoint:
         raise RuntimeError("set GB_ENTITY_SEARCH_ENDPOINT (https://<service>.search.windows.net)")
     headers = {"api-key": st.azure_search_key} if st.azure_search_key else _token.header()
-    return (client or httpx.Client(timeout=60)), st.entity_search_endpoint.rstrip("/"), headers, st.entity_search_index
+    return (client or http_retry.shared_client(60)), st.entity_search_endpoint.rstrip("/"), headers, st.entity_search_index
 
 
 def index_definition(name: str, dims: int = 0) -> dict[str, Any]:

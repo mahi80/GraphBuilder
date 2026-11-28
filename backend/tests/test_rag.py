@@ -46,38 +46,38 @@ def azure_transport(data, seen):
 
 
 def test_azure_import_pages_dedups_and_tracks_deletes(client, monkeypatch):
-    client.post("/api/workspaces", json={"id": "plm", "name": "plm", "seed": "bfsi"})
+    client.post("/api/workspaces", json={"id": "tc", "name": "tc", "seed": "bfsi"})
     monkeypatch.setenv("GB_AZURE_SEARCH_KEY", "k")
-    big = [f"Topic {i}: enable preference PLM_{i} to load graphics." for i in range(2300)]
-    data = {"plm-4-0": rows("4.0", big), "plm-4-2": rows("4.2", big[:2297] + ["changed a", "changed b", "changed c"])}
+    big = [f"Topic {i}: enable preference TC_{i} to load graphics." for i in range(2300)]
+    data = {"tc-2406": rows("2406", big), "tc-2412": rows("2412", big[:2297] + ["changed a", "changed b", "changed c"])}
     seen = []
     http = httpx.Client(transport=azure_transport(data, seen))
     cfg = SourcesFile(endpoint="https://x.search.windows.net", order_by="chunk_id", indexes=[
-        {"index": "plm-4-0", "product": "Acme PLM", "version": "4.0", "workspace": "plm"},
-        {"index": "plm-4-2", "product": "Acme PLM", "version": "4.2", "workspace": "plm"}])
-    a = sync_source("plm", cfg, cfg.indexes[0], "t", client=http)
-    b = sync_source("plm", cfg, cfg.indexes[1], "t", client=http)
+        {"index": "tc-2406", "product": "PDM", "version": "2406", "workspace": "tc"},
+        {"index": "tc-2412", "product": "PDM", "version": "2412", "workspace": "tc"}])
+    a = sync_source("tc", cfg, cfg.indexes[0], "t", client=http)
+    b = sync_source("tc", cfg, cfg.indexes[1], "t", client=http)
     assert a["new_chunks"] == 2300 and b["new_chunks"] == 3 and b["deduplicated"] == 2297
-    assert any("gt '4.0-" in x.get("filter", "") for x in seen)           # key-range paging past one page
-    data["plm-4-2"] = data["plm-4-2"][:-5]
-    again = sync_source("plm", cfg, cfg.indexes[1], "t", client=http)
+    assert any("gt '2406-" in x.get("filter", "") for x in seen)           # key-range paging past one page
+    data["tc-2412"] = data["tc-2412"][:-5]
+    again = sync_source("tc", cfg, cfg.indexes[1], "t", client=http)
     assert (again["unchanged"], again["gone"], again["new_chunks"]) == (2295, 5, 0)
     with session_scope() as s:
-        e = estimate(s, "plm")
-        row = s.query(ExternalChunk).filter_by(source="plm-4-2", external_id="4.2-7").one()
-        assert (row.product, row.version, row.breadcrumb) == ("Acme PLM", "4.2", "Bank docs > Regulation > Topic 7")
+        e = estimate(s, "tc")
+        row = s.query(ExternalChunk).filter_by(source="tc-2412", external_id="2412-7").one()
+        assert (row.product, row.version, row.breadcrumb) == ("PDM", "2412", "Bank docs > Regulation > Topic 7")
     assert e["unique_chunks"] == 2300 and e["dedup_saving"] > 0.45   # gone rows excluded and e["est_hours"] > 0
 
 
 def test_sync_reports_live_progress_with_total(client, monkeypatch):
-    client.post("/api/workspaces", json={"id": "plm", "name": "plm", "seed": "bfsi"})
+    client.post("/api/workspaces", json={"id": "tc", "name": "tc", "seed": "bfsi"})
     monkeypatch.setenv("GB_AZURE_SEARCH_KEY", "k")
-    data = {"plm-4-2": rows("4.2", [f"Topic {i}: preference PLM_{i}." for i in range(1700)])}
+    data = {"tc-2412": rows("2412", [f"Topic {i}: preference TC_{i}." for i in range(1700)])}
     seen = []
     cfg = SourcesFile(endpoint="https://x.search.windows.net", order_by="chunk_id",
-                      indexes=[{"index": "plm-4-2", "product": "Acme PLM", "version": "4.2", "workspace": "plm"}])
+                      indexes=[{"index": "tc-2412", "product": "PDM", "version": "2412", "workspace": "tc"}])
     ticks = []
-    sync_source("plm", cfg, cfg.indexes[0], "t", client=httpx.Client(transport=azure_transport(data, seen)),
+    sync_source("tc", cfg, cfg.indexes[0], "t", client=httpx.Client(transport=azure_transport(data, seen)),
                 progress=ticks.append)
     assert sum(1 for b in seen if b.get("count")) == 1                 # total asked once, on the first page only
     assert all(t["total"] == 1700 for t in ticks) and len(ticks) >= 3
@@ -122,9 +122,9 @@ def test_opensearch_search_after_paging():
         return httpx.Response(200, json={"hits": {"hits": [{**d, "sort": [d["_source"]["chunk_id"]]} for d in page]}})
 
     cfg = SourcesFile(order_by="chunk_id", opensearch={"endpoint": "https://os.example", "auth": "none"},
-                      indexes=[{"opensearch_index": "cad-chunks", "product": "Acme CAD", "version": "4.0"}])
+                      indexes=[{"opensearch_index": "cad-chunks", "product": "CAD", "version": "2406"}])
     recs = list(srcmod.iter_records(cfg, cfg.indexes[0], client=httpx.Client(transport=httpx.MockTransport(handler))))
-    assert len(recs) == 1500 and recs[-1].external_id == "c1499" and recs[0].product == "Acme CAD"
+    assert len(recs) == 1500 and recs[-1].external_id == "c1499" and recs[0].product == "CAD"
     assert calls[1]["search_after"] == ["c0999"] and calls[0]["sort"] == [{"chunk_id": "asc"}]
 
 
@@ -132,11 +132,11 @@ def test_opensearch_search_after_paging():
 
 def _build(client, tmp_path):
     client.post("/api/workspaces", json={"id": "bank", "name": "bank", "seed": "bfsi"})
-    f1, f2 = tmp_path / "b4.0.jsonl", tmp_path / "b4.2.jsonl"
-    f1.write_text("\n".join(json.dumps(r) for r in rows("4.0", [P1, P2, P3])))
-    f2.write_text("\n".join(json.dumps(r) for r in rows("4.2", [P1, P2])))
-    cfg = SourcesFile(indexes=[{"jsonl": str(f1), "name": "bank-4.0", "product": "Bank", "version": "4.0"},
-                               {"jsonl": str(f2), "name": "bank-4.2", "product": "Bank", "version": "4.2"}])
+    f1, f2 = tmp_path / "b2406.jsonl", tmp_path / "b2412.jsonl"
+    f1.write_text("\n".join(json.dumps(r) for r in rows("2406", [P1, P2, P3])))
+    f2.write_text("\n".join(json.dumps(r) for r in rows("2412", [P1, P2])))
+    cfg = SourcesFile(indexes=[{"jsonl": str(f1), "name": "bank-2406", "product": "Bank", "version": "2406"},
+                               {"jsonl": str(f2), "name": "bank-2412", "product": "Bank", "version": "2412"}])
     for src in cfg.indexes:
         sync_source("bank", cfg, src, "t")
     r = client.post("/api/workspaces/bank/rag/extract", json={"latest_only": False}).json()
@@ -154,25 +154,25 @@ def test_context_from_chunks_question_and_scope(client, tmp_path):
     with session_scope() as s:   # every mention recorded, not just the first chunk per entity
         assert s.query(ElementMention).count() >= 6
     r = client.post("/api/workspaces/bank/graph/context",
-                    json={"chunk_ids": ["bank-4.0:4.0-0"], "index_search": False}).json()
+                    json={"chunk_ids": ["bank-2406:2406-0"], "index_search": False}).json()
     texts = [f["text"] for f in r["facts"]]
     assert any("regulatedBy" in t for t in texts)
     reg = next(f for f in r["facts"] if f["relation"] == "regulatedBy")
-    assert reg["applies_to"] == ["Bank 4.0", "Bank 4.2"]                 # deduped chunk -> both versions
-    assert {c["chunk_id"] for c in reg["chunks"]} >= {"4.0-0", "4.2-0"}
+    assert reg["applies_to"] == ["Bank 2406", "Bank 2412"]                 # deduped chunk -> both versions
+    assert {c["chunk_id"] for c in reg["chunks"]} >= {"2406-0", "2412-0"}
     # graph -> chunk expansion: the Regalia chunk supports a neighbouring fact and is returned for fetching
     assert any(c["chunk_id"].endswith("-1") and "graph" in c["reasons"] for c in r["chunks"])
-    assert all(c["chunk_id"] != "4.0-0" for c in r["chunks"])            # never echo the chatbot's own chunk
+    assert all(c["chunk_id"] != "2406-0" for c in r["chunks"])            # never echo the chatbot's own chunk
     assert r["prompt"].startswith("Verified facts") and "[F1]" in r["prompt"]
 
     q = client.post("/api/workspaces/bank/graph/context",
                     json={"question": "Who regulates HDFC Bank?", "index_search": False}).json()
     assert q["entities"] and any(f["relation"] == "regulatedBy" for f in q["facts"])
 
-    # Master Direction is only documented in 4.0: strict 4.2 scope drops it, 4.0 keeps it
+    # Master Direction is only documented in 2406: strict 2412 scope drops it, 2406 keeps it
     md = {"question": "Master Direction on Credit Cards", "index_search": False, "strict_scope": True}
-    v12 = client.post("/api/workspaces/bank/graph/context", json={**md, "version": "4.2"}).json()
-    v06 = client.post("/api/workspaces/bank/graph/context", json={**md, "version": "4.0"}).json()
+    v12 = client.post("/api/workspaces/bank/graph/context", json={**md, "version": "2412"}).json()
+    v06 = client.post("/api/workspaces/bank/graph/context", json={**md, "version": "2406"}).json()
     assert not any(f["relation"] == "issuedBy" for f in v12["facts"])
     assert any(f["relation"] == "issuedBy" for f in v06["facts"])
 
@@ -187,15 +187,15 @@ def test_context_fuses_index_vector_hits_with_graph(client, tmp_path):
     get_engine()
 
     def searcher(s, ws, llm, req):      # stands in for the index's own hybrid (BM25 + vector) search
-        return [("bank-4.2", "4.2-1", 3.2), ("bank-4.0", "4.0-2", 1.1)]
+        return [("bank-2412", "2412-1", 3.2), ("bank-2406", "2406-2", 1.1)]
 
     with session_scope() as s:
         r = graph_context(s, get_graph_store(), get_llm(), "bank",
                           ContextRequest(question="premium card offers", max_chunks=10), searcher=searcher)
     by_id = {c.chunk_id: c for c in r.chunks}
-    for cid in ("4.2-1", "4.0-2"):                       # found by vector search AND graph -> fused to the top
+    for cid in ("2412-1", "2406-2"):                       # found by vector search AND graph -> fused to the top
         assert set(by_id[cid].reasons) == {"index", "graph"}
-    assert {c.chunk_id for c in r.chunks[:2]} == {"4.2-1", "4.0-2"}
+    assert {c.chunk_id for c in r.chunks[:2]} == {"2412-1", "2406-2"}
     assert any(f.relation == "offers" for f in r.facts)       # vector hit seeded the graph walk
     assert r.stats["index_hits"] == 2
 
@@ -210,7 +210,7 @@ def test_multi_workspace_context(client, tmp_path):
 
 
 def test_bm25_and_rrf():
-    sc = bm25(["3d", "graphics"], {"a": ["3d", "graphics", "load"], "b": ["graphics"], "c": ["other"]})
+    sc = bm25(["viewer3d", "graphics"], {"a": ["viewer3d", "graphics", "load"], "b": ["graphics"], "c": ["other"]})
     assert sc["a"] > sc["b"] and "c" not in sc
     fused = rrf([["a", "b"], ["b", "c"]])
     assert max(fused, key=fused.get) == "b"
@@ -313,40 +313,40 @@ def test_cosmos_gremlin_store_contract():
     from graphbuilder.graph.cosmos_gremlin import CosmosGremlinGraphStore, bucket
 
     fake = FakeCosmos()
-    st = CosmosGremlinGraphStore("acct.gremlin.cosmos.azure.com", "key", "db", graphs={"plm": "plm"},
+    st = CosmosGremlinGraphStore("acct.gremlin.cosmos.azure.com", "key", "db", graphs={"tc": "pdm"},
                                  submit=fake)
     src = Source(candidate_id="c1", chunk_id="k1", evidence="e1", confidence=0.9)
-    a = GraphNode(id="n_aaaa00000000000000000001", class_name="Task", name="Load 3D graphics",
+    a = GraphNode(id="n_aaaa00000000000000000001", class_name="Task", name="Load Viewer3D graphics",
                   properties={"step_count": 4}, sources=[src])
-    b = GraphNode(id="n_bbbb00000000000000000002", class_name="Product", name="Acme PLM")
-    st.upsert_node("plm", a)
-    st.upsert_node("plm", b)
-    st.upsert_node("plm", a.model_copy(update={"name": "Loading 3D graphics", "sources": [
+    b = GraphNode(id="n_bbbb00000000000000000002", class_name="Product", name="PDM")
+    st.upsert_node("tc", a)
+    st.upsert_node("tc", b)
+    st.upsert_node("tc", a.model_copy(update={"name": "Loading Viewer3D graphics", "sources": [
         Source(candidate_id="c2", evidence="e2")]}))
-    got = st.get_node("plm", a.id)
-    assert got.name == "Load 3D graphics" and got.aliases == ["Loading 3D graphics"]
+    got = st.get_node("tc", a.id)
+    assert got.name == "Load Viewer3D graphics" and got.aliases == ["Loading Viewer3D graphics"]
     assert got.properties == {"step_count": 4} and [x.candidate_id for x in got.sources] == ["c1", "c2"]
     assert fake.v[a.id]["properties"]["pk"][0]["value"] == bucket(a.id)          # partition key set on addV
-    assert all(g == "plm" for g, _, _ in fake.scripts)                   # workspace -> graph container
-    e = GraphEdge(id=edge_id("plm", a.id, "performedIn", b.id), source=a.id, target=b.id, relation="performedIn",
+    assert all(g == "pdm" for g, _, _ in fake.scripts)                   # workspace -> graph container
+    e = GraphEdge(id=edge_id("tc", a.id, "performedIn", b.id), source=a.id, target=b.id, relation="performedIn",
                   confidence=0.8, sources=[src])
-    st.upsert_edge("plm", e)
-    st.upsert_edge("plm", e.model_copy(update={"confidence": 0.95, "sources": [Source(candidate_id="c9")]}))
-    sub = st.neighborhood("plm", [a.id])
+    st.upsert_edge("tc", e)
+    st.upsert_edge("tc", e.model_copy(update={"confidence": 0.95, "sources": [Source(candidate_id="c9")]}))
+    sub = st.neighborhood("tc", [a.id])
     assert {n.id for n in sub.nodes} == {a.id, b.id} and sub.edges[0].confidence == 0.95
     assert len(sub.edges[0].sources) == 2
-    plan = st.execute_plan("plm", QueryPlan(start_classes=["Task"], hops=[Hop(relation="performedIn")]))
+    plan = st.execute_plan("tc", QueryPlan(start_classes=["Task"], hops=[Hop(relation="performedIn")]))
     assert plan.result_ids == [b.id]
     with pytest.raises(KeyError):
-        st.upsert_edge("plm", GraphEdge(id="e_x", source=a.id, target="n_missing", relation="r"))
-    assert st.stats("plm") == {"nodes": 2, "edges": 1, "by_class": {"Task": 1, "Product": 1},
+        st.upsert_edge("tc", GraphEdge(id="e_x", source=a.id, target="n_missing", relation="r"))
+    assert st.stats("tc") == {"nodes": 2, "edges": 1, "by_class": {"Task": 1, "Product": 1},
                               "by_relation": {"performedIn": 1}}
-    res = st.bulk_upsert("plm", [GraphNode(id=f"n_{i:04x}000000000000000000", class_name="Task", name=f"t{i}")
+    res = st.bulk_upsert("tc", [GraphNode(id=f"n_{i:04x}000000000000000000", class_name="Task", name=f"t{i}")
                                 for i in range(20)], [])
-    assert res["nodes"] == 20 and st.stats("plm")["nodes"] == 22
-    assert st.delete_edge("plm", e.id) and st.delete_node("plm", a.id) and not st.delete_node("plm", a.id)
-    st.clear("plm")
-    assert st.stats("plm")["nodes"] == 0
+    assert res["nodes"] == 20 and st.stats("tc")["nodes"] == 22
+    assert st.delete_edge("tc", e.id) and st.delete_node("tc", a.id) and not st.delete_node("tc", a.id)
+    st.clear("tc")
+    assert st.stats("tc")["nodes"] == 0
     assert fake.pk_reads > 0                                                    # single-vertex ops hit one partition
 
 
@@ -402,11 +402,11 @@ def _ctx(req_kw, searcher, monkeypatch=None):
 
 
 def only_index(s, ws, llm, req):
-    return [("bank-4.0", "4.0-2", 2.0)]          # Master Direction chunk: an index-only hit for this question
+    return [("bank-2406", "2406-2", 2.0)]          # Master Direction chunk: an index-only hit for this question
 
 
 def regalia_hit(s, ws, llm, req):
-    return [("bank-4.2", "4.2-1", 2.0)]          # supports only one graph fact -> low in the graph's own order
+    return [("bank-2412", "2412-1", 2.0)]          # supports only one graph fact -> low in the graph's own order
 
 
 def test_fusion_weights_change_the_order(client, tmp_path):
@@ -414,10 +414,10 @@ def test_fusion_weights_change_the_order(client, tmp_path):
     q = {"question": "Who regulates HDFC Bank?", "max_chunks": 10}
     idx_heavy = _ctx({**q, "index_weight": 5.0, "graph_weight": 0.1}, regalia_hit)
     graph_heavy = _ctx({**q, "index_weight": 0.1, "graph_weight": 5.0}, regalia_hit)
-    assert idx_heavy.chunks[0].chunk_id == "4.2-1"
-    assert graph_heavy.chunks[0].chunk_id != "4.2-1"
+    assert idx_heavy.chunks[0].chunk_id == "2412-1"
+    assert graph_heavy.chunks[0].chunk_id != "2412-1"
     no_graph = _ctx({**q, "use_graph_chunks": False}, regalia_hit)
-    assert [c.chunk_id for c in no_graph.chunks] == ["4.2-1"]
+    assert [c.chunk_id for c in no_graph.chunks] == ["2412-1"]
 
 
 def test_reranker_reorders_and_falls_back(client, tmp_path, monkeypatch):
@@ -455,8 +455,8 @@ def test_eval_scores_modes_and_picks_best(client, tmp_path):
 
     assert score([("a:1", "1"), ("a:2", "2")], {"a:2"}, 2) == {"recall": 1.0, "mrr": 0.5, "ndcg": pytest.approx(0.6309, 1e-3)}
     _build(client, tmp_path)
-    items = [EvalItem(question="Who regulates HDFC Bank?", relevant=["bank-4.0:4.0-0"]),
-             EvalItem(question="Which card does HDFC Bank offer?", relevant=["4.0-1", "4.2-1"])]
+    items = [EvalItem(question="Who regulates HDFC Bank?", relevant=["bank-2406:2406-0"]),
+             EvalItem(question="Which card does HDFC Bank offer?", relevant=["2406-1", "2412-1"])]
     with session_scope() as s:
         res = run_eval(s, get_graph_store(), get_llm(), "bank", items, k=5, searcher=only_index, sweep=[0.5, 2.0])
     r = res["results"]

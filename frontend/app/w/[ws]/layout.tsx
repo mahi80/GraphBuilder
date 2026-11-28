@@ -5,6 +5,7 @@ import { useParams, usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast, Toaster } from '@/components/Toast';
 import UserMenu from '@/components/UserMenu';
+import AdminLink from '@/app/admin/AdminLink';
 import { api, Stats } from '@/lib/api';
 import { errMsg, startPolling } from '@/lib/util';
 
@@ -79,6 +80,7 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
             <span>{n(stats.documents)} docs</span><span>ontology v{stats.ontology.version}</span>
           </div>
         )}
+        <AdminLink />
         <UserMenu />
       </header>
       {steps.length > 0 && (

@@ -35,7 +35,7 @@ allowed_cidrs = [] # e.g. ["203.0.113.0/24"] to limit who can open the app
 
 # ── Graph store: Azure Cosmos DB for Apache Gremlin (one graph per product) ──
 # graph_store            = "cosmos"
-# cosmos_graphs          = ["plm", "cad", "alm"]
+# cosmos_graphs          = ["pdm", "cad", "alm"]
 # cosmos_throughput_mode = "shared"      # or "per_graph"
 # cosmos_max_throughput  = 10000
 
@@ -45,7 +45,7 @@ allowed_cidrs = [] # e.g. ["203.0.113.0/24"] to limit who can open the app
 
 # ── Graph store: Azure Cosmos DB for Apache Gremlin (one graph per product) ──
 # graph_store            = "cosmos"
-# cosmos_graphs          = ["plm", "cad", "alm"]
+# cosmos_graphs          = ["pdm", "cad", "alm"]
 # cosmos_throughput_mode = "shared"      # or "per_graph"
 # cosmos_max_throughput  = 10000
 

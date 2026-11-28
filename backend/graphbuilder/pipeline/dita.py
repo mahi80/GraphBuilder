@@ -1,7 +1,7 @@
 """DITA ingestion: ditamaps/bookmaps, topics, conref / conkeyref / keyref, glossary entries.
 
 Produces one "page" per topic, prefixed with a breadcrumb header such as
-  [Acme PLM Admin > Workflows > Creating a workflow template]  (task)
+  [PDM Admin > Workflows > Creating a workflow template]  (task)
 so every chunk and every extracted fact keeps its place in the documentation tree.
 
 XML is parsed with defusedxml (no external entities / DTD fetching / entity expansion attacks).

@@ -22,7 +22,7 @@ NAMES = ["chunk_id", "content", "parents", "url", "title", "book_title", "chapte
 
 def docs(cmd="Hole"):
     return [{"chunk_id": f"c{i}", "content": f"Step {i}.", "parents": "t1", "url": "u", "title": "Create a hole",
-             "book_title": "Guide", "chapter_title": "Parts", "product": "Acme MCAD", "version": "2027",
+             "book_title": "Guide", "chapter_title": "Parts", "product": "CAD Lite", "version": "2027",
              "application": ["Part", "Sheet Metal"], "command_context": cmd, "topic_type": "task", "access": "public"}
             for i in range(3)]
 
@@ -48,8 +48,8 @@ def fake(definition=True, sortable=True, drop=(), cmd="Hole"):
 
 def cfg(**src):
     return SourcesFile(endpoint="https://x.search.windows.net", fields=FIELDS, metadata=META, order_by="chunk_id",
-                       indexes=[{"index": "techdocs_acme_mcad_2027_index", "product": "Acme MCAD",
-                                 "version": "2027", "workspace": "mcad", "vector_field": "embedding", **src}])
+                       indexes=[{"index": "techdocs_designhub_cad_lite_2027_index", "product": "CAD Lite",
+                                 "version": "2027", "workspace": "se", "vector_field": "embedding", **src}])
 
 
 def by_name(r):
@@ -91,10 +91,10 @@ def test_preflight_without_definition_probes_paging_and_flags_split(monkeypatch)
 
 
 def test_preflight_jsonl_ontology_clash_and_api(client, tmp_path, monkeypatch):
-    f = tmp_path / "mcad.jsonl"
+    f = tmp_path / "se.jsonl"
     f.write_text("\n".join(json.dumps(d) for d in docs()))
-    c = SourcesFile(fields=FIELDS, metadata=META, indexes=[{"jsonl": str(f), "name": "mcad", "product": "Acme MCAD",
-                                                            "version": "2027", "workspace": "mcad"}])
+    c = SourcesFile(fields=FIELDS, metadata=META, indexes=[{"jsonl": str(f), "name": "se", "product": "CAD Lite",
+                                                            "version": "2027", "workspace": "se"}])
     clash = Ontology(classes=[ClassDef(name="Feature"), ClassDef(name="Client")],
                      relations=[RelationDef(name="availableIn", domain="Feature", range="Client")])
     r = preflight(c, c.indexes[0], ontology=clash)
@@ -105,6 +105,6 @@ def test_preflight_jsonl_ontology_clash_and_api(client, tmp_path, monkeypatch):
     from graphbuilder.config import get_settings
 
     monkeypatch.setattr(get_settings(), "rag_sources_file", str(yml))
-    out = client.get("/api/rag/preflight", params={"source": "mcad"}).json()
+    out = client.get("/api/rag/preflight", params={"source": "se"}).json()
     assert out["status"] == "ok" and out["preview"]["entity_counts"]["Command"] == 1
     assert client.get("/api/rag/preflight", params={"source": "nope"}).status_code == 404

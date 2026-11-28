@@ -1,1 +1,1 @@
-Release notes: Acme PLM 4.2 adds active workspace workflow viewer.
+Release notes: PDM 2412 adds active workspace workflow viewer.

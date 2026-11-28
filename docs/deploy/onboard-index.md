@@ -1,6 +1,6 @@
 # Onboard a new RAG index
 
-Use this checklist every time a new product or version index should feed the graph (e.g. *Acme PLM 5.0* goes
+Use this checklist every time a new product or version index should feed the graph (e.g. *PDM 2506* goes
 live). About 30 minutes of work, plus extraction time, which depends on size (step 6 tells you).
 
 ## 1. Check the index has what GraphBuilder needs
@@ -24,7 +24,7 @@ rebuilt next.
 
 ## 2. Decide which graph (workspace) it feeds
 
-- **Same product, new version** → the existing product graph (e.g. `plm`). Identical text is deduplicated,
+- **Same product, new version** → the existing product graph (e.g. `pdm`). Identical text is deduplicated,
   and version becomes a filter. *This is the usual case.*
 - **New product** → a new graph:
   1. Azure: add the name to `cosmos_graphs` in `infra/azure/terraform.tfvars` and run `./deploy/azure.sh`.
@@ -42,10 +42,10 @@ rebuilt next.
 ## 4. Add one entry to `rag-sources.yaml`
 
 ```yaml
-  - index: plm-5-0-docs          # Azure index name   (OpenSearch: opensearch_index: plm-5-0-chunks)
-    product: Acme PLM
-    version: "5.0"                # quotes keep "5.0" a string
-    workspace: plm               # the graph from step 2
+  - index: tc-2506-docs          # Azure index name   (OpenSearch: opensearch_index: tc-2506-chunks)
+    product: PDM
+    version: "2506"              # quotes keep "2506" a string
+    workspace: pdm        # the graph from step 2
     vector_field: contentVector  # optional: reuse the index's embeddings at query time
     # vectorizer: true           # Azure index with an integrated vectorizer (query text is embedded by the service)
     # semantic_config: default   # optional: Azure semantic ranker
@@ -60,34 +60,34 @@ Check that the new index shows up in the **AI Search** tab.
 
 ## 5. Pilot
 
-1. **Sources → Sync** on the new index, or `rag sync plm-5-0-docs --limit 2000`. Expect "N chunks read · X new · Y
+1. **Sources → Sync** on the new index, or `rag sync tc-2506-docs --limit 2000`. Expect "N chunks read · X new · Y
    deduplicated". With a previous version already imported, most chunks dedup, which is the point.
 2. **Sources → Pilot: 200 chunks** → check the facts in **Review**: are the classes right, is the evidence quoted
    correctly? Fix the ontology if needed (**Ontology** tab) before the full run.
 
 ## 6. Size and cost
 
-Look at **Sources → Size & cost**, or run `rag estimate --ws plm --workers <n>`: unique chunks, dedup saving,
+Look at **Sources → Size & cost**, or run `rag estimate --ws pdm --workers <n>`: unique chunks, dedup saving,
 tokens, hours. Agree on the budget / GPU time **before** the full extraction.
 
 ## 7. Full run
 
 1. **Sync** the whole index (no LLM cost).
-2. **Extract latest versions**, or `rag extract --ws plm --version 5.0 --auto-approve 0.9`. Only the new
+2. **Extract latest versions**, or `rag extract --ws pdm --version 2506 --auto-approve 0.9`. Only the new
    text is extracted; chunks shared with older versions were done before.
-3. Watch progress: `status --ws plm`, the **Monitor** tab for alerts, and the review backlog.
-4. Azure, large scale: `rag index-entities --ws plm` refreshes the entity index.
+3. Watch progress: `status --ws pdm`, the **Monitor** tab for alerts, and the review backlog.
+4. Azure, large scale: `rag index-entities --ws pdm` refreshes the entity index.
 
 ## 8. Verify with the chatbot path
 
-**Sources → Chatbot context tester**: ask 5–10 real questions with scope *Acme PLM 5.0*. You should see facts
-tagged *Acme PLM 5.0* and chunks marked **graph** and/or **vector/BM25 hit**. For a measurable check, add the
-questions to your eval file and run `rag eval --ws plm --file eval.jsonl`.
+**Sources → Chatbot context tester**: ask 5–10 real questions with scope *PDM 2506*. You should see facts
+tagged *PDM 2506* and chunks marked **graph** and/or **vector/BM25 hit**. For a measurable check, add the
+questions to your eval file and run `rag eval --ws pdm --file eval.jsonl`.
 
 ## 9. Tell the chatbot
 
-If the chatbot filters by version, it can now send `"version": "5.0"` to `/graph/context`. Chunk references come
-back as `plm-5-0-docs:<chunk id>`, so the chatbot fetches them from the index it already uses.
+If the chatbot filters by version, it can now send `"version": "2506"` to `/graph/context`. Chunk references come
+back as `tc-2506-docs:<chunk id>`, so the chatbot fetches them from the index it already uses.
 
 ## Keeping it fresh
 

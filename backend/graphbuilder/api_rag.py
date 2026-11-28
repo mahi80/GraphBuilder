@@ -63,7 +63,7 @@ def list_sources(s: Session = Depends(get_session), _: Principal = Depends(requi
 
 @router.get("/rag/preflight")
 def rag_preflight(source: str, sample: int = Query(5, ge=1, le=50), s: Session = Depends(get_session),
-                  _: Principal = Depends(require("editor"))):
+                  _p: Principal = Depends(require("editor"))):
     """Check one index against rag-sources.yaml (fields, paging key, metadata values, ontology). Reads only."""
     from .rag.preflight import preflight
 
@@ -73,12 +73,17 @@ def rag_preflight(source: str, sample: int = Query(5, ge=1, le=50), s: Session =
     except KeyError as e:
         raise HTTPException(404, str(e)) from e
     onto = onto_svc.get_active(s, src.ws)[1] if s.get(Workspace, src.ws) else None
-    return preflight(cfg, src, sample=sample, ontology=onto)
+    res = preflight(cfg, src, sample=sample, ontology=onto)
+    from .api_admin import record_check
+
+    record_check(s, "preflight", src.name, res.status, {"checks": len(res.checks)}, _p.sub)
+    return res
 
 
 @router.get("/rag/profile")
 def rag_profile(source: str | None = None, workspace: str | None = None,
-                sample: int = Query(1000, ge=10, le=5000), _: Principal = Depends(require("editor"))):
+                sample: int = Query(1000, ge=10, le=5000), s: Session = Depends(get_session),
+                _p: Principal = Depends(require("editor"))):
     """What is really in the indexes: chunk counts, field fill rates, structure, text entities, encoding problems,
     shared text across versions, and the estimated graph (nodes, edges, Cosmos RU / GB, sync time). Reads only.
     One source, one workspace (product line), or every enabled source."""
@@ -93,7 +98,13 @@ def rag_profile(source: str | None = None, workspace: str | None = None,
     if not targets:
         raise HTTPException(404, f"no enabled sources for workspace '{workspace}'")
     res = profile_many(cfg, targets, sample=sample)
-    return {"summary": summary(res), "indexes": [r.model_dump() for r in res]}
+    out = {"summary": summary(res), "indexes": [r.model_dump() for r in res]}
+    from .api_admin import record_check
+
+    sm = out["summary"]
+    record_check(s, "profile", "*", "fail" if sm["failed"] else "ok",
+                 {k: sm[k] for k in ("indexes", "failed", "chunks", "nodes", "edges")}, _p.sub)
+    return out
 
 
 class SyncIn(BaseModel):
@@ -236,7 +247,7 @@ class MultiContextIn(ContextRequest):
 @router.post("/rag/context")
 def multi_context(body: MultiContextIn, s: Session = Depends(get_session), store: GraphStore = Depends(store_dep),
                   p: Principal = Depends(require("viewer"))):
-    """Fan out over several graphs (e.g. Acme CAD + Acme PLM for a cross-product question) and merge the results."""
+    """Fan out over several graphs (e.g. CAD + PDM for a cross-product question) and merge the results."""
     llm = get_llm()
     facts: list[ContextFact] = []
     chunks, entities, per_ws = [], [], {}

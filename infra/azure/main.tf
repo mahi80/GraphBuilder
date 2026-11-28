@@ -270,6 +270,7 @@ locals {
     GB_REDACT_PII             = "true"
     GB_AUTO_APPROVE_THRESHOLD = var.auto_approve_threshold
     GB_INBOX_DIR              = "/data/inbox"
+    GB_SYNC_CRON              = var.sync_cron # shown in the admin console
     GB_BLOB_ACCOUNT_URL       = azurerm_storage_account.this.primary_blob_endpoint
     GB_BLOB_CONTAINER         = azurerm_storage_container.exports.name
     GB_ONTOLOGY_CACHE_DIR     = "/data/ontology-cache"

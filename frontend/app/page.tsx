@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import UserMenu from '@/components/UserMenu';
+import AdminLink from './admin/AdminLink';
 import { api, post } from '@/lib/api';
 import { errMsg } from '@/lib/util';
 
@@ -38,7 +39,7 @@ export default function Home() {
 
   return (
     <div className="home">
-      <div className="row"><h1>⬢ GraphBuilder</h1><div className="spacer" /><UserMenu dark={false} /></div>
+      <div className="row"><h1>⬢ GraphBuilder</h1><div className="spacer" /><AdminLink className="button ghost" /><UserMenu dark={false} /></div>
       <p className="muted">Governed knowledge graphs from documents — LLM extraction, human review, Amazon Neptune.</p>
       {error && <div className="error">{error}</div>}
       <section className="card">

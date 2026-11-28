@@ -26,7 +26,8 @@ type RRes = { rank: number; score: number; reasons: string[]; index: string; pro
 type Cmp = { candidates: number; in_results: number; avg_rerank: number | null };
 type RResp = { scope: { targets: { index: string; product: string; version: string }[]; notes: string[];
   ambiguous: boolean; candidates: string[] }; results: RRes[]; stats: { notes: string[]; ms: Record<string, number>; rerank?: string;
-  compare?: Record<string, Cmp> } };
+  compare?: Record<string, Cmp> };
+  coverage?: { answerable: 'yes' | 'partial' | 'no'; reason: string; missing_terms: string[] } };
 
 type Stats = { graph: { nodes: number; edges: number }; candidates: Record<string, number> };
 type Progress = { jobs: Record<string, number>; candidates: Record<string, number>; auto_approved: number };
@@ -268,9 +269,9 @@ export default function AiSearchPage() {
             <pre>{`endpoint: https://<search-service>.search.windows.net
 order_by: chunk_id
 indexes:
-  - index: plm-4-2
-    product: Acme PLM
-    version: "4.2"
+  - index: tc-2412
+    product: PDM
+    version: "2412"
     workspace: ${ws}`}</pre>
             <p className="muted small">Full checklist: <code>docs/deploy/onboard-index.md</code></p>
           </div>)}
@@ -382,7 +383,7 @@ indexes:
         </div>
         <h4>🔎 Retrieval tester <span className="muted small">POST /api/rag/retrieve: best-matching chunks, no generation</span></h4>
         <form onSubmit={doRetrieve} className="toolbar">
-          <input style={{ flex: 1, minWidth: 320 }} aria-label="Retrieval question" placeholder="Ask what a user would ask, e.g. how do I create a hole in Acme MCAD 2027" value={rq} onChange={(e) => setRq(e.target.value)} />
+          <input style={{ flex: 1, minWidth: 320 }} aria-label="Retrieval question" placeholder="Ask what a user would ask, e.g. how do I create a hole in CAD Lite 2027" value={rq} onChange={(e) => setRq(e.target.value)} />
           <select value={rprod} onChange={(e) => { setRprod(e.target.value); setRver(''); }}>
             <option value="">product: detect</option>
             {products.map((p) => <option key={p} value={p}>{p}</option>)}
@@ -408,6 +409,10 @@ indexes:
                 : <b>Choose a product: {rres.scope.candidates.join(', ')}</b>}
               {' '}<span className="muted">{rres.results.length} results · {rres.stats.ms?.total ?? 0} ms</span>
             </p>
+            {rres.coverage && rres.coverage.answerable !== 'yes' && (
+              <p className={`pill ${rres.coverage.answerable === "no" ? "failed" : "warn"}`} role="status">
+                {rres.coverage.answerable === 'no' ? 'Not covered by the documentation' : 'Partly covered'}: {rres.coverage.reason}
+              </p>)}
             {[...rres.scope.notes, ...(rres.stats.notes ?? [])].map((n) => <p key={n} className="muted small">note: {n}</p>)}
             {rres.stats.compare && (
               <table className="tbl cmp-tbl"><thead><tr><th>Source</th><th>Candidates</th><th>In results</th>

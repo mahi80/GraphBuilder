@@ -7,16 +7,16 @@ One YAML file describes all indexes (e.g. one per product), the field names, and
     fields: {id: chunk_id, text: content, parent: parent_id, url: url, title: title, breadcrumb: breadcrumb}
     order_by: chunk_id                        # a sortable field: lets the import page past Azure's 100k $skip limit
     indexes:
-      - {index: plm-4-2-docs, product: Acme PLM, version: "4.2"}
-      - {index: cad-4-0-docs, product: Acme CAD, version: "4.0", filter: "lang eq 'en'"}
-      - {jsonl: /data/exports/alm-4-0.jsonl, name: alm-4-0, product: Acme ALM, version: "4.0"}
+      - {index: tc-2412-docs, product: PDM, version: "2412"}
+      - {index: cad-2406-docs, product: CAD, version: "2406", filter: "lang eq 'en'"}
+      - {jsonl: /data/exports/alm-2410.jsonl, name: alm-2410, product: ALM, version: "2410"}
 
 Amazon OpenSearch (managed domain or Serverless) works the same way; existing vectors are not needed or touched:
 
     opensearch: {endpoint: https://search-docs-xyz.ap-south-1.es.amazonaws.com, auth: sigv4, service: es,
                  region: ap-south-1}           # service: aoss for OpenSearch Serverless; auth: basic -> user/password env
     indexes:
-      - {opensearch_index: cad-4-0-chunks, product: Acme CAD, version: "4.0"}
+      - {opensearch_index: cad-2406-chunks, product: CAD, version: "2406"}
 """
 
 from __future__ import annotations
@@ -209,7 +209,7 @@ class SourcesFile(BaseModel):
     seed: str = ""                      # or a seed name, e.g. bfsi
     indexes: list[SourceDef] = Field(default_factory=list)
     # Retrieval (rag retrieve / POST /api/rag/retrieve)
-    aliases: dict[str, list[str]] = Field(default_factory=dict)   # product -> other names, e.g. {Acme PLM: [PLM]}
+    aliases: dict[str, list[str]] = Field(default_factory=dict)   # product -> other names, e.g. {PDM: [TC]}
     query_filter: str = ""              # OData filter added to every retrieval query, e.g. "access ne 'internal'"
     # graph seeds: entities named in the question are looked up tier by tier (titles first, then content terms);
     # a later tier is only searched when the earlier ones found fewer than k entities. Empty: one search, all classes.
@@ -357,7 +357,7 @@ def iter_azure(cfg: SourcesFile, src: SourceDef, *, client: httpx.Client | None 
     order_by = src.order_by if src.order_by is not None else cfg.order_by
     key = os.environ.get(cfg.api_key_env, "") if cfg.api_key_env else ""
     tok = None if key else _Token()
-    http = client or httpx.Client(timeout=120)
+    http = client or http_retry.shared_client(120)
     url = f"{endpoint}/indexes/{src.index}/docs/search"
     last, skip, n = None, 0, 0
     while True:
@@ -539,7 +539,7 @@ def search_index(cfg: SourcesFile, src: SourceDef, query: str, *, k: int = 20, q
         body["vectorQueries"] = [vq]
     if src.semantic_config:
         body.update({"queryType": "semantic", "semanticConfiguration": src.semantic_config})
-    http = client or httpx.Client(timeout=60)
+    http = client or http_retry.shared_client(60)
     r = http_retry.post(http, f"{endpoint}/indexes/{src.index}/docs/search", attempts=2, what=f"{src.index} search",
                         params={"api-version": cfg.api_version}, json=body, headers=headers)
     r.raise_for_status()

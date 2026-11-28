@@ -12,6 +12,16 @@ from .sources import SourceDef, SourcesFile, load_sources
 
 
 def sources() -> SourcesFile:
+    """The active index catalog: the latest version saved in the admin console, else the YAML file."""
+    from sqlalchemy import select
+
+    from ..db import RagConfig
+
+    with session_scope() as s:
+        row = s.scalars(select(RagConfig).order_by(RagConfig.version.desc()).limit(1)).first()
+        body = dict(row.body) if row else None
+    if body is not None:
+        return SourcesFile(**body)
     return load_sources(get_settings().rag_sources_file)
 
 

@@ -11,14 +11,16 @@
   python -m graphbuilder.cli export --ws loans --format ttl -o graph.ttl
   python -m graphbuilder.cli rag preflight --all              # check every index against rag-sources.yaml (reads only)
   python -m graphbuilder.cli rag profile --all --csv p.csv    # chunk counts, field fill, estimated graph size (reads only)
-  python -m graphbuilder.cli export --ws plm --format okf --product Acme PLM --version 4.2 -o plm-okf/   # or .zip
+  python -m graphbuilder.cli rag gen-questions src --n 200 --out eval.jsonl   # labelled test questions from the index
+  python -m graphbuilder.cli rag gate --candidate new.yaml --file eval.jsonl  # regression check before a change
+  python -m graphbuilder.cli export --ws tc --format okf --product PDM --version 2412 -o tc-okf/   # or .zip
   python -m graphbuilder.cli rag list                                        # indexes in config/rag-sources.yaml
   python -m graphbuilder.cli rag sync --all [--extract]                      # stream every index -> its workspace
-  python -m graphbuilder.cli rag estimate --ws plm-4-2 [--workers 8]         # chunks, dedup, tokens, hours
-  python -m graphbuilder.cli rag extract --ws plm --latest [--max-chunks 2000]
-  python -m graphbuilder.cli rag context --ws plm -q "How do I load 3D graphics in Acme PLM?"
-  python -m graphbuilder.cli rag cosmos-check --ws plm                       # live write/read/traverse test
-  python -m graphbuilder.cli rag eval --ws plm --file eval.jsonl --k 8         # index vs graph vs fused, best weight
+  python -m graphbuilder.cli rag estimate --ws tc-2412 [--workers 8]         # chunks, dedup, tokens, hours
+  python -m graphbuilder.cli rag extract --ws pdm --latest [--max-chunks 2000]
+  python -m graphbuilder.cli rag context --ws pdm -q "How do I load Viewer3D graphics in PDM?"
+  python -m graphbuilder.cli rag cosmos-check --ws pdm                # live write/read/traverse test
+  python -m graphbuilder.cli rag eval --ws pdm --file eval.jsonl --k 8  # index vs graph vs fused, best weight
   python -m graphbuilder.cli structured introspect --ws loans --name core --source core [--llm]
   python -m graphbuilder.cli structured introspect --ws loans --name core --om-schema mysql_prod.bank.core --source core
   python -m graphbuilder.cli structured export <id> --ws loans -o out/       # mapping.ttl (R2RML) + ontology.ttl
@@ -356,6 +358,55 @@ def cmd_rag(a) -> None:  # noqa: C901 - small dispatcher
         print(f"{len(results)} index(es): {len(results) - bad - warn} ok, {warn} with warnings, {bad} failing",
               file=sys.stderr)
         sys.exit(1 if bad else 0)
+    if a.action == "gen-questions":
+        from .llm import get_llm
+        from .rag.questions import generate_questions
+
+        cfg = sources()
+        targets = [cfg.get(a.source)] if a.source else [x for x in cfg.indexes if x.enabled and (
+            not a.ws or x.ws == a.ws)]
+        if not targets:
+            sys.exit("usage: rag gen-questions SOURCE | --ws WS | --all  [--n 50] [--unanswerable 10] [--out f.jsonl]")
+        lines: list[str] = []
+        for src in targets:
+            out = generate_questions(cfg, src, get_llm(), n=a.n, unanswerable=a.unanswerable, workspace=src.ws)
+            lines += [json.dumps(x, ensure_ascii=False) for x in out["items"]]
+            print(f"{src.name}: {out['answerable']} answerable + {out['unanswerable']} unanswerable "
+                  f"(dropped {out['dropped']})", file=sys.stderr)
+        text = "\n".join(lines) + ("\n" if lines else "")
+        if a.out:
+            Path(a.out).write_text(text, encoding="utf-8")
+            print(f"wrote {a.out}; review a sample before trusting the numbers", file=sys.stderr)
+        else:
+            sys.stdout.write(text)
+        return
+    if a.action == "gate":
+        import yaml
+
+        from .config import get_settings
+        from .graph import get_graph_store
+        from .llm import get_llm
+        from .rag.evaluate import EvalItem
+        from .rag.gate import gate_check
+        from .rag.sources import SourcesFile
+
+        if not (a.candidate and a.file):
+            sys.exit("usage: rag gate --candidate new-rag-sources.yaml --file eval.jsonl [--k 8]")
+        cand = SourcesFile(**(yaml.safe_load(Path(a.candidate).read_text()) or {}))
+        items = [EvalItem(**json.loads(ln)) for ln in Path(a.file).read_text().splitlines() if ln.strip()]
+        st = get_settings()
+        with session_scope() as s:
+            res = gate_check(s, get_graph_store(), get_llm(), sources(), cand, items, k=a.k, sample=a.sample or 10**6,
+                             tolerance=st.gate_tolerance, max_lost=st.gate_max_lost)
+        if a.json:
+            print(json.dumps(res, indent=1))
+        else:
+            print(("PASS" if res["pass"] else "FAIL: " + "; ".join(res["reasons"])) + f"  ({res['questions']} questions)")
+            print(f"  topic recall {res['before']['parent_recall']:.3f} -> {res['after']['parent_recall']:.3f}   "
+                  f"silent errors {res['before']['silent_error']:.1%} -> {res['after']['silent_error']:.1%}")
+            for x in res["lost"]:
+                print(f"  lost: {x['question'][:100]}")
+        sys.exit(0 if res["pass"] else 1)
     if a.action == "profile":
         from .rag.profile import format_table, profile_many, summary, to_csv
 
@@ -425,6 +476,11 @@ def cmd_rag(a) -> None:  # noqa: C901 - small dispatcher
                 else:
                     runs = [run_retrieve_eval(s, get_graph_store(), get_llm(), cfg, items, k=a.k,
                                               use_graph=not a.no_graph, rerank=a.rerank)]
+            if a.report:
+                from .rag.evaluate import comparison_report
+
+                Path(a.report).write_text(comparison_report(runs), encoding="utf-8")
+                print(f"wrote {a.report}", file=sys.stderr)
             if a.json:
                 print(json.dumps(runs, indent=1))
                 return
@@ -661,17 +717,22 @@ def main(argv: list[str] | None = None) -> None:
 
     p = sub.add_parser("rag", help="existing RAG indexes (Azure AI Search / OpenSearch) -> graph; graph context")
     p.add_argument("action", choices=["list", "preflight", "sync", "estimate", "extract", "context", "index-entities",
-                                      "cosmos-check", "eval", "retrieve", "profile"])
+                                      "cosmos-check", "eval", "retrieve", "profile", "gen-questions", "gate"])
     p.add_argument("--no-graph", action="store_true", help="retrieve/eval: index hits only (no graph fusion)")
     p.add_argument("--retrieve", action="store_true", help="eval: score the full retrieval path (rag retrieve)")
     p.add_argument("--rerank", choices=["auto", "off", "semantic", "cohere"],
                    help="retrieve/eval: final judge (default GB_RETRIEVE_RERANK=auto: Cohere when configured)")
     p.add_argument("--compare", action="store_true", help="eval --retrieve: index only vs fused vs fused + rerankers")
+    p.add_argument("--report", help="eval --retrieve: write a Markdown A/B report (control vs treatment, per question)")
     p.add_argument("--sample", type=int, help="documents to read per index (preflight 5, profile 2000)")
     p.add_argument("--json", action="store_true", help="preflight/profile: machine-readable output")
     p.add_argument("--csv", help="profile: also write one row per index to this CSV file")
     p.add_argument("--blob", action="store_true", help="profile: also upload CSV + JSON to blob storage")
     p.add_argument("--file")
+    p.add_argument("--out", help="gen-questions: JSONL file to write (default: stdout)")
+    p.add_argument("--n", type=int, default=50, help="gen-questions: answerable questions per index")
+    p.add_argument("--unanswerable", type=int, default=10, help="gen-questions: questions the docs should not answer")
+    p.add_argument("--candidate", help="gate: candidate catalog (rag-sources YAML) to check against the current one")
     p.add_argument("--k", type=int, default=8)
     p.add_argument("source", nargs="?")
     p.add_argument("--ws")
