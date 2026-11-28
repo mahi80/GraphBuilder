@@ -80,7 +80,7 @@ export default function IngestPage() {
         <label className={drag ? 'drop over' : 'drop'}
           onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); if (!busy) upload(e.dataTransfer.files); }}>
-          <input type="file" multiple accept=".pdf,.txt,.md,.html,.htm,.csv,.json,.dita,.ditamap,.bookmap,.xml,.zip" onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ''; upload(fs); }} disabled={busy} />
+          <input type="file" multiple accept=".pdf,.docx,.pptx,.xlsx,.xls,.ods,.odt,.odp,.csv,.tsv,.txt,.md,.html,.htm,.json,.jsonl,.eml,.png,.jpg,.jpeg,.tif,.tiff,.mp3,.wav,.m4a,.dita,.ditamap,.bookmap,.xml,.zip" onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ''; upload(fs); }} disabled={busy} />
           <span className="drop-icon">⇪</span>
           <span>{drag ? 'Release to upload' : 'Drag & drop PDF, HTML, TXT, DITA topics/maps or a .zip documentation package — or click to choose'}</span>
         </label>

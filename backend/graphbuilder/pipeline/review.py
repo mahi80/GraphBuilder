@@ -13,6 +13,7 @@ from ..graph.base import GraphEdge, GraphNode, GraphStore, Source, edge_id, node
 from ..llm.base import LLM
 from ..ontology.model import Ontology
 from ..ontology.validate import validate_entity, validate_relation
+from ..temporal import service as temporal
 from .extract import class_root
 from .normalize import normalize_name
 
@@ -127,6 +128,7 @@ def approve(
     c.status, c.reviewer, c.reviewed_at, c.review_note, c.errors = "approved", actor, now(), note, []
     audit(s, ws, actor, "candidate.auto_approve" if auto else "candidate.approve", c.kind, c.id,
           entity_id=c.entity_id, note=note)
+    temporal.record_approvals(s, ws, [c], actor, note)       # bitemporal version + decision ledger
     return c
 
 
@@ -190,6 +192,7 @@ def approve_batch(s: Session, store: GraphStore, onto: Ontology, ws: str, cands:
         c.status, c.reviewer, c.reviewed_at, c.review_note, c.errors = "approved", actor, stamp, note, []
         audit(s, ws, actor, "candidate.auto_approve" if auto else "candidate.approve", c.kind, c.id,
               entity_id=c.entity_id, note=note)
+    temporal.record_approvals(s, ws, [c for c in ok_ents + ok_rels if c.id not in failed], actor, note)
     return failed
 
 
@@ -198,6 +201,7 @@ def reject(s: Session, ws: str, c: Candidate, actor: str, note: str = "") -> Can
         raise ReviewError(f"candidate is {c.status}", 409)
     c.status, c.reviewer, c.reviewed_at, c.review_note = "rejected", actor, now(), note
     audit(s, ws, actor, "candidate.reject", c.kind, c.id, note=note)
+    temporal.record_reject(s, ws, c, actor, note)
     return c
 
 
@@ -264,4 +268,5 @@ def rebuild_graph(s: Session, store: GraphStore, onto: Ontology, ws: str, *, cle
         res = store.bulk_upsert(ws, [], edges)
         out["edges"] += res["edges"]
         out["skipped"] += res["edge_errors"]
+    temporal.record_rebuild(s, store, ws)                     # manual corrections outlive a rebuild
     return out

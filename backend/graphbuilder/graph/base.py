@@ -214,6 +214,33 @@ class GraphStore(ABC):
                 errors[e.id] = str(ex).strip("'\"") or "edge endpoints must exist"
         return written, errors
 
+    def edges_of(self, ws: str, id_: str, limit: int = 100_000) -> list[GraphEdge]:
+        """Every edge that starts or ends at one node (both directions, self-loops included), sorted by id.
+
+        Built on `neighborhood`, so it works on every store; stores may override it with a direct edge query."""
+        sub = self.neighborhood(ws, [id_], depth=1, limit=limit)
+        return sorted((e for e in sub.edges if id_ in (e.source, e.target)), key=lambda e: e.id)
+
+    def replace_node(self, ws: str, node: GraphNode) -> GraphNode:
+        """Set a node to exactly `node` (upsert only ever adds properties, aliases and provenance).
+
+        The node is dropped and written again, then its edges are put back unchanged. Edges whose other end no
+        longer exists are skipped."""
+        edges = self.edges_of(ws, node.id)
+        self.delete_node(ws, node.id)
+        out = self.upsert_node(ws, node)
+        for e in edges:
+            try:
+                self.upsert_edge(ws, e)
+            except KeyError:
+                continue
+        return out
+
+    def replace_edge(self, ws: str, edge: GraphEdge) -> GraphEdge:
+        """Set an edge to exactly `edge` (upsert only ever adds provenance and raises confidence)."""
+        self.delete_edge(ws, edge.id)
+        return self.upsert_edge(ws, edge)
+
     def ping(self) -> bool:
         return True
 

@@ -1,0 +1,316 @@
+{
+ "id": "builtin-w3c-org",
+ "file": "w3c-org.json",
+ "name": "W3C Organization Ontology (ORG)",
+ "source_iri": "http://www.w3.org/ns/org#",
+ "version": "REC 2014-01-16",
+ "license": "W3C Software and Document License",
+ "homepage": "https://www.w3.org/TR/vocab-org/",
+ "license_note": "W3C Recommendation 'The Organization Ontology', W3C Software and Document License. Compact transcription of the core classes and object properties with their original IRIs; definitions are abridged. Properties whose range is not a class in this pack (classification, memberDuring, siteAddress, remuneration, role properties) are left out.",
+ "axioms_added_by_graphbuilder": [
+  "memberOf: chain [hasMembership, organization] (an agent with a membership in an organization is a member of it)"
+ ],
+ "ontology": {
+  "name": "w3c-org",
+  "namespace": "http://www.w3.org/ns/org#",
+  "description": "W3C Organization Ontology",
+  "classes": [
+   {
+    "name": "Agent",
+    "description": "A person, organization or other agent (foaf:Agent).",
+    "iri": "http://xmlns.com/foaf/0.1/Agent"
+   },
+   {
+    "name": "Person",
+    "description": "A person (foaf:Person).",
+    "parent": "Agent",
+    "iri": "http://xmlns.com/foaf/0.1/Person"
+   },
+   {
+    "name": "Organization",
+    "description": "A collection of people organized together into a community or other social, commercial or political structure.",
+    "parent": "Agent",
+    "properties": [
+     {
+      "name": "identifier",
+      "description": "An identifier, such as a company registration number.",
+      "iri": "http://www.w3.org/ns/org#identifier"
+     },
+     {
+      "name": "purpose",
+      "description": "The purpose or nature of the organization.",
+      "iri": "http://www.w3.org/ns/org#purpose"
+     }
+    ],
+    "iri": "http://www.w3.org/ns/org#Organization"
+   },
+   {
+    "name": "FormalOrganization",
+    "description": "An organization recognized in the world at large, in particular in legal jurisdictions, with associated rights and responsibilities.",
+    "parent": "Organization",
+    "iri": "http://www.w3.org/ns/org#FormalOrganization"
+   },
+   {
+    "name": "OrganizationalUnit",
+    "description": "An organization such as a department or support unit which is part of some larger organization and only has full recognition within the context of that organization.",
+    "parent": "Organization",
+    "iri": "http://www.w3.org/ns/org#OrganizationalUnit"
+   },
+   {
+    "name": "OrganizationalCollaboration",
+    "description": "A collaboration between two or more organizations such as a project.",
+    "parent": "Organization",
+    "iri": "http://www.w3.org/ns/org#OrganizationalCollaboration"
+   },
+   {
+    "name": "Membership",
+    "description": "An n-ary relationship between an agent, an organization and a role.",
+    "iri": "http://www.w3.org/ns/org#Membership"
+   },
+   {
+    "name": "Role",
+    "description": "A role that an agent or a post can take in an organization.",
+    "iri": "http://www.w3.org/ns/org#Role"
+   },
+   {
+    "name": "Post",
+    "description": "A post that can be filled by people, and exists independently of who holds it.",
+    "iri": "http://www.w3.org/ns/org#Post"
+   },
+   {
+    "name": "Site",
+    "description": "An office or other premise at which the organization is located.",
+    "iri": "http://www.w3.org/ns/org#Site"
+   },
+   {
+    "name": "ChangeEvent",
+    "description": "An event which resulted in a major change to an organization, such as a merger or complete restructuring.",
+    "iri": "http://www.w3.org/ns/org#ChangeEvent"
+   }
+  ],
+  "relations": [
+   {
+    "name": "transitiveSubOrganizationOf",
+    "domain": "Organization",
+    "range": "Organization",
+    "description": "The transitive closure of subOrganizationOf.",
+    "view": "semantic",
+    "iri": "http://www.w3.org/ns/org#transitiveSubOrganizationOf",
+    "transitive": true
+   },
+   {
+    "name": "subOrganizationOf",
+    "domain": "Organization",
+    "range": "Organization",
+    "description": "This organization is part of the larger organization.",
+    "view": "semantic",
+    "inverse_of": "hasSubOrganization",
+    "iri": "http://www.w3.org/ns/org#subOrganizationOf",
+    "sub_relation_of": "transitiveSubOrganizationOf"
+   },
+   {
+    "name": "hasSubOrganization",
+    "domain": "Organization",
+    "range": "Organization",
+    "description": "This organization contains the sub-organization.",
+    "view": "semantic",
+    "iri": "http://www.w3.org/ns/org#hasSubOrganization"
+   },
+   {
+    "name": "unitOf",
+    "domain": "OrganizationalUnit",
+    "range": "FormalOrganization",
+    "description": "The unit is part of this formal organization.",
+    "view": "semantic",
+    "inverse_of": "hasUnit",
+    "iri": "http://www.w3.org/ns/org#unitOf",
+    "sub_relation_of": "subOrganizationOf"
+   },
+   {
+    "name": "hasUnit",
+    "domain": "FormalOrganization",
+    "range": "OrganizationalUnit",
+    "description": "The formal organization has this unit.",
+    "view": "semantic",
+    "iri": "http://www.w3.org/ns/org#hasUnit",
+    "sub_relation_of": "hasSubOrganization"
+   },
+   {
+    "name": "linkedTo",
+    "domain": "Organization",
+    "range": "Organization",
+    "description": "The organizations are linked in some way.",
+    "iri": "http://www.w3.org/ns/org#linkedTo"
+   },
+   {
+    "name": "memberOf",
+    "domain": "Agent",
+    "range": "Organization",
+    "description": "The agent is a member of the organization.",
+    "view": "semantic",
+    "inverse_of": "hasMember",
+    "iri": "http://www.w3.org/ns/org#memberOf",
+    "chain": [
+     [
+      "hasMembership",
+      "organization"
+     ]
+    ]
+   },
+   {
+    "name": "hasMember",
+    "domain": "Organization",
+    "range": "Agent",
+    "description": "The organization has this agent as a member.",
+    "view": "semantic",
+    "iri": "http://www.w3.org/ns/org#hasMember"
+   },
+   {
+    "name": "headOf",
+    "domain": "Agent",
+    "range": "Organization",
+    "description": "The agent is the leader or head of the organization.",
+    "iri": "http://www.w3.org/ns/org#headOf",
+    "sub_relation_of": "memberOf"
+   },
+   {
+    "name": "reportsTo",
+    "domain": "Agent",
+    "range": "Agent",
+    "description": "The agent reports to the other agent in the reporting structure.",
+    "iri": "http://www.w3.org/ns/org#reportsTo"
+   },
+   {
+    "name": "member",
+    "domain": "Membership",
+    "range": "Agent",
+    "description": "The agent involved in the membership.",
+    "inverse_of": "hasMembership",
+    "iri": "http://www.w3.org/ns/org#member"
+   },
+   {
+    "name": "hasMembership",
+    "domain": "Agent",
+    "range": "Membership",
+    "description": "A membership the agent is involved in.",
+    "iri": "http://www.w3.org/ns/org#hasMembership"
+   },
+   {
+    "name": "organization",
+    "domain": "Membership",
+    "range": "Organization",
+    "description": "The organization in which the agent is a member.",
+    "iri": "http://www.w3.org/ns/org#organization"
+   },
+   {
+    "name": "role",
+    "domain": "Membership",
+    "range": "Role",
+    "description": "The role the agent plays in the membership.",
+    "iri": "http://www.w3.org/ns/org#role"
+   },
+   {
+    "name": "holds",
+    "domain": "Agent",
+    "range": "Post",
+    "description": "The agent holds this post.",
+    "inverse_of": "heldBy",
+    "iri": "http://www.w3.org/ns/org#holds"
+   },
+   {
+    "name": "heldBy",
+    "domain": "Post",
+    "range": "Agent",
+    "description": "The post is held by this agent.",
+    "iri": "http://www.w3.org/ns/org#heldBy"
+   },
+   {
+    "name": "postIn",
+    "domain": "Post",
+    "range": "Organization",
+    "description": "The organization in which the post exists.",
+    "inverse_of": "hasPost",
+    "iri": "http://www.w3.org/ns/org#postIn"
+   },
+   {
+    "name": "hasPost",
+    "domain": "Organization",
+    "range": "Post",
+    "description": "The organization has this post.",
+    "iri": "http://www.w3.org/ns/org#hasPost"
+   },
+   {
+    "name": "hasSite",
+    "domain": "Organization",
+    "range": "Site",
+    "description": "A site at which the organization is located.",
+    "inverse_of": "siteOf",
+    "iri": "http://www.w3.org/ns/org#hasSite"
+   },
+   {
+    "name": "siteOf",
+    "domain": "Site",
+    "range": "Organization",
+    "description": "The organization located at the site.",
+    "iri": "http://www.w3.org/ns/org#siteOf"
+   },
+   {
+    "name": "hasPrimarySite",
+    "domain": "Organization",
+    "range": "Site",
+    "description": "The default site of the organization.",
+    "iri": "http://www.w3.org/ns/org#hasPrimarySite",
+    "sub_relation_of": "hasSite"
+   },
+   {
+    "name": "hasRegisteredSite",
+    "domain": "Organization",
+    "range": "Site",
+    "description": "The legally registered site of the organization.",
+    "iri": "http://www.w3.org/ns/org#hasRegisteredSite",
+    "sub_relation_of": "hasPrimarySite"
+   },
+   {
+    "name": "basedAt",
+    "domain": "Person",
+    "range": "Site",
+    "description": "The site at which the person is based.",
+    "iri": "http://www.w3.org/ns/org#basedAt"
+   },
+   {
+    "name": "originalOrganization",
+    "domain": "ChangeEvent",
+    "range": "Organization",
+    "description": "An organization that existed before the change event.",
+    "view": "temporal",
+    "inverse_of": "changedBy",
+    "iri": "http://www.w3.org/ns/org#originalOrganization"
+   },
+   {
+    "name": "changedBy",
+    "domain": "Organization",
+    "range": "ChangeEvent",
+    "description": "The change event that changed the organization.",
+    "view": "temporal",
+    "iri": "http://www.w3.org/ns/org#changedBy"
+   },
+   {
+    "name": "resultingOrganization",
+    "domain": "ChangeEvent",
+    "range": "Organization",
+    "description": "An organization that was created or changed by the change event.",
+    "view": "temporal",
+    "inverse_of": "resultedFrom",
+    "iri": "http://www.w3.org/ns/org#resultingOrganization"
+   },
+   {
+    "name": "resultedFrom",
+    "domain": "Organization",
+    "range": "ChangeEvent",
+    "description": "The change event the organization resulted from.",
+    "view": "temporal",
+    "iri": "http://www.w3.org/ns/org#resultedFrom"
+   }
+  ]
+ }
+}

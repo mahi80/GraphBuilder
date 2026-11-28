@@ -1,0 +1,1337 @@
+{
+ "id": "builtin-iof-core",
+ "file": "iof-core.json",
+ "name": "IOF Core",
+ "source_iri": "https://spec.industrialontologies.org/ontology/core/Core/",
+ "version": "202603",
+ "license": "MIT",
+ "homepage": "https://github.com/iofoundry/ontology",
+ "license_note": "Industrial Ontologies Foundry Core ontology, MIT licence. Classes, relations, labels, axioms and IRIs are taken from the published Core.rdf; BFO 2020 parent classes (CC BY 4.0) are kept with readable names and their original IRIs. Definitions are shortened.",
+ "ontology": {
+  "name": "iof-core",
+  "namespace": "https://spec.industrialontologies.org/ontology/construct/",
+  "description": "IOF Core",
+  "classes": [
+   {
+    "name": "ProcessProfile",
+    "parent": "Process",
+    "label": "process profile",
+    "iri": "http://purl.obolibrary.org/obo/BFO_0000144"
+   },
+   {
+    "name": "ActionSpecification",
+    "parent": "InformationContentEntity",
+    "label": "action specification",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/ActionSpecification"
+   },
+   {
+    "name": "Agent",
+    "parent": "MaterialEntity",
+    "label": "agent",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Agent"
+   },
+   {
+    "name": "AgentRole",
+    "parent": "Role",
+    "label": "agent role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/AgentRole"
+   },
+   {
+    "name": "Agreement",
+    "parent": "InformationContentEntity",
+    "label": "agreement",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Agreement"
+   },
+   {
+    "name": "Algorithm",
+    "parent": "InformationContentEntity",
+    "label": "algorithm",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Algorithm"
+   },
+   {
+    "name": "Assembly",
+    "parent": "MaterialArtifact",
+    "label": "assembly",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Assembly"
+   },
+   {
+    "name": "AssemblyProcess",
+    "parent": "ManufacturingProcess",
+    "label": "assembly process",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/AssemblyProcess"
+   },
+   {
+    "name": "BusinessFunction",
+    "parent": "Function",
+    "label": "business function",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/BusinessFunction"
+   },
+   {
+    "name": "BusinessOrganization",
+    "parent": "Organization",
+    "label": "business organization",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/BusinessOrganization"
+   },
+   {
+    "name": "BusinessProcess",
+    "parent": "PlannedProcess",
+    "label": "business process",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/BusinessProcess"
+   },
+   {
+    "name": "Buyer",
+    "parent": "Agent",
+    "label": "buyer",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Buyer"
+   },
+   {
+    "name": "BuyerRole",
+    "parent": "AgentRole",
+    "label": "buyer role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/BuyerRole"
+   },
+   {
+    "name": "BuyingBusinessProcess",
+    "parent": "BusinessProcess",
+    "label": "buying business process",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/BuyingBusinessProcess"
+   },
+   {
+    "name": "Capability",
+    "parent": "Disposition",
+    "label": "capability",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Capability"
+   },
+   {
+    "name": "Classifier",
+    "parent": "Thing",
+    "label": "classifier",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Classifier"
+   },
+   {
+    "name": "CommercialService",
+    "parent": "BusinessProcess",
+    "label": "commercial service",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/CommercialService"
+   },
+   {
+    "name": "CommercialServiceAgreement",
+    "parent": "Agreement",
+    "label": "commercial service agreement",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/CommercialServiceAgreement"
+   },
+   {
+    "name": "CommercialServiceSpecification",
+    "parent": "PlanSpecification",
+    "label": "commercial service specification",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/CommercialServiceSpecification"
+   },
+   {
+    "name": "ComplexMaterialState",
+    "parent": "MaterialState",
+    "label": "complex material state",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/ComplexMaterialState"
+   },
+   {
+    "name": "ComputingProcess",
+    "parent": "PlannedProcess",
+    "label": "computing process",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/ComputingProcess"
+   },
+   {
+    "name": "Consumable",
+    "parent": "MaterialEntity",
+    "label": "consumable",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Consumable"
+   },
+   {
+    "name": "ConsumableRole",
+    "parent": "Role",
+    "label": "consumable role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/ConsumableRole"
+   },
+   {
+    "name": "Container",
+    "parent": "MaterialArtifact",
+    "label": "container",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Container"
+   },
+   {
+    "name": "Customer",
+    "parent": "Agent",
+    "label": "customer",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Customer"
+   },
+   {
+    "name": "CustomerRole",
+    "parent": "AgentRole",
+    "label": "customer role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/CustomerRole"
+   },
+   {
+    "name": "Denoter",
+    "parent": "InformationContentEntity",
+    "label": "denoter",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Denoter"
+   },
+   {
+    "name": "DescriptiveInformationContentEntity",
+    "parent": "InformationContentEntity",
+    "label": "descriptive information content entity",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/DescriptiveInformationContentEntity"
+   },
+   {
+    "name": "DesignSpecification",
+    "parent": "InformationContentEntity",
+    "label": "design specification",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/DesignSpecification"
+   },
+   {
+    "name": "DesignativeInformationContentEntity",
+    "parent": "InformationContentEntity",
+    "label": "designative information content entity",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/DesignativeInformationContentEntity"
+   },
+   {
+    "name": "DesignedFunction",
+    "parent": "Function",
+    "label": "designed function",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/DesignedFunction"
+   },
+   {
+    "name": "DirectiveInformationContentEntity",
+    "parent": "InformationContentEntity",
+    "label": "directive information content entity",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/DirectiveInformationContentEntity"
+   },
+   {
+    "name": "EncodedAlgorithm",
+    "parent": "PlanSpecification",
+    "label": "encoded algorithm",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/EncodedAlgorithm"
+   },
+   {
+    "name": "EngineeredSystem",
+    "parent": "System",
+    "label": "engineered system",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/EngineeredSystem",
+    "disjoint_with": [
+     "MaterialArtifact",
+     "Organization"
+    ]
+   },
+   {
+    "name": "EquipmentRole",
+    "parent": "Role",
+    "label": "equipment role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/EquipmentRole"
+   },
+   {
+    "name": "Event",
+    "parent": "Occurrent",
+    "label": "event",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Event"
+   },
+   {
+    "name": "GainOfRole",
+    "parent": "Process",
+    "label": "gain of role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/GainOfRole"
+   },
+   {
+    "name": "GroupOfAgents",
+    "parent": "ObjectAggregate",
+    "label": "group of agents",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/GroupOfAgents"
+   },
+   {
+    "name": "GroupOfPersons",
+    "parent": "ObjectAggregate",
+    "label": "group of persons",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/GroupOfPersons"
+   },
+   {
+    "name": "Identifier",
+    "parent": "Denoter",
+    "label": "identifier",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Identifier"
+   },
+   {
+    "name": "InformationContentEntity",
+    "parent": "GenericallyDependentContinuant",
+    "label": "information content entity",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/InformationContentEntity"
+   },
+   {
+    "name": "InputSpecification",
+    "parent": "InformationContentEntity",
+    "label": "input specification",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/InputSpecification"
+   },
+   {
+    "name": "LossOfRole",
+    "parent": "Process",
+    "label": "loss of role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/LossOfRole"
+   },
+   {
+    "name": "MaintainableMaterialItem",
+    "parent": "MaterialEntity",
+    "label": "maintainable material item",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MaintainableMaterialItem"
+   },
+   {
+    "name": "MaintainableMaterialItemRole",
+    "parent": "Role",
+    "label": "maintainable material item role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MaintainableMaterialItemRole"
+   },
+   {
+    "name": "Manufacturer",
+    "parent": "Agent",
+    "label": "manufacturer",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Manufacturer"
+   },
+   {
+    "name": "ManufacturerRole",
+    "parent": "AgentRole",
+    "label": "manufacturer role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/ManufacturerRole"
+   },
+   {
+    "name": "ManufacturingProcess",
+    "parent": "PlannedProcess",
+    "label": "manufacturing process",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/ManufacturingProcess"
+   },
+   {
+    "name": "MaterialArtifact",
+    "parent": "Object",
+    "label": "material artifact",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MaterialArtifact",
+    "disjoint_with": [
+     "Organization"
+    ]
+   },
+   {
+    "name": "MaterialComponent",
+    "parent": "MaterialEntity",
+    "label": "material component",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MaterialComponent"
+   },
+   {
+    "name": "MaterialComponentRole",
+    "parent": "Role",
+    "label": "material component role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MaterialComponentRole"
+   },
+   {
+    "name": "MaterialContainmentCapability",
+    "parent": "Capability",
+    "label": "material containment capability",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MaterialContainmentCapability"
+   },
+   {
+    "name": "MaterialContainmentFunction",
+    "parent": "MaterialContainmentCapability",
+    "label": "material containment function",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MaterialContainmentFunction"
+   },
+   {
+    "name": "MaterialLocationChangeProcess",
+    "parent": "PlannedProcess",
+    "label": "material location change process",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MaterialLocationChangeProcess"
+   },
+   {
+    "name": "MaterialProduct",
+    "parent": "MaterialEntity",
+    "label": "material product",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MaterialProduct"
+   },
+   {
+    "name": "MaterialProductRole",
+    "parent": "Role",
+    "label": "material product role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MaterialProductRole"
+   },
+   {
+    "name": "MaterialResource",
+    "parent": "MaterialEntity",
+    "label": "material resource",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MaterialResource"
+   },
+   {
+    "name": "MaterialResourceRole",
+    "parent": "Role",
+    "label": "material resource role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MaterialResourceRole"
+   },
+   {
+    "name": "MaterialState",
+    "parent": "Process",
+    "label": "material state",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MaterialState"
+   },
+   {
+    "name": "MaterialStateConditionExpression",
+    "parent": "ValueExpression",
+    "label": "material state condition expression",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MaterialStateConditionExpression",
+    "disjoint_with": [
+     "MaterialStateSpecification"
+    ]
+   },
+   {
+    "name": "MaterialStateSpecification",
+    "parent": "InformationContentEntity",
+    "label": "material state specification",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MaterialStateSpecification"
+   },
+   {
+    "name": "MeasuredValueExpression",
+    "parent": "ValueExpression",
+    "label": "measured value expression",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MeasuredValueExpression"
+   },
+   {
+    "name": "MeasurementCapability",
+    "parent": "Capability",
+    "label": "measurement capability",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MeasurementCapability"
+   },
+   {
+    "name": "MeasurementInformationContentEntity",
+    "parent": "InformationContentEntity",
+    "label": "measurement information content entity",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MeasurementInformationContentEntity"
+   },
+   {
+    "name": "MeasurementProcess",
+    "parent": "PlannedProcess",
+    "label": "measurement process",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/MeasurementProcess"
+   },
+   {
+    "name": "ObjectiveSpecification",
+    "parent": "InformationContentEntity",
+    "label": "objective specification",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/ObjectiveSpecification"
+   },
+   {
+    "name": "Organization",
+    "parent": "OrganizedGroupOfAgents",
+    "label": "organization",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Organization"
+   },
+   {
+    "name": "OrganizationIdentifier",
+    "parent": "Identifier",
+    "label": "organization identifier",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/OrganizationIdentifier"
+   },
+   {
+    "name": "OrganizedGroupOfAgents",
+    "parent": "GroupOfAgents",
+    "label": "organized group of agents",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/OrganizedGroupOfAgents"
+   },
+   {
+    "name": "OutputObjectiveSpecification",
+    "parent": "ObjectiveSpecification",
+    "label": "output objective specification",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/OutputObjectiveSpecification"
+   },
+   {
+    "name": "Person",
+    "parent": "Object",
+    "label": "person",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Person"
+   },
+   {
+    "name": "PhysicalLocationIdentifier",
+    "parent": "Identifier",
+    "label": "physical location identifier",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/PhysicalLocationIdentifier"
+   },
+   {
+    "name": "PieceOfEquipment",
+    "parent": "MaterialEntity",
+    "label": "piece of equipment",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/PieceOfEquipment"
+   },
+   {
+    "name": "PlanSpecification",
+    "parent": "InformationContentEntity",
+    "label": "plan specification",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/PlanSpecification"
+   },
+   {
+    "name": "PlannedProcess",
+    "parent": "Process",
+    "label": "planned process",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/PlannedProcess"
+   },
+   {
+    "name": "ProcessCharacteristic",
+    "parent": "Continuant",
+    "label": "process characteristic",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/ProcessCharacteristic"
+   },
+   {
+    "name": "ProcuringBusinessProcess",
+    "parent": "BusinessProcess",
+    "label": "procuring business process",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/ProcuringBusinessProcess"
+   },
+   {
+    "name": "ProductProductionProcess",
+    "parent": "BusinessProcess",
+    "label": "product production process",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/ProductProductionProcess"
+   },
+   {
+    "name": "RawMaterial",
+    "parent": "MaterialEntity",
+    "label": "raw material",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/RawMaterial"
+   },
+   {
+    "name": "RawMaterialRole",
+    "parent": "Role",
+    "label": "raw material role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/RawMaterialRole"
+   },
+   {
+    "name": "RequirementSpecification",
+    "parent": "InformationContentEntity",
+    "label": "requirement specification",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/RequirementSpecification"
+   },
+   {
+    "name": "SellingBusinessProcess",
+    "parent": "BusinessProcess",
+    "label": "offering for sale business process",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/SellingBusinessProcess"
+   },
+   {
+    "name": "ServiceProvider",
+    "parent": "Supplier",
+    "label": "service provider",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/ServiceProvider"
+   },
+   {
+    "name": "ServiceProviderRole",
+    "parent": "SupplierRole",
+    "label": "service provider role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/ServiceProviderRole"
+   },
+   {
+    "name": "Supplier",
+    "parent": "Agent",
+    "label": "supplier",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/Supplier"
+   },
+   {
+    "name": "SupplierRole",
+    "parent": "AgentRole",
+    "label": "supplier role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/SupplierRole"
+   },
+   {
+    "name": "SupplyingBusinessProcess",
+    "parent": "BusinessProcess",
+    "label": "supplying business process",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/SupplyingBusinessProcess"
+   },
+   {
+    "name": "System",
+    "parent": "ObjectAggregate",
+    "label": "system",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/System"
+   },
+   {
+    "name": "TemporalDurationValueExpression",
+    "parent": "Thing",
+    "label": "temporal duration value expression",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/TemporalDurationValueExpression",
+    "disjoint_with": [
+     "TemporalInstantValueExpression"
+    ]
+   },
+   {
+    "name": "TemporalInstantValueExpression",
+    "parent": "ValueExpression",
+    "properties": [
+     {
+      "name": "hasDateTimeInstantValue",
+      "datatype": "date",
+      "iri": "https://spec.industrialontologies.org/ontology/construct/hasDateTimeInstantValue"
+     }
+    ],
+    "label": "temporal instant value expression",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/TemporalInstantValueExpression"
+   },
+   {
+    "name": "ValueExpression",
+    "parent": "InformationContentEntity",
+    "properties": [
+     {
+      "name": "hasSimpleExpressionValue",
+      "iri": "https://spec.industrialontologies.org/ontology/construct/hasSimpleExpressionValue"
+     }
+    ],
+    "label": "value expression",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/ValueExpression"
+   },
+   {
+    "name": "Process",
+    "parent": "Thing",
+    "label": "process",
+    "iri": "http://purl.obolibrary.org/obo/BFO_0000015"
+   },
+   {
+    "name": "MaterialEntity",
+    "parent": "Thing",
+    "label": "material entity",
+    "iri": "http://purl.obolibrary.org/obo/BFO_0000040"
+   },
+   {
+    "name": "Role",
+    "parent": "Thing",
+    "label": "role",
+    "iri": "http://purl.obolibrary.org/obo/BFO_0000023"
+   },
+   {
+    "name": "Function",
+    "parent": "Capability",
+    "label": "function",
+    "iri": "http://purl.obolibrary.org/obo/BFO_0000034"
+   },
+   {
+    "name": "Disposition",
+    "parent": "Thing",
+    "label": "disposition",
+    "iri": "http://purl.obolibrary.org/obo/BFO_0000016"
+   },
+   {
+    "name": "Occurrent",
+    "parent": "Thing",
+    "label": "occurrent",
+    "iri": "http://purl.obolibrary.org/obo/BFO_0000003"
+   },
+   {
+    "name": "ObjectAggregate",
+    "parent": "Thing",
+    "label": "object aggregate",
+    "iri": "http://purl.obolibrary.org/obo/BFO_0000027"
+   },
+   {
+    "name": "GenericallyDependentContinuant",
+    "parent": "Thing",
+    "label": "generically dependent continuant",
+    "iri": "http://purl.obolibrary.org/obo/BFO_0000031"
+   },
+   {
+    "name": "Object",
+    "parent": "Thing",
+    "label": "object",
+    "iri": "http://purl.obolibrary.org/obo/BFO_0000030"
+   },
+   {
+    "name": "Continuant",
+    "parent": "Thing",
+    "label": "continuant",
+    "iri": "http://purl.obolibrary.org/obo/BFO_0000002"
+   },
+   {
+    "name": "Thing",
+    "description": "Generic top class (added on import)",
+    "iri": "http://www.w3.org/2002/07/owl#Thing"
+   }
+  ],
+  "relations": [
+   {
+    "name": "achievesAtSomeTime",
+    "domain": "Process",
+    "range": "InformationContentEntity",
+    "inverse_of": "isAchievedByAtSomeTime",
+    "label": "achieves at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/achievesAtSomeTime"
+   },
+   {
+    "name": "actsOnBehalfOfAtSomeTime",
+    "domain": "Thing",
+    "range": "Thing",
+    "label": "acts on behalf of at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/actsOnBehalfOfAtSomeTime"
+   },
+   {
+    "name": "after",
+    "domain": "Thing",
+    "range": "Thing",
+    "view": "temporal",
+    "inverse_of": "before",
+    "label": "after",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/after",
+    "transitive": true
+   },
+   {
+    "name": "before",
+    "domain": "Thing",
+    "range": "Thing",
+    "view": "temporal",
+    "label": "before",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/before",
+    "transitive": true
+   },
+   {
+    "name": "capabilityOf",
+    "domain": "Capability",
+    "range": "Thing",
+    "inverse_of": "hasCapability",
+    "label": "capability of",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/capabilityOf"
+   },
+   {
+    "name": "categorizedBy",
+    "domain": "Classifier",
+    "range": "Classifier",
+    "view": "semantic",
+    "inverse_of": "categorizes",
+    "label": "categorized by",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/categorizedBy",
+    "sub_relation_of": "classifiedBy"
+   },
+   {
+    "name": "categorizes",
+    "domain": "Classifier",
+    "range": "Classifier",
+    "view": "semantic",
+    "label": "categorizes",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/categorizes",
+    "sub_relation_of": "classifies",
+    "chain": [
+     [
+      "categorizes",
+      "generalizes"
+     ]
+    ]
+   },
+   {
+    "name": "causes",
+    "domain": "Thing",
+    "range": "Thing",
+    "view": "causal",
+    "label": "causes",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/causes"
+   },
+   {
+    "name": "classifiedBy",
+    "domain": "Thing",
+    "range": "InformationContentEntity",
+    "view": "semantic",
+    "inverse_of": "classifies",
+    "label": "classified by",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/classifiedBy",
+    "sub_relation_of": "denotedBy"
+   },
+   {
+    "name": "classifies",
+    "domain": "InformationContentEntity",
+    "range": "Thing",
+    "view": "semantic",
+    "label": "classifies",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/classifies",
+    "sub_relation_of": "denotes",
+    "chain": [
+     [
+      "generalizes",
+      "classifies"
+     ]
+    ]
+   },
+   {
+    "name": "componentPartOfAtAllTimes",
+    "domain": "Thing",
+    "range": "Thing",
+    "view": "semantic",
+    "label": "component part of at all times",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/componentPartOfAtAllTimes",
+    "transitive": true,
+    "sub_relation_of": "componentPartOfAtSomeTime"
+   },
+   {
+    "name": "componentPartOfAtSomeTime",
+    "domain": "Thing",
+    "range": "Thing",
+    "view": "semantic",
+    "inverse_of": "hasComponentPartAtSomeTime",
+    "label": "component part of at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/componentPartOfAtSomeTime"
+   },
+   {
+    "name": "containsOccurrenceOf",
+    "domain": "Thing",
+    "range": "Thing",
+    "inverse_of": "occursDuring",
+    "label": "contains occurence of",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/containsOccurrenceOf",
+    "transitive": true
+   },
+   {
+    "name": "controls",
+    "domain": "Thing",
+    "range": "Process",
+    "label": "controls",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/controls",
+    "sub_relation_of": "modulates"
+   },
+   {
+    "name": "denotedBy",
+    "domain": "Thing",
+    "range": "InformationContentEntity",
+    "inverse_of": "denotes",
+    "label": "denoted by",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/denotedBy",
+    "sub_relation_of": "isSubjectOf"
+   },
+   {
+    "name": "denotes",
+    "domain": "InformationContentEntity",
+    "range": "Thing",
+    "label": "denotes",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/denotes",
+    "sub_relation_of": "isAbout"
+   },
+   {
+    "name": "describedBy",
+    "domain": "Thing",
+    "range": "InformationContentEntity",
+    "inverse_of": "describes",
+    "label": "described by",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/describedBy",
+    "sub_relation_of": "isSubjectOf"
+   },
+   {
+    "name": "describes",
+    "domain": "InformationContentEntity",
+    "range": "Thing",
+    "label": "describes",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/describes",
+    "sub_relation_of": "isAbout"
+   },
+   {
+    "name": "designatedBy",
+    "domain": "Thing",
+    "range": "InformationContentEntity",
+    "inverse_of": "designates",
+    "label": "designated by",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/designatedBy",
+    "inverse_functional": true,
+    "sub_relation_of": "denotedBy"
+   },
+   {
+    "name": "designates",
+    "domain": "InformationContentEntity",
+    "range": "Thing",
+    "label": "designates",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/designates",
+    "functional": true,
+    "sub_relation_of": "denotes"
+   },
+   {
+    "name": "dispositionOf",
+    "domain": "Disposition",
+    "range": "Thing",
+    "inverse_of": "hasDisposition",
+    "label": "disposition of",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/dispositionOf"
+   },
+   {
+    "name": "functionOf",
+    "domain": "Function",
+    "range": "Thing",
+    "inverse_of": "hasFunction",
+    "label": "function of",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/functionOf"
+   },
+   {
+    "name": "generalizes",
+    "domain": "Classifier",
+    "range": "Classifier",
+    "inverse_of": "specializes",
+    "label": "generalizes",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/generalizes",
+    "transitive": true,
+    "sub_relation_of": "denotes"
+   },
+   {
+    "name": "hasCapability",
+    "domain": "Thing",
+    "range": "Capability",
+    "label": "has capability",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasCapability"
+   },
+   {
+    "name": "hasComponentPartAtAllTimes",
+    "domain": "Thing",
+    "range": "Thing",
+    "label": "has component part at all times",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasComponentPartAtAllTimes",
+    "transitive": true,
+    "sub_relation_of": "hasComponentPartAtSomeTime"
+   },
+   {
+    "name": "hasComponentPartAtSomeTime",
+    "domain": "Thing",
+    "range": "Thing",
+    "label": "has component part at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasComponentPartAtSomeTime"
+   },
+   {
+    "name": "hasDisposition",
+    "domain": "Thing",
+    "range": "Disposition",
+    "label": "has disposition",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasDisposition"
+   },
+   {
+    "name": "hasFunction",
+    "domain": "Thing",
+    "range": "Function",
+    "label": "has function",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasFunction"
+   },
+   {
+    "name": "hasInput",
+    "domain": "Process",
+    "range": "Continuant",
+    "inverse_of": "isInputOf",
+    "label": "has input",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasInput"
+   },
+   {
+    "name": "hasMaterialState",
+    "domain": "MaterialEntity",
+    "range": "MaterialState",
+    "inverse_of": "isMaterialStateOf",
+    "label": "has material state",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasMaterialState"
+   },
+   {
+    "name": "hasMeasuredValueAtSomeTime",
+    "domain": "Thing",
+    "range": "ValueExpression",
+    "inverse_of": "isMeasuredValueOfAtSomeTime",
+    "label": "has measured value at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasMeasuredValueAtSomeTime",
+    "sub_relation_of": "hasValueExpressionAtSomeTime"
+   },
+   {
+    "name": "hasOutput",
+    "domain": "Process",
+    "range": "Continuant",
+    "inverse_of": "isOutputOf",
+    "label": "has output",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasOutput"
+   },
+   {
+    "name": "hasPostMaterialState",
+    "domain": "Thing",
+    "range": "MaterialState",
+    "label": "has post material state",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasPostMaterialState"
+   },
+   {
+    "name": "hasPreMaterialState",
+    "domain": "Thing",
+    "range": "MaterialState",
+    "label": "has pre material state",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasPreMaterialState"
+   },
+   {
+    "name": "hasProcessCharacteristic",
+    "domain": "Process",
+    "range": "ProcessCharacteristic",
+    "inverse_of": "processCharacteristicOf",
+    "label": "has process characteristic",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasProcessCharacteristic"
+   },
+   {
+    "name": "hasProcessProfile",
+    "domain": "Process",
+    "range": "ProcessProfile",
+    "inverse_of": "processProfileOf",
+    "label": "has process profile",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasProcessProfile"
+   },
+   {
+    "name": "hasQuality",
+    "domain": "Thing",
+    "range": "Thing",
+    "inverse_of": "qualityOf",
+    "label": "has quality",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasQuality"
+   },
+   {
+    "name": "hasRole",
+    "domain": "Thing",
+    "range": "Role",
+    "inverse_of": "roleOf",
+    "label": "has role",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasRole"
+   },
+   {
+    "name": "hasSpecifiedOutput",
+    "domain": "PlannedProcess",
+    "range": "Continuant",
+    "inverse_of": "isSpecifiedOutputOf",
+    "label": "has specified output",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasSpecifiedOutput",
+    "sub_relation_of": "hasOutput"
+   },
+   {
+    "name": "hasValueExpressionAtAllTimes",
+    "domain": "Thing",
+    "range": "ValueExpression",
+    "inverse_of": "isValueExpressionOfAtAllTimes",
+    "label": "has value expression at all times",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasValueExpressionAtAllTimes",
+    "sub_relation_of": "hasValueExpressionAtSomeTime"
+   },
+   {
+    "name": "hasValueExpressionAtSomeTime",
+    "domain": "Thing",
+    "range": "ValueExpression",
+    "inverse_of": "isValueExpressionOfAtSomeTime",
+    "label": "has value expression at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/hasValueExpressionAtSomeTime",
+    "sub_relation_of": "describedBy"
+   },
+   {
+    "name": "isAbout",
+    "domain": "InformationContentEntity",
+    "range": "Thing",
+    "inverse_of": "isSubjectOf",
+    "label": "is about",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/isAbout"
+   },
+   {
+    "name": "isAchievedByAtSomeTime",
+    "domain": "InformationContentEntity",
+    "range": "Process",
+    "label": "is achieved by at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/isAchievedByAtSomeTime"
+   },
+   {
+    "name": "isAvailableToAtSomeTime",
+    "domain": "Thing",
+    "range": "Agent",
+    "label": "is available to at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/isAvailableToAtSomeTime"
+   },
+   {
+    "name": "isInputOf",
+    "domain": "Continuant",
+    "range": "Process",
+    "label": "is input of",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/isInputOf"
+   },
+   {
+    "name": "isMadeOfAtAllTimes",
+    "domain": "MaterialEntity",
+    "range": "Thing",
+    "label": "is made of at all times",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/isMadeOfAtAllTimes",
+    "sub_relation_of": "isMadeOfAtSomeTime"
+   },
+   {
+    "name": "isMadeOfAtSomeTime",
+    "domain": "MaterialEntity",
+    "range": "Thing",
+    "label": "is made of at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/isMadeOfAtSomeTime"
+   },
+   {
+    "name": "isMaterialStateOf",
+    "domain": "MaterialState",
+    "range": "MaterialEntity",
+    "label": "is material state of",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/isMaterialStateOf"
+   },
+   {
+    "name": "isMeasuredValueOfAtSomeTime",
+    "domain": "ValueExpression",
+    "range": "Thing",
+    "label": "is measured value of at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/isMeasuredValueOfAtSomeTime",
+    "sub_relation_of": "isValueExpressionOfAtSomeTime"
+   },
+   {
+    "name": "isOutputOf",
+    "domain": "Continuant",
+    "range": "Process",
+    "label": "is output of",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/isOutputOf"
+   },
+   {
+    "name": "isSpecifiedOutputOf",
+    "domain": "Continuant",
+    "range": "PlannedProcess",
+    "label": "is specified output of",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/isSpecifiedOutputOf",
+    "sub_relation_of": "isOutputOf"
+   },
+   {
+    "name": "isSubjectOf",
+    "domain": "Thing",
+    "range": "InformationContentEntity",
+    "label": "is subject of",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/isSubjectOf"
+   },
+   {
+    "name": "isTemporallyOverlappedBy",
+    "domain": "Thing",
+    "range": "Thing",
+    "inverse_of": "temporallyOverlaps",
+    "label": "is temporally overlapped by",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/isTemporallyOverlappedBy"
+   },
+   {
+    "name": "isValueExpressionOfAtAllTimes",
+    "domain": "ValueExpression",
+    "range": "Thing",
+    "label": "is value expression of at all times",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/isValueExpressionOfAtAllTimes",
+    "sub_relation_of": "isValueExpressionOfAtSomeTime"
+   },
+   {
+    "name": "isValueExpressionOfAtSomeTime",
+    "domain": "ValueExpression",
+    "range": "Thing",
+    "label": "is value expression of at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/isValueExpressionOfAtSomeTime",
+    "sub_relation_of": "describes"
+   },
+   {
+    "name": "materialStateholdsIn",
+    "domain": "MaterialState",
+    "range": "MaterialState",
+    "label": "material state holds in",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/materialStateholdsIn"
+   },
+   {
+    "name": "measuredByAtSomeTime",
+    "domain": "Thing",
+    "range": "MaterialEntity",
+    "inverse_of": "measuresAtSomeTime",
+    "label": "measured by at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/measuredByAtSomeTime"
+   },
+   {
+    "name": "measuresAtSomeTime",
+    "domain": "MaterialEntity",
+    "range": "Thing",
+    "label": "measures at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/measuresAtSomeTime"
+   },
+   {
+    "name": "meets",
+    "domain": "Thing",
+    "range": "Thing",
+    "inverse_of": "metBy",
+    "label": "meets",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/meets"
+   },
+   {
+    "name": "metBy",
+    "domain": "Thing",
+    "range": "Thing",
+    "label": "met by",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/metBy"
+   },
+   {
+    "name": "modulates",
+    "domain": "Thing",
+    "range": "Process",
+    "label": "modulates",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/modulates"
+   },
+   {
+    "name": "observedByAtSomeTime",
+    "domain": "Thing",
+    "range": "Agent",
+    "inverse_of": "observesAtSomeTime",
+    "label": "observed by at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/observedByAtSomeTime"
+   },
+   {
+    "name": "observesAtSomeTime",
+    "domain": "Agent",
+    "range": "Thing",
+    "label": "observes at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/observesAtSomeTime"
+   },
+   {
+    "name": "occursDuring",
+    "domain": "Thing",
+    "range": "Thing",
+    "view": "temporal",
+    "label": "occurs during",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/occursDuring",
+    "transitive": true
+   },
+   {
+    "name": "occursSimultaneouslyWith",
+    "domain": "Thing",
+    "range": "Thing",
+    "label": "occurs simultaneously with",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/occursSimultaneouslyWith",
+    "transitive": true,
+    "symmetric": true
+   },
+   {
+    "name": "prescribedBy",
+    "domain": "Thing",
+    "range": "InformationContentEntity",
+    "inverse_of": "prescribes",
+    "label": "prescribed by",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/prescribedBy",
+    "sub_relation_of": "isSubjectOf"
+   },
+   {
+    "name": "prescribes",
+    "domain": "InformationContentEntity",
+    "range": "Thing",
+    "label": "prescribes",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/prescribes",
+    "sub_relation_of": "isAbout"
+   },
+   {
+    "name": "processCharacteristicOf",
+    "domain": "ProcessCharacteristic",
+    "range": "Process",
+    "label": "process characteristic of",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/processCharacteristicOf"
+   },
+   {
+    "name": "processProfileOf",
+    "domain": "ProcessProfile",
+    "range": "Process",
+    "label": "process profile of",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/processProfileOf"
+   },
+   {
+    "name": "qualityOf",
+    "domain": "Thing",
+    "range": "Thing",
+    "label": "quality of",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/qualityOf"
+   },
+   {
+    "name": "recognizedByAtSomeTime",
+    "domain": "Thing",
+    "range": "Agent",
+    "inverse_of": "recognizesAtSomeTime",
+    "label": "recognized by at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/recognizedByAtSomeTime"
+   },
+   {
+    "name": "recognizesAtSomeTime",
+    "domain": "Agent",
+    "range": "Thing",
+    "label": "recognizes at some time",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/recognizesAtSomeTime"
+   },
+   {
+    "name": "requirementSatisfiedBy",
+    "domain": "RequirementSpecification",
+    "range": "Thing",
+    "inverse_of": "satisfiesRequirement",
+    "label": "requirement satisfied by",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/requirementSatisfiedBy"
+   },
+   {
+    "name": "roleOf",
+    "domain": "Role",
+    "range": "Thing",
+    "label": "role of",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/roleOf"
+   },
+   {
+    "name": "satisfiesRequirement",
+    "domain": "Thing",
+    "range": "RequirementSpecification",
+    "label": "satisfies requirement",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/satisfiesRequirement"
+   },
+   {
+    "name": "specializes",
+    "domain": "Classifier",
+    "range": "Classifier",
+    "label": "specializes",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/specializes",
+    "transitive": true,
+    "sub_relation_of": "denotedBy"
+   },
+   {
+    "name": "temporallyFinishedBy",
+    "domain": "Thing",
+    "range": "Thing",
+    "inverse_of": "temporallyFinishes",
+    "label": "temporally finished by",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/temporallyFinishedBy",
+    "transitive": true
+   },
+   {
+    "name": "temporallyFinishes",
+    "domain": "Thing",
+    "range": "Thing",
+    "label": "temporally finishes",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/temporallyFinishes",
+    "transitive": true
+   },
+   {
+    "name": "temporallyOverlaps",
+    "domain": "Thing",
+    "range": "Thing",
+    "label": "temporally overlaps",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/temporallyOverlaps"
+   },
+   {
+    "name": "temporallyStartedBy",
+    "domain": "Thing",
+    "range": "Thing",
+    "view": "temporal",
+    "inverse_of": "temporallyStarts",
+    "label": "temporally started by",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/temporallyStartedBy",
+    "transitive": true
+   },
+   {
+    "name": "temporallyStarts",
+    "domain": "Thing",
+    "range": "Thing",
+    "view": "temporal",
+    "label": "temporally starts",
+    "iri": "https://spec.industrialontologies.org/ontology/construct/temporallyStarts",
+    "transitive": true
+   },
+   {
+    "name": "hasPostCondition",
+    "domain": "Thing",
+    "range": "MaterialStateSpecification",
+    "label": "has post-condition",
+    "iri": "https://spec.industrialontologies.org/ontology/core/Core/hasPostCondition"
+   },
+   {
+    "name": "hasPreCondition",
+    "domain": "Thing",
+    "range": "MaterialStateSpecification",
+    "label": "has pre-condition",
+    "iri": "https://spec.industrialontologies.org/ontology/core/Core/hasPreCondition"
+   }
+  ]
+ }
+}

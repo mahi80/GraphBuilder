@@ -411,6 +411,15 @@ def _worker_tick(stop: threading.Event, poll_s: float, last_sweep: float, last_m
     if time.monotonic() - last_sweep > 60:
         requeue_stale()
         last_sweep = time.monotonic()
+        try:                               # scheduled connectors (web, RSS, GitHub, Jira, Notion, WebDAV, S3)
+            from .connectors.service import enqueue_due
+
+            with session_scope() as s:
+                enqueue_due(s)
+        except ImportError:
+            pass
+        except Exception:                  # scheduling must never stop the worker
+            log.exception("connector scheduling failed")
     if settings.monitor_enabled and time.monotonic() - last_monitor > settings.monitor_interval_s:
         last_monitor = time.monotonic()
         try:

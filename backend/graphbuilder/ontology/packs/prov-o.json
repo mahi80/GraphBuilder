@@ -1,0 +1,302 @@
+{
+ "id": "builtin-prov-o",
+ "file": "prov-o.json",
+ "name": "PROV-O (W3C Provenance Ontology)",
+ "source_iri": "http://www.w3.org/ns/prov#",
+ "version": "REC 2013-04-30",
+ "license": "W3C Software and Document License",
+ "homepage": "https://www.w3.org/TR/prov-o/",
+ "license_note": "W3C Recommendation 'PROV-O: The PROV Ontology', W3C Software and Document License. Compact transcription of the starting-point and expanded terms with their original IRIs; definitions are abridged. The qualified-influence classes and properties are left out. Relations whose domain or range is a union of Entity, Activity and Agent use the generic class Thing.",
+ "axioms_added_by_graphbuilder": [],
+ "ontology": {
+  "name": "prov-o",
+  "namespace": "http://www.w3.org/ns/prov#",
+  "description": "PROV-O",
+  "classes": [
+   {
+    "name": "Thing",
+    "description": "Generic top class.",
+    "iri": "http://www.w3.org/2002/07/owl#Thing"
+   },
+   {
+    "name": "Entity",
+    "description": "A physical, digital, conceptual or other kind of thing with some fixed aspects.",
+    "parent": "Thing",
+    "properties": [
+     {
+      "name": "generatedAtTime",
+      "datatype": "date",
+      "description": "When the entity was completely created.",
+      "iri": "http://www.w3.org/ns/prov#generatedAtTime"
+     },
+     {
+      "name": "invalidatedAtTime",
+      "datatype": "date",
+      "description": "When the entity ceased to be available.",
+      "iri": "http://www.w3.org/ns/prov#invalidatedAtTime"
+     },
+     {
+      "name": "value",
+      "description": "A direct representation of the entity.",
+      "iri": "http://www.w3.org/ns/prov#value"
+     }
+    ],
+    "iri": "http://www.w3.org/ns/prov#Entity",
+    "disjoint_with": [
+     "Activity"
+    ]
+   },
+   {
+    "name": "Activity",
+    "description": "Something that occurs over a period of time and acts upon or with entities.",
+    "parent": "Thing",
+    "properties": [
+     {
+      "name": "startedAtTime",
+      "datatype": "date",
+      "description": "When the activity started.",
+      "iri": "http://www.w3.org/ns/prov#startedAtTime"
+     },
+     {
+      "name": "endedAtTime",
+      "datatype": "date",
+      "description": "When the activity ended.",
+      "iri": "http://www.w3.org/ns/prov#endedAtTime"
+     }
+    ],
+    "iri": "http://www.w3.org/ns/prov#Activity"
+   },
+   {
+    "name": "Agent",
+    "description": "Something that bears some form of responsibility for an activity taking place, for the existence of an entity, or for another agent's activity.",
+    "parent": "Thing",
+    "iri": "http://www.w3.org/ns/prov#Agent"
+   },
+   {
+    "name": "Person",
+    "description": "Person agents are people.",
+    "parent": "Agent",
+    "iri": "http://www.w3.org/ns/prov#Person"
+   },
+   {
+    "name": "Organization",
+    "description": "A social or legal institution such as a company, society, etc.",
+    "parent": "Agent",
+    "iri": "http://www.w3.org/ns/prov#Organization"
+   },
+   {
+    "name": "SoftwareAgent",
+    "description": "A software agent is running software.",
+    "parent": "Agent",
+    "iri": "http://www.w3.org/ns/prov#SoftwareAgent"
+   },
+   {
+    "name": "Collection",
+    "description": "An entity that provides a structure to some constituents, which are themselves entities.",
+    "parent": "Entity",
+    "iri": "http://www.w3.org/ns/prov#Collection"
+   },
+   {
+    "name": "Bundle",
+    "description": "A named set of provenance descriptions, itself an entity.",
+    "parent": "Entity",
+    "iri": "http://www.w3.org/ns/prov#Bundle"
+   },
+   {
+    "name": "Plan",
+    "description": "A set of actions or steps intended by one or more agents to achieve some goals.",
+    "parent": "Entity",
+    "iri": "http://www.w3.org/ns/prov#Plan"
+   },
+   {
+    "name": "Location",
+    "description": "An identifiable geographic place, or a non-geographic place such as a directory, row or column.",
+    "parent": "Thing",
+    "iri": "http://www.w3.org/ns/prov#Location"
+   }
+  ],
+  "relations": [
+   {
+    "name": "wasInfluencedBy",
+    "domain": "Thing",
+    "range": "Thing",
+    "description": "The capacity of an entity, activity or agent to have an effect on another.",
+    "view": "causal",
+    "inverse_of": "influenced",
+    "iri": "http://www.w3.org/ns/prov#wasInfluencedBy"
+   },
+   {
+    "name": "influenced",
+    "domain": "Thing",
+    "range": "Thing",
+    "description": "Inverse of wasInfluencedBy.",
+    "view": "causal",
+    "iri": "http://www.w3.org/ns/prov#influenced"
+   },
+   {
+    "name": "wasGeneratedBy",
+    "domain": "Entity",
+    "range": "Activity",
+    "description": "The entity was produced by the activity.",
+    "view": "causal",
+    "inverse_of": "generated",
+    "iri": "http://www.w3.org/ns/prov#wasGeneratedBy",
+    "sub_relation_of": "wasInfluencedBy"
+   },
+   {
+    "name": "generated",
+    "domain": "Activity",
+    "range": "Entity",
+    "description": "The activity produced the entity.",
+    "view": "causal",
+    "iri": "http://www.w3.org/ns/prov#generated",
+    "sub_relation_of": "influenced"
+   },
+   {
+    "name": "used",
+    "domain": "Activity",
+    "range": "Entity",
+    "description": "The activity used the entity.",
+    "view": "causal",
+    "iri": "http://www.w3.org/ns/prov#used",
+    "sub_relation_of": "wasInfluencedBy"
+   },
+   {
+    "name": "wasInformedBy",
+    "domain": "Activity",
+    "range": "Activity",
+    "description": "The activity used an entity generated by the other activity.",
+    "view": "causal",
+    "iri": "http://www.w3.org/ns/prov#wasInformedBy",
+    "sub_relation_of": "wasInfluencedBy"
+   },
+   {
+    "name": "wasDerivedFrom",
+    "domain": "Entity",
+    "range": "Entity",
+    "description": "The entity was transformed from, or built using, the other entity.",
+    "view": "causal",
+    "iri": "http://www.w3.org/ns/prov#wasDerivedFrom",
+    "sub_relation_of": "wasInfluencedBy"
+   },
+   {
+    "name": "wasRevisionOf",
+    "domain": "Entity",
+    "range": "Entity",
+    "description": "The entity is a revised version of the other entity.",
+    "view": "temporal",
+    "iri": "http://www.w3.org/ns/prov#wasRevisionOf",
+    "sub_relation_of": "wasDerivedFrom"
+   },
+   {
+    "name": "wasQuotedFrom",
+    "domain": "Entity",
+    "range": "Entity",
+    "description": "The entity repeats some or all of the other entity.",
+    "iri": "http://www.w3.org/ns/prov#wasQuotedFrom",
+    "sub_relation_of": "wasDerivedFrom"
+   },
+   {
+    "name": "hadPrimarySource",
+    "domain": "Entity",
+    "range": "Entity",
+    "description": "The other entity is a first-hand source for this entity.",
+    "iri": "http://www.w3.org/ns/prov#hadPrimarySource",
+    "sub_relation_of": "wasDerivedFrom"
+   },
+   {
+    "name": "wasAttributedTo",
+    "domain": "Entity",
+    "range": "Agent",
+    "description": "The entity is ascribed to the agent.",
+    "iri": "http://www.w3.org/ns/prov#wasAttributedTo",
+    "sub_relation_of": "wasInfluencedBy"
+   },
+   {
+    "name": "wasAssociatedWith",
+    "domain": "Activity",
+    "range": "Agent",
+    "description": "The agent had a role in the activity.",
+    "iri": "http://www.w3.org/ns/prov#wasAssociatedWith",
+    "sub_relation_of": "wasInfluencedBy"
+   },
+   {
+    "name": "actedOnBehalfOf",
+    "domain": "Agent",
+    "range": "Agent",
+    "description": "The agent acted with the authority of the other agent.",
+    "iri": "http://www.w3.org/ns/prov#actedOnBehalfOf",
+    "sub_relation_of": "wasInfluencedBy"
+   },
+   {
+    "name": "wasInvalidatedBy",
+    "domain": "Entity",
+    "range": "Activity",
+    "description": "The entity was destroyed, ended or expired by the activity.",
+    "view": "temporal",
+    "inverse_of": "invalidated",
+    "iri": "http://www.w3.org/ns/prov#wasInvalidatedBy",
+    "sub_relation_of": "wasInfluencedBy"
+   },
+   {
+    "name": "invalidated",
+    "domain": "Activity",
+    "range": "Entity",
+    "description": "The activity invalidated the entity.",
+    "view": "temporal",
+    "iri": "http://www.w3.org/ns/prov#invalidated",
+    "sub_relation_of": "influenced"
+   },
+   {
+    "name": "wasStartedBy",
+    "domain": "Activity",
+    "range": "Entity",
+    "description": "The activity was started by the entity (the trigger).",
+    "view": "temporal",
+    "iri": "http://www.w3.org/ns/prov#wasStartedBy",
+    "sub_relation_of": "wasInfluencedBy"
+   },
+   {
+    "name": "wasEndedBy",
+    "domain": "Activity",
+    "range": "Entity",
+    "description": "The activity was ended by the entity (the trigger).",
+    "view": "temporal",
+    "iri": "http://www.w3.org/ns/prov#wasEndedBy",
+    "sub_relation_of": "wasInfluencedBy"
+   },
+   {
+    "name": "alternateOf",
+    "domain": "Entity",
+    "range": "Entity",
+    "description": "The two entities present aspects of the same thing.",
+    "iri": "http://www.w3.org/ns/prov#alternateOf"
+   },
+   {
+    "name": "specializationOf",
+    "domain": "Entity",
+    "range": "Entity",
+    "description": "The entity shares all aspects of the more general entity and presents more specific ones.",
+    "view": "semantic",
+    "iri": "http://www.w3.org/ns/prov#specializationOf",
+    "sub_relation_of": "alternateOf"
+   },
+   {
+    "name": "hadMember",
+    "domain": "Collection",
+    "range": "Entity",
+    "description": "The entity is a member of the collection.",
+    "view": "semantic",
+    "iri": "http://www.w3.org/ns/prov#hadMember",
+    "sub_relation_of": "wasInfluencedBy"
+   },
+   {
+    "name": "atLocation",
+    "domain": "Thing",
+    "range": "Location",
+    "description": "Where the entity, activity or agent was.",
+    "iri": "http://www.w3.org/ns/prov#atLocation"
+   }
+  ]
+ }
+}

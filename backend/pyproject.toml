@@ -26,6 +26,7 @@ dependencies = [
   "defusedxml>=0.7",
   "azure-identity>=1.17",
   "azure-storage-blob>=12.19",
+  "sqlglot>=30",
   "pyyaml>=6.0",
   "signxml>=4.0",
 ]
@@ -55,7 +56,7 @@ required-version = ">=0.5"
 include = ["graphbuilder*"]
 
 [tool.setuptools.package-data]
-graphbuilder = ["ontology/seeds/*.json", "ontology/catalog.json", "integrations/*.json"]
+graphbuilder = ["ontology/seeds/*.json", "ontology/catalog.json", "integrations/*.json", "ontology/packs/*.json"]
 
 [tool.ruff]
 line-length = 130

@@ -9,7 +9,13 @@ Mapping (OWL -> GraphBuilder):
   rdfs:subClassOf (named class)     -> parent (single inheritance; extra parents noted in description)
   owl:DatatypeProperty + domain     -> PropertyDef on the domain class (xsd range -> datatype)
   owl:ObjectProperty + domain/range -> RelationDef (missing / complex domain or range -> generic 'Thing')
-  owl:inverseOf                     -> inverse_of
+  owl:inverseOf / schema:inverseOf  -> inverse_of
+  owl:TransitiveProperty, owl:SymmetricProperty, owl:AsymmetricProperty, owl:IrreflexiveProperty,
+  owl:FunctionalProperty, owl:InverseFunctionalProperty -> the matching RelationDef flags
+  rdfs:subPropertyOf                -> sub_relation_of (first named parent relation)
+  owl:propertyChainAxiom            -> chain (2 to 4 relations, all imported)
+  owl:disjointWith / owl:AllDisjointClasses -> ClassDef.disjoint_with
+  (an axiom that would make the ontology inconsistent is dropped with a warning)
 Original IRIs are kept, so OWL/SHACL/RDF exports use the source vocabulary's IRIs (e.g. FIBO's).
 """
 
@@ -20,9 +26,10 @@ import re
 from dataclasses import dataclass, field
 
 from rdflib import BNode, Graph, Literal, URIRef
+from rdflib.collection import Collection
 from rdflib.namespace import OWL, RDF, RDFS, SKOS, XSD
 
-from .model import ClassDef, Ontology, PropertyDef, RelationDef
+from .model import ClassDef, Ontology, PropertyDef, RelationDef, axiom_findings
 
 FORMATS = {
     ".ttl": "turtle", ".turtle": "turtle", ".owl": "xml", ".rdf": "xml", ".xml": "xml",
@@ -293,6 +300,7 @@ def from_rdf(g: Graph, *, include_namespaces: list[str] | None = None, max_class
         inv = next((o for o in g.objects(URIRef(r.iri), OWL.inverseOf) if o in rel_names), None) if r.iri else None
         if inv is not None:
             r.inverse_of = rel_names[inv]
+    _import_axioms(g, classes, names, rels, rel_names)
 
     if thing_needed:
         if "Thing" in classes:
@@ -304,11 +312,82 @@ def from_rdf(g: Graph, *, include_namespaces: list[str] | None = None, max_class
             if c.parent is None and c.name != "Thing":
                 c.parent = "Thing"
 
+    _drop_inconsistent_axioms(classes, rels, rep)
     rep.classes, rep.relations = len(classes), len(rels)
     onto = Ontology(name=name, namespace=_guess_namespace(rep.namespaces),
                     description=f"Imported ontology ({len(classes)} classes, {len(rels)} relations)",
                     classes=list(classes.values()), relations=rels)
     return onto, rep
+
+
+AXIOM_TYPES = {
+    OWL.TransitiveProperty: "transitive", OWL.SymmetricProperty: "symmetric", OWL.AsymmetricProperty: "asymmetric",
+    OWL.IrreflexiveProperty: "irreflexive", OWL.FunctionalProperty: "functional",
+    OWL.InverseFunctionalProperty: "inverse_functional",
+}
+AXIOM_DEFAULTS = {"disjoint_with": [], "chain": [], "sub_relation_of": None, "inverse_of": None}
+
+
+def _import_axioms(g: Graph, classes: dict[str, ClassDef], names: dict[URIRef, str], rels: list[RelationDef],
+                   rel_names: dict[URIRef, str]) -> None:
+    """Map OWL property characteristics, sub-properties, property chains and class disjointness onto the model."""
+    for r in rels:
+        if not r.iri:
+            continue
+        u = URIRef(r.iri)
+        if r.inverse_of is None:               # schema.org declares inverses with its own predicate
+            inv = sorted(rel_names[o] for ns_ in (SDO_HTTPS, SDO_HTTP)
+                         for o in g.objects(u, URIRef(ns_ + "inverseOf")) if o in rel_names)
+            r.inverse_of = inv[0] if inv else None
+        types = set(g.objects(u, RDF.type))
+        for owl_type, flag in AXIOM_TYPES.items():
+            if owl_type in types:
+                setattr(r, flag, True)
+        parents = sorted(rel_names[o] for o in g.objects(u, RDFS.subPropertyOf) if o in rel_names and o != u)
+        if parents:
+            r.sub_relation_of = parents[0]
+        for head in g.objects(u, OWL.propertyChainAxiom):
+            try:
+                members = list(Collection(g, head))
+            except Exception:  # malformed rdf:List
+                continue
+            if 2 <= len(members) <= 4 and all(m in rel_names for m in members):
+                chain = [rel_names[m] for m in members]
+                if chain not in r.chain:
+                    r.chain.append(chain)
+        r.chain.sort()
+    pairs: set[tuple[str, str]] = set()
+    for a, b in g.subject_objects(OWL.disjointWith):
+        if a in names and b in names and a != b:
+            pairs.add((names[a], names[b]))
+    for node in g.subjects(RDF.type, OWL.AllDisjointClasses):
+        for head in g.objects(node, OWL.members):
+            try:
+                members = [names[m] for m in Collection(g, head) if m in names]
+            except Exception:  # malformed rdf:List
+                continue
+            pairs |= {(a, b) for a in members for b in members if a < b}
+    for a, b in sorted(pairs):
+        if a in classes and b in classes and b not in classes[a].disjoint_with and a not in classes[b].disjoint_with:
+            classes[a].disjoint_with.append(b)
+
+
+def _drop_inconsistent_axioms(classes: dict[str, ClassDef], rels: list[RelationDef], rep: ImportReport) -> None:
+    """Source ontologies are not always self-consistent by our rules (e.g. equivalent properties modelled as mutual
+    sub-properties). Drop the offending axiom, keep the term, and say so in the report."""
+    rmap = {r.name: r for r in rels}
+    for _ in range(len(rels) + len(classes) + 1):
+        probe = Ontology.model_construct(classes=list(classes.values()), relations=rels)
+        errors = [f for f in axiom_findings(probe) if f.severity == "error"]
+        if not errors:
+            return
+        f = errors[0]
+        target = classes.get(f.term) if f.kind == "class" else rmap.get(f.term)
+        if target is None:  # pragma: no cover - findings always name an existing term
+            return
+        setattr(target, f.field, AXIOM_DEFAULTS.get(f.field, False))
+        rep.skip("inconsistent_axiom")
+        rep.warn(f"dropped {f.field} of {f.term}: {f.message}")
 
 
 def _guess_namespace(counts: dict[str, int]) -> str:

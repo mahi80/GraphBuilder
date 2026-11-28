@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from rdflib import BNode, Graph, Literal, Namespace, URIRef
+from rdflib.collection import Collection
 from rdflib.namespace import OWL, RDF, RDFS, SH, XSD
 
 from .model import Ontology
@@ -17,6 +18,12 @@ XSD_MAP = {
     "date": XSD.date,
 }
 PROV = Namespace("http://www.w3.org/ns/prov#")
+# relation axiom flag -> OWL property characteristic
+AXIOM_TYPES = {
+    "transitive": OWL.TransitiveProperty, "symmetric": OWL.SymmetricProperty, "asymmetric": OWL.AsymmetricProperty,
+    "irreflexive": OWL.IrreflexiveProperty, "functional": OWL.FunctionalProperty,
+    "inverse_functional": OWL.InverseFunctionalProperty,
+}
 
 
 def _ns(onto: Ontology) -> Namespace:
@@ -66,6 +73,8 @@ def to_owl(onto: Ontology) -> Graph:
             g.add((u, RDFS.comment, Literal(c.description)))
         if c.parent:
             g.add((u, RDFS.subClassOf, iri.c(c.parent)))
+        for d in c.disjoint_with:
+            g.add((u, OWL.disjointWith, iri.c(d)))
         for p in c.properties:
             pu = iri.p(p.name)
             g.add((pu, RDF.type, OWL.DatatypeProperty))
@@ -85,6 +94,15 @@ def to_owl(onto: Ontology) -> Graph:
             g.add((ru, RDFS.comment, Literal(r.description)))
         if r.inverse_of:
             g.add((ru, OWL.inverseOf, iri.r(r.inverse_of)))
+        for flag, owl_type in AXIOM_TYPES.items():
+            if getattr(r, flag):
+                g.add((ru, RDF.type, owl_type))
+        if r.sub_relation_of:
+            g.add((ru, RDFS.subPropertyOf, iri.r(r.sub_relation_of)))
+        for chain in r.chain:
+            head = BNode()
+            Collection(g, head, [iri.r(x) for x in chain])
+            g.add((ru, OWL.propertyChainAxiom, head))
     return g
 
 
@@ -108,12 +126,25 @@ def to_shacl(onto: Ontology) -> Graph:
             g.add((ps, SH.maxCount, Literal(1)))
             if p.required:
                 g.add((ps, SH.minCount, Literal(1)))
+        for d in c.disjoint_with:                      # owl:disjointWith -> sh:not [ sh:class other ]
+            neg = BNode()
+            g.add((shape, SH["not"], neg))
+            g.add((neg, SH["class"], iri.c(d)))
         for r in onto.relations:
             if onto.is_a(c.name, r.domain):
                 ps = BNode()
                 g.add((shape, SH.property, ps))
                 g.add((ps, SH.path, iri.r(r.name)))
                 g.add((ps, SH["class"], iri.c(r.range)))
+                if r.functional:
+                    g.add((ps, SH.maxCount, Literal(1)))
+            if r.inverse_functional and onto.is_a(c.name, r.range):
+                ps = BNode()
+                inv = BNode()
+                g.add((shape, SH.property, ps))
+                g.add((inv, SH.inversePath, iri.r(r.name)))
+                g.add((ps, SH.path, inv))
+                g.add((ps, SH.maxCount, Literal(1)))
     return g
 
 

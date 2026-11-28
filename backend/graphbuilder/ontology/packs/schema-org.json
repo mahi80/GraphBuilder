@@ -1,0 +1,1005 @@
+{
+ "id": "builtin-schema-org",
+ "file": "schema-org.json",
+ "name": "schema.org (core subset)",
+ "source_iri": "https://schema.org/",
+ "version": "28.0",
+ "license": "CC BY-SA 3.0",
+ "homepage": "https://github.com/schemaorg/schemaorg",
+ "license_note": "Schema.org vocabulary, Creative Commons Attribution-ShareAlike 3.0. A practical subset: 30 of ~900 types and 55 relations; labels, comments (shortened), inverses, sub-properties and IRIs are taken from release 28.0. Schema.org properties accept several domain and range types; each relation here keeps the most common pair, or Thing where several unrelated types apply.",
+ "axioms_added_by_graphbuilder": [
+  "containedInPlace: transitive",
+  "containsPlace: transitive",
+  "parentOrganization: transitive",
+  "sibling: symmetric",
+  "spouse: symmetric",
+  "subOrganization: transitive"
+ ],
+ "ontology": {
+  "name": "schema-org-core",
+  "namespace": "https://schema.org/",
+  "description": "schema.org core subset",
+  "classes": [
+   {
+    "name": "Thing",
+    "description": "The most generic type of item.",
+    "properties": [
+     {
+      "name": "description",
+      "description": "A description of the item.",
+      "iri": "https://schema.org/description"
+     },
+     {
+      "name": "url",
+      "description": "URL of the item.",
+      "iri": "https://schema.org/url"
+     },
+     {
+      "name": "alternateName",
+      "description": "An alias for the item.",
+      "iri": "https://schema.org/alternateName"
+     },
+     {
+      "name": "identifier",
+      "description": "The identifier property represents any kind of identifier for any kind of [[Thing]], such as ISBNs, GTIN codes, UUIDs etc. Schema.org…",
+      "iri": "https://schema.org/identifier"
+     }
+    ],
+    "label": "Thing",
+    "iri": "https://schema.org/Thing"
+   },
+   {
+    "name": "Person",
+    "description": "A person (alive, dead, undead, or fictional).",
+    "parent": "Thing",
+    "properties": [
+     {
+      "name": "givenName",
+      "description": "Given name. In the U.S., the first name of a Person.",
+      "iri": "https://schema.org/givenName"
+     },
+     {
+      "name": "familyName",
+      "description": "Family name. In the U.S., the last name of a Person.",
+      "iri": "https://schema.org/familyName"
+     },
+     {
+      "name": "email",
+      "description": "Email address.",
+      "iri": "https://schema.org/email"
+     },
+     {
+      "name": "jobTitle",
+      "description": "The job title of the person (for example, Financial Manager).",
+      "iri": "https://schema.org/jobTitle"
+     },
+     {
+      "name": "birthDate",
+      "datatype": "date",
+      "description": "Date of birth.",
+      "iri": "https://schema.org/birthDate"
+     },
+     {
+      "name": "deathDate",
+      "datatype": "date",
+      "description": "Date of death.",
+      "iri": "https://schema.org/deathDate"
+     },
+     {
+      "name": "telephone",
+      "description": "The telephone number.",
+      "iri": "https://schema.org/telephone"
+     },
+     {
+      "name": "gender",
+      "description": "Gender of something, typically a [[Person]], but possibly also fictional characters, animals, etc. While https://schema.org/Male and…",
+      "iri": "https://schema.org/gender"
+     }
+    ],
+    "label": "Person",
+    "iri": "https://schema.org/Person"
+   },
+   {
+    "name": "Organization",
+    "description": "An organization such as a school, NGO, corporation, club, etc.",
+    "parent": "Thing",
+    "properties": [
+     {
+      "name": "legalName",
+      "description": "The official name of the organization, e.g. the registered company name.",
+      "iri": "https://schema.org/legalName"
+     },
+     {
+      "name": "foundingDate",
+      "datatype": "date",
+      "description": "The date that this organization was founded.",
+      "iri": "https://schema.org/foundingDate"
+     },
+     {
+      "name": "dissolutionDate",
+      "datatype": "date",
+      "description": "The date that this organization was dissolved.",
+      "iri": "https://schema.org/dissolutionDate"
+     },
+     {
+      "name": "email",
+      "description": "Email address.",
+      "iri": "https://schema.org/email"
+     },
+     {
+      "name": "telephone",
+      "description": "The telephone number.",
+      "iri": "https://schema.org/telephone"
+     },
+     {
+      "name": "taxID",
+      "description": "The Tax / Fiscal ID of the organization or person, e.g. the TIN in the US or the CIF/NIF in Spain.",
+      "iri": "https://schema.org/taxID"
+     },
+     {
+      "name": "leiCode",
+      "description": "An organization identifier that uniquely identifies a legal entity as defined in ISO 17442.",
+      "iri": "https://schema.org/leiCode"
+     },
+     {
+      "name": "duns",
+      "description": "The Dun & Bradstreet DUNS number for identifying an organization or business person.",
+      "iri": "https://schema.org/duns"
+     }
+    ],
+    "label": "Organization",
+    "iri": "https://schema.org/Organization"
+   },
+   {
+    "name": "Corporation",
+    "description": "Organization: A business corporation.",
+    "parent": "Organization",
+    "label": "Corporation",
+    "iri": "https://schema.org/Corporation"
+   },
+   {
+    "name": "EducationalOrganization",
+    "description": "An educational organization. [also a subclass of: Organization]",
+    "parent": "Place",
+    "label": "EducationalOrganization",
+    "iri": "https://schema.org/EducationalOrganization"
+   },
+   {
+    "name": "GovernmentOrganization",
+    "description": "A governmental organization or agency.",
+    "parent": "Organization",
+    "label": "GovernmentOrganization",
+    "iri": "https://schema.org/GovernmentOrganization"
+   },
+   {
+    "name": "NGO",
+    "description": "Organization: Non-governmental Organization.",
+    "parent": "Organization",
+    "label": "NGO",
+    "iri": "https://schema.org/NGO"
+   },
+   {
+    "name": "LocalBusiness",
+    "description": "A particular physical business or branch of an organization. Examples of LocalBusiness include a restaurant, a particular branch of a restaurant chain, a branch of a bank, a medical practice, a club, a bowling alley,…",
+    "parent": "Organization",
+    "label": "LocalBusiness",
+    "iri": "https://schema.org/LocalBusiness"
+   },
+   {
+    "name": "Place",
+    "description": "Entities that have a somewhat fixed, physical extension.",
+    "parent": "Thing",
+    "properties": [
+     {
+      "name": "latitude",
+      "datatype": "float",
+      "description": "The latitude of a location. For example ```37.42242``` ([WGS 84](https://en.wikipedia.org/wiki/World_Geodetic_System)).",
+      "iri": "https://schema.org/latitude"
+     },
+     {
+      "name": "longitude",
+      "datatype": "float",
+      "description": "The longitude of a location. For example ```-122.08585``` ([WGS 84](https://en.wikipedia.org/wiki/World_Geodetic_System)).",
+      "iri": "https://schema.org/longitude"
+     },
+     {
+      "name": "telephone",
+      "description": "The telephone number.",
+      "iri": "https://schema.org/telephone"
+     }
+    ],
+    "label": "Place",
+    "iri": "https://schema.org/Place"
+   },
+   {
+    "name": "AdministrativeArea",
+    "description": "A geographical region, typically under the jurisdiction of a particular government.",
+    "parent": "Place",
+    "label": "AdministrativeArea",
+    "iri": "https://schema.org/AdministrativeArea"
+   },
+   {
+    "name": "Country",
+    "description": "A country.",
+    "parent": "AdministrativeArea",
+    "label": "Country",
+    "iri": "https://schema.org/Country"
+   },
+   {
+    "name": "City",
+    "description": "A city or town.",
+    "parent": "AdministrativeArea",
+    "label": "City",
+    "iri": "https://schema.org/City"
+   },
+   {
+    "name": "Event",
+    "description": "An event happening at a certain time and location, such as a concert, lecture, or festival. Ticketing information may be added via the [[offers]] property. Repeated events may be structured as separate Event objects.",
+    "parent": "Thing",
+    "properties": [
+     {
+      "name": "startDate",
+      "datatype": "date",
+      "description": "The start date and time of the item (in [ISO 8601 date format](http://en.wikipedia.org/wiki/ISO_8601)).",
+      "iri": "https://schema.org/startDate"
+     },
+     {
+      "name": "endDate",
+      "datatype": "date",
+      "description": "The end date and time of the item (in [ISO 8601 date format](http://en.wikipedia.org/wiki/ISO_8601)).",
+      "iri": "https://schema.org/endDate"
+     },
+     {
+      "name": "doorTime",
+      "datatype": "date",
+      "description": "The time admission will commence.",
+      "iri": "https://schema.org/doorTime"
+     }
+    ],
+    "label": "Event",
+    "iri": "https://schema.org/Event"
+   },
+   {
+    "name": "CreativeWork",
+    "description": "The most generic kind of creative work, including books, movies, photographs, software programs, etc.",
+    "parent": "Thing",
+    "properties": [
+     {
+      "name": "headline",
+      "description": "Headline of the article.",
+      "iri": "https://schema.org/headline"
+     },
+     {
+      "name": "datePublished",
+      "datatype": "date",
+      "description": "Date of first publication or broadcast. For example the date a [[CreativeWork]] was broadcast or a [[Certification]] was issued.",
+      "iri": "https://schema.org/datePublished"
+     },
+     {
+      "name": "dateCreated",
+      "datatype": "date",
+      "description": "The date on which the CreativeWork was created or the item was added to a DataFeed.",
+      "iri": "https://schema.org/dateCreated"
+     },
+     {
+      "name": "dateModified",
+      "datatype": "date",
+      "description": "The date on which the CreativeWork was most recently modified or when the item's entry was modified within a DataFeed.",
+      "iri": "https://schema.org/dateModified"
+     },
+     {
+      "name": "inLanguage",
+      "description": "The language of the content or performance or used in an action. Please use one of the language codes from the [IETF BCP 47…",
+      "iri": "https://schema.org/inLanguage"
+     },
+     {
+      "name": "keywords",
+      "description": "Keywords or tags used to describe some item. Multiple textual entries in a keywords list are typically delimited by commas, or by…",
+      "iri": "https://schema.org/keywords"
+     },
+     {
+      "name": "version",
+      "datatype": "float",
+      "description": "The version of the CreativeWork embodied by a specified resource.",
+      "iri": "https://schema.org/version"
+     }
+    ],
+    "label": "CreativeWork",
+    "iri": "https://schema.org/CreativeWork"
+   },
+   {
+    "name": "Article",
+    "description": "An article, such as a news article or piece of investigative report. Newspapers and magazines have articles of many different types and this is intended to cover them all.\\n\\nSee also [blog…",
+    "parent": "CreativeWork",
+    "label": "Article",
+    "iri": "https://schema.org/Article"
+   },
+   {
+    "name": "Book",
+    "description": "A book.",
+    "parent": "CreativeWork",
+    "label": "Book",
+    "iri": "https://schema.org/Book"
+   },
+   {
+    "name": "Dataset",
+    "description": "A body of structured information describing some topic(s) of interest.",
+    "parent": "CreativeWork",
+    "label": "Dataset",
+    "iri": "https://schema.org/Dataset"
+   },
+   {
+    "name": "SoftwareApplication",
+    "description": "A software application.",
+    "parent": "CreativeWork",
+    "label": "SoftwareApplication",
+    "iri": "https://schema.org/SoftwareApplication"
+   },
+   {
+    "name": "WebPage",
+    "description": "A web page. Every web page is implicitly assumed to be declared to be of type WebPage, so the various properties about that webpage, such as <code>breadcrumb</code> may be used. We recommend explicit declaration if…",
+    "parent": "CreativeWork",
+    "label": "WebPage",
+    "iri": "https://schema.org/WebPage"
+   },
+   {
+    "name": "WebSite",
+    "description": "A WebSite is a set of related web pages and other items typically served from a single web domain and accessible via URLs.",
+    "parent": "CreativeWork",
+    "label": "WebSite",
+    "iri": "https://schema.org/WebSite"
+   },
+   {
+    "name": "MediaObject",
+    "description": "A media object, such as an image, video, audio, or text object embedded in a web page or a downloadable dataset i.e. DataDownload. Note that a creative work may have many media objects associated with it on the same…",
+    "parent": "CreativeWork",
+    "label": "MediaObject",
+    "iri": "https://schema.org/MediaObject"
+   },
+   {
+    "name": "Product",
+    "description": "Any offered product or service. For example: a pair of shoes; a concert ticket; the rental of a car; a haircut; or an episode of a TV show streamed online.",
+    "parent": "Thing",
+    "properties": [
+     {
+      "name": "sku",
+      "description": "The Stock Keeping Unit (SKU), i.e. a merchant-specific identifier for a product or service, or the product to which the offer refers.",
+      "iri": "https://schema.org/sku"
+     },
+     {
+      "name": "gtin",
+      "description": "A Global Trade Item Number ([GTIN](https://www.gs1.org/standards/id-keys/gtin)). GTINs identify trade items, including products and…",
+      "iri": "https://schema.org/gtin"
+     },
+     {
+      "name": "model",
+      "description": "The model of the product. Use with the URL of a ProductModel or a textual representation of the model identifier. The URL of the…",
+      "iri": "https://schema.org/model"
+     },
+     {
+      "name": "mpn",
+      "description": "The Manufacturer Part Number (MPN) of the product, or the product to which the offer refers.",
+      "iri": "https://schema.org/mpn"
+     },
+     {
+      "name": "productID",
+      "description": "The product identifier, such as ISBN. For example: ``` meta itemprop=\"productID\" content=\"isbn:123-456-789\" ```.",
+      "iri": "https://schema.org/productID"
+     },
+     {
+      "name": "color",
+      "description": "The color of the product.",
+      "iri": "https://schema.org/color"
+     },
+     {
+      "name": "releaseDate",
+      "datatype": "date",
+      "description": "The release date of a product or product model. This can be used to distinguish the exact variant of a product.",
+      "iri": "https://schema.org/releaseDate"
+     }
+    ],
+    "label": "Product",
+    "iri": "https://schema.org/Product"
+   },
+   {
+    "name": "Intangible",
+    "description": "A utility class that serves as the umbrella for a number of 'intangible' things such as quantities, structured values, etc.",
+    "parent": "Thing",
+    "label": "Intangible",
+    "iri": "https://schema.org/Intangible"
+   },
+   {
+    "name": "Brand",
+    "description": "A brand is a name used by an organization or business person for labeling a product, product group, or similar.",
+    "parent": "Intangible",
+    "label": "Brand",
+    "iri": "https://schema.org/Brand"
+   },
+   {
+    "name": "Offer",
+    "description": "An offer to transfer some rights to an item or to provide a service — for example, an offer to sell tickets to an event, to rent the DVD of a movie, to stream a TV show over the internet, to repair a motorcycle, or to…",
+    "parent": "Intangible",
+    "properties": [
+     {
+      "name": "price",
+      "datatype": "float",
+      "description": "The offer price of a product, or of a price component when attached to PriceSpecification and its subtypes.\\n\\nUsage guidelines:\\n\\n* Use…",
+      "iri": "https://schema.org/price"
+     },
+     {
+      "name": "priceCurrency",
+      "description": "The currency of the price, or a price component when attached to [[PriceSpecification]] and its subtypes.\\n\\nUse standard formats: [ISO…",
+      "iri": "https://schema.org/priceCurrency"
+     },
+     {
+      "name": "validFrom",
+      "datatype": "date",
+      "description": "The date when the item becomes valid.",
+      "iri": "https://schema.org/validFrom"
+     },
+     {
+      "name": "validThrough",
+      "datatype": "date",
+      "description": "The date after when the item is not valid. For example the end of an offer, salary period, or a period of opening hours.",
+      "iri": "https://schema.org/validThrough"
+     }
+    ],
+    "label": "Offer",
+    "iri": "https://schema.org/Offer"
+   },
+   {
+    "name": "Service",
+    "description": "A service provided by an organization, e.g. delivery service, print services, etc.",
+    "parent": "Intangible",
+    "label": "Service",
+    "iri": "https://schema.org/Service"
+   },
+   {
+    "name": "StructuredValue",
+    "description": "Structured values are used when the value of a property has a more complex structure than simply being a textual value or a reference to another thing.",
+    "parent": "Intangible",
+    "label": "StructuredValue",
+    "iri": "https://schema.org/StructuredValue"
+   },
+   {
+    "name": "ContactPoint",
+    "description": "A contact point&#x2014;for example, a Customer Complaints department.",
+    "parent": "StructuredValue",
+    "properties": [
+     {
+      "name": "contactType",
+      "description": "A person or organization can have different contact points, for different purposes. For example, a sales contact point, a PR contact point…",
+      "iri": "https://schema.org/contactType"
+     },
+     {
+      "name": "email",
+      "description": "Email address.",
+      "iri": "https://schema.org/email"
+     },
+     {
+      "name": "telephone",
+      "description": "The telephone number.",
+      "iri": "https://schema.org/telephone"
+     }
+    ],
+    "label": "ContactPoint",
+    "iri": "https://schema.org/ContactPoint"
+   },
+   {
+    "name": "PostalAddress",
+    "description": "The mailing address.",
+    "parent": "ContactPoint",
+    "properties": [
+     {
+      "name": "streetAddress",
+      "description": "The street address. For example, 1600 Amphitheatre Pkwy.",
+      "iri": "https://schema.org/streetAddress"
+     },
+     {
+      "name": "addressLocality",
+      "description": "The locality in which the street address is, and which is in the region. For example, Mountain View.",
+      "iri": "https://schema.org/addressLocality"
+     },
+     {
+      "name": "addressRegion",
+      "description": "The region in which the locality is, and which is in the country. For example, California or another appropriate first-level…",
+      "iri": "https://schema.org/addressRegion"
+     },
+     {
+      "name": "postalCode",
+      "description": "The postal code. For example, 94043.",
+      "iri": "https://schema.org/postalCode"
+     },
+     {
+      "name": "addressCountry",
+      "description": "The country. For example, USA. You can also provide the two-letter [ISO 3166-1 alpha-2 country…",
+      "iri": "https://schema.org/addressCountry"
+     }
+    ],
+    "label": "PostalAddress",
+    "iri": "https://schema.org/PostalAddress"
+   },
+   {
+    "name": "Action",
+    "description": "An action performed by a direct agent and indirect participants upon a direct object. Optionally happens at a location with the help of an inanimate instrument. The execution of the action may produce a result.…",
+    "parent": "Thing",
+    "label": "Action",
+    "iri": "https://schema.org/Action"
+   }
+  ],
+  "relations": [
+   {
+    "name": "worksFor",
+    "domain": "Person",
+    "range": "Organization",
+    "description": "Organizations that the person works for.",
+    "label": "worksFor",
+    "iri": "https://schema.org/worksFor"
+   },
+   {
+    "name": "affiliation",
+    "domain": "Person",
+    "range": "Organization",
+    "description": "An organization that this person is affiliated with. For example, a school/university, a club, or a team.",
+    "label": "affiliation",
+    "iri": "https://schema.org/affiliation",
+    "sub_relation_of": "memberOf"
+   },
+   {
+    "name": "alumniOf",
+    "domain": "Person",
+    "range": "Organization",
+    "description": "An organization that the person is an alumni of.",
+    "label": "alumniOf",
+    "iri": "https://schema.org/alumniOf"
+   },
+   {
+    "name": "memberOf",
+    "domain": "Thing",
+    "range": "Organization",
+    "description": "An Organization (or ProgramMembership) to which this Person or Organization belongs.",
+    "view": "semantic",
+    "inverse_of": "member",
+    "label": "memberOf",
+    "iri": "https://schema.org/memberOf"
+   },
+   {
+    "name": "member",
+    "domain": "Organization",
+    "range": "Thing",
+    "description": "A member of an Organization or a ProgramMembership. Organizations can be members of organizations; ProgramMembership is typically for individuals.",
+    "view": "semantic",
+    "inverse_of": "memberOf",
+    "label": "member",
+    "iri": "https://schema.org/member"
+   },
+   {
+    "name": "knows",
+    "domain": "Person",
+    "range": "Person",
+    "description": "The most generic bi-directional social/work relation.",
+    "label": "knows",
+    "iri": "https://schema.org/knows"
+   },
+   {
+    "name": "spouse",
+    "domain": "Person",
+    "range": "Person",
+    "description": "The person's spouse.",
+    "label": "spouse",
+    "iri": "https://schema.org/spouse",
+    "symmetric": true
+   },
+   {
+    "name": "sibling",
+    "domain": "Person",
+    "range": "Person",
+    "description": "A sibling of the person.",
+    "label": "sibling",
+    "iri": "https://schema.org/sibling",
+    "symmetric": true
+   },
+   {
+    "name": "colleague",
+    "domain": "Person",
+    "range": "Person",
+    "description": "A colleague of the person.",
+    "label": "colleague",
+    "iri": "https://schema.org/colleague"
+   },
+   {
+    "name": "parent",
+    "domain": "Person",
+    "range": "Person",
+    "description": "A parent of this person.",
+    "label": "parent",
+    "iri": "https://schema.org/parent"
+   },
+   {
+    "name": "children",
+    "domain": "Person",
+    "range": "Person",
+    "description": "A child of the person.",
+    "label": "children",
+    "iri": "https://schema.org/children"
+   },
+   {
+    "name": "birthPlace",
+    "domain": "Person",
+    "range": "Place",
+    "description": "The place where the person was born.",
+    "label": "birthPlace",
+    "iri": "https://schema.org/birthPlace"
+   },
+   {
+    "name": "homeLocation",
+    "domain": "Person",
+    "range": "Place",
+    "description": "A contact location for a person's residence.",
+    "label": "homeLocation",
+    "iri": "https://schema.org/homeLocation",
+    "sub_relation_of": "location"
+   },
+   {
+    "name": "workLocation",
+    "domain": "Person",
+    "range": "Place",
+    "description": "A contact location for a person's place of work.",
+    "label": "workLocation",
+    "iri": "https://schema.org/workLocation",
+    "sub_relation_of": "location"
+   },
+   {
+    "name": "nationality",
+    "domain": "Person",
+    "range": "Country",
+    "description": "Nationality of the person.",
+    "label": "nationality",
+    "iri": "https://schema.org/nationality"
+   },
+   {
+    "name": "address",
+    "domain": "Thing",
+    "range": "PostalAddress",
+    "description": "Physical address of the item.",
+    "label": "address",
+    "iri": "https://schema.org/address"
+   },
+   {
+    "name": "contactPoint",
+    "domain": "Thing",
+    "range": "ContactPoint",
+    "description": "A contact point for a person or organization.",
+    "label": "contactPoint",
+    "iri": "https://schema.org/contactPoint"
+   },
+   {
+    "name": "founder",
+    "domain": "Organization",
+    "range": "Person",
+    "description": "A person or organization who founded this organization.",
+    "label": "founder",
+    "iri": "https://schema.org/founder"
+   },
+   {
+    "name": "employee",
+    "domain": "Organization",
+    "range": "Person",
+    "description": "Someone working for this organization.",
+    "label": "employee",
+    "iri": "https://schema.org/employee"
+   },
+   {
+    "name": "parentOrganization",
+    "domain": "Organization",
+    "range": "Organization",
+    "description": "The larger organization that this organization is a [[subOrganization]] of, if any.",
+    "inverse_of": "subOrganization",
+    "label": "parentOrganization",
+    "iri": "https://schema.org/parentOrganization",
+    "transitive": true
+   },
+   {
+    "name": "subOrganization",
+    "domain": "Organization",
+    "range": "Organization",
+    "description": "A relationship between two organizations where the first includes the second, e.g., as a subsidiary. See also: the more specific 'department' property.",
+    "inverse_of": "parentOrganization",
+    "label": "subOrganization",
+    "iri": "https://schema.org/subOrganization",
+    "transitive": true
+   },
+   {
+    "name": "department",
+    "domain": "Organization",
+    "range": "Organization",
+    "description": "A relationship between an organization and a department of that organization, also described as an organization (allowing different urls, logos, opening hours). For example: a store with a pharmacy, or a bakery with a…",
+    "label": "department",
+    "iri": "https://schema.org/department"
+   },
+   {
+    "name": "location",
+    "domain": "Thing",
+    "range": "Place",
+    "description": "The location of, for example, where an event is happening, where an organization is located, or where an action takes place.",
+    "label": "location",
+    "iri": "https://schema.org/location"
+   },
+   {
+    "name": "areaServed",
+    "domain": "Thing",
+    "range": "Place",
+    "description": "The geographic area where a service or offered item is provided.",
+    "label": "areaServed",
+    "iri": "https://schema.org/areaServed"
+   },
+   {
+    "name": "containedInPlace",
+    "domain": "Place",
+    "range": "Place",
+    "description": "The basic containment relation between a place and one that contains it.",
+    "inverse_of": "containsPlace",
+    "label": "containedInPlace",
+    "iri": "https://schema.org/containedInPlace",
+    "transitive": true
+   },
+   {
+    "name": "containsPlace",
+    "domain": "Place",
+    "range": "Place",
+    "description": "The basic containment relation between a place and another that it contains.",
+    "inverse_of": "containedInPlace",
+    "label": "containsPlace",
+    "iri": "https://schema.org/containsPlace",
+    "transitive": true
+   },
+   {
+    "name": "organizer",
+    "domain": "Event",
+    "range": "Thing",
+    "description": "An organizer of an Event.",
+    "label": "organizer",
+    "iri": "https://schema.org/organizer"
+   },
+   {
+    "name": "performer",
+    "domain": "Event",
+    "range": "Thing",
+    "description": "A performer at the event&#x2014;for example, a presenter, musician, musical group or actor.",
+    "label": "performer",
+    "iri": "https://schema.org/performer"
+   },
+   {
+    "name": "attendee",
+    "domain": "Event",
+    "range": "Thing",
+    "description": "A person or organization attending the event.",
+    "view": "temporal",
+    "label": "attendee",
+    "iri": "https://schema.org/attendee"
+   },
+   {
+    "name": "subEvent",
+    "domain": "Event",
+    "range": "Event",
+    "description": "An Event that is part of this event. For example, a conference event includes many presentations, each of which is a subEvent of the conference.",
+    "inverse_of": "superEvent",
+    "label": "subEvent",
+    "iri": "https://schema.org/subEvent"
+   },
+   {
+    "name": "superEvent",
+    "domain": "Event",
+    "range": "Event",
+    "description": "An event that this event is a part of. For example, a collection of individual music performances might each have a music festival as their superEvent.",
+    "inverse_of": "subEvent",
+    "label": "superEvent",
+    "iri": "https://schema.org/superEvent"
+   },
+   {
+    "name": "author",
+    "domain": "CreativeWork",
+    "range": "Thing",
+    "description": "The author of this content or rating. Please note that author is special in that HTML 5 provides a special mechanism for indicating authorship via the rel tag. That is equivalent to this and may be used interchangeably.",
+    "label": "author",
+    "iri": "https://schema.org/author"
+   },
+   {
+    "name": "creator",
+    "domain": "CreativeWork",
+    "range": "Thing",
+    "description": "The creator/author of this CreativeWork. This is the same as the Author property for CreativeWork.",
+    "view": "causal",
+    "label": "creator",
+    "iri": "https://schema.org/creator"
+   },
+   {
+    "name": "contributor",
+    "domain": "CreativeWork",
+    "range": "Thing",
+    "description": "A secondary contributor to the CreativeWork or Event.",
+    "label": "contributor",
+    "iri": "https://schema.org/contributor"
+   },
+   {
+    "name": "publisher",
+    "domain": "CreativeWork",
+    "range": "Thing",
+    "description": "The publisher of the creative work.",
+    "label": "publisher",
+    "iri": "https://schema.org/publisher"
+   },
+   {
+    "name": "about",
+    "domain": "CreativeWork",
+    "range": "Thing",
+    "description": "The subject matter of the content.",
+    "inverse_of": "subjectOf",
+    "label": "about",
+    "iri": "https://schema.org/about"
+   },
+   {
+    "name": "subjectOf",
+    "domain": "Thing",
+    "range": "Thing",
+    "description": "A CreativeWork or Event about this Thing.",
+    "inverse_of": "about",
+    "label": "subjectOf",
+    "iri": "https://schema.org/subjectOf"
+   },
+   {
+    "name": "mentions",
+    "domain": "CreativeWork",
+    "range": "Thing",
+    "description": "Indicates that the CreativeWork contains a reference to, but is not necessarily about a concept.",
+    "label": "mentions",
+    "iri": "https://schema.org/mentions"
+   },
+   {
+    "name": "hasPart",
+    "domain": "CreativeWork",
+    "range": "CreativeWork",
+    "description": "Indicates an item or CreativeWork that is part of this item, or CreativeWork (in some sense).",
+    "view": "semantic",
+    "inverse_of": "isPartOf",
+    "label": "hasPart",
+    "iri": "https://schema.org/hasPart"
+   },
+   {
+    "name": "isPartOf",
+    "domain": "CreativeWork",
+    "range": "CreativeWork",
+    "description": "Indicates an item or CreativeWork that this item, or CreativeWork (in some sense), is part of.",
+    "view": "semantic",
+    "inverse_of": "hasPart",
+    "label": "isPartOf",
+    "iri": "https://schema.org/isPartOf"
+   },
+   {
+    "name": "citation",
+    "domain": "CreativeWork",
+    "range": "CreativeWork",
+    "description": "A citation or reference to another creative work, such as another publication, web page, scholarly article, etc.",
+    "label": "citation",
+    "iri": "https://schema.org/citation"
+   },
+   {
+    "name": "isBasedOn",
+    "domain": "CreativeWork",
+    "range": "Thing",
+    "description": "A resource from which this work is derived or from which it is a modification or adaptation.",
+    "label": "isBasedOn",
+    "iri": "https://schema.org/isBasedOn"
+   },
+   {
+    "name": "manufacturer",
+    "domain": "Product",
+    "range": "Organization",
+    "description": "The manufacturer of the product.",
+    "label": "manufacturer",
+    "iri": "https://schema.org/manufacturer"
+   },
+   {
+    "name": "brand",
+    "domain": "Thing",
+    "range": "Brand",
+    "description": "The brand(s) associated with a product or service, or the brand(s) maintained by an organization or business person.",
+    "label": "brand",
+    "iri": "https://schema.org/brand"
+   },
+   {
+    "name": "isRelatedTo",
+    "domain": "Product",
+    "range": "Thing",
+    "description": "A pointer to another, somehow related product (or multiple products).",
+    "label": "isRelatedTo",
+    "iri": "https://schema.org/isRelatedTo"
+   },
+   {
+    "name": "isSimilarTo",
+    "domain": "Product",
+    "range": "Thing",
+    "description": "A pointer to another, functionally similar product (or multiple products).",
+    "label": "isSimilarTo",
+    "iri": "https://schema.org/isSimilarTo"
+   },
+   {
+    "name": "offers",
+    "domain": "Thing",
+    "range": "Offer",
+    "description": "An offer to provide this item&#x2014;for example, an offer to sell a product, rent the DVD of a movie, perform a service, or give away tickets to an event. Use [[businessFunction]] to indicate the kind of transaction…",
+    "inverse_of": "itemOffered",
+    "label": "offers",
+    "iri": "https://schema.org/offers"
+   },
+   {
+    "name": "makesOffer",
+    "domain": "Thing",
+    "range": "Offer",
+    "description": "A pointer to products or services offered by the organization or person.",
+    "inverse_of": "offeredBy",
+    "label": "makesOffer",
+    "iri": "https://schema.org/makesOffer"
+   },
+   {
+    "name": "offeredBy",
+    "domain": "Offer",
+    "range": "Thing",
+    "description": "A pointer to the organization or person making the offer.",
+    "inverse_of": "makesOffer",
+    "label": "offeredBy",
+    "iri": "https://schema.org/offeredBy"
+   },
+   {
+    "name": "itemOffered",
+    "domain": "Offer",
+    "range": "Thing",
+    "description": "An item being offered (or demanded). The transactional nature of the offer or demand is documented using [[businessFunction]], e.g. sell, lease etc. While several common expected types are listed explicitly in this…",
+    "inverse_of": "offers",
+    "label": "itemOffered",
+    "iri": "https://schema.org/itemOffered"
+   },
+   {
+    "name": "seller",
+    "domain": "Thing",
+    "range": "Thing",
+    "description": "An entity which offers (sells / leases / lends / loans) the services / goods. A seller may also be a provider.",
+    "label": "seller",
+    "iri": "https://schema.org/seller"
+   },
+   {
+    "name": "owns",
+    "domain": "Thing",
+    "range": "Thing",
+    "description": "Products owned by the organization or person.",
+    "label": "owns",
+    "iri": "https://schema.org/owns"
+   },
+   {
+    "name": "provider",
+    "domain": "Thing",
+    "range": "Thing",
+    "description": "The service provider, service operator, or service performer; the goods producer. Another party (a seller) may offer those services or goods on behalf of the provider. A provider may also serve as the seller.",
+    "label": "provider",
+    "iri": "https://schema.org/provider"
+   },
+   {
+    "name": "sponsor",
+    "domain": "Thing",
+    "range": "Thing",
+    "description": "A person or organization that supports a thing through a pledge, promise, or financial contribution. E.g. a sponsor of a Medical Study or a corporate sponsor of an event.",
+    "label": "sponsor",
+    "iri": "https://schema.org/sponsor"
+   },
+   {
+    "name": "funder",
+    "domain": "Thing",
+    "range": "Thing",
+    "description": "A person or organization that supports (sponsors) something through some kind of financial contribution.",
+    "label": "funder",
+    "iri": "https://schema.org/funder",
+    "sub_relation_of": "sponsor"
+   }
+  ]
+ }
+}

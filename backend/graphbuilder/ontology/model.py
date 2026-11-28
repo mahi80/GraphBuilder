@@ -43,6 +43,7 @@ class ClassDef(BaseModel):
     properties: list[PropertyDef] = Field(default_factory=list)
     label: str = ""  # human label (rdfs:label / skos:prefLabel) when imported
     iri: str | None = None
+    disjoint_with: list[str] = Field(default_factory=list)  # classes that share no instances with this one
 
     @field_validator("name")
     @classmethod
@@ -61,6 +62,15 @@ class RelationDef(BaseModel):
     inverse_of: str | None = None
     label: str = ""
     iri: str | None = None
+    # axioms (all optional, off by default; used by the reasoning module and the OWL/SHACL exports)
+    transitive: bool = False            # a r b, b r c  =>  a r c
+    symmetric: bool = False             # a r b  =>  b r a
+    asymmetric: bool = False            # a r b forbids b r a
+    irreflexive: bool = False           # a r a is forbidden
+    functional: bool = False            # at most one target per source (at a time)
+    inverse_functional: bool = False    # at most one source per target (at a time)
+    sub_relation_of: str | None = None  # a r b  =>  a parent b
+    chain: list[list[str]] = Field(default_factory=list)  # [[r1, r2]]: a r1 b, b r2 c  =>  a <this> c
 
     @field_validator("name")
     @classmethod
@@ -68,6 +78,97 @@ class RelationDef(BaseModel):
         if not NAME_RE.match(v):
             raise ValueError(f"relation '{v}' must be camelCase (e.g. 'regulatedBy')")
         return v
+
+
+class AxiomFinding(BaseModel):
+    """One ontology self-consistency finding. `error` findings make the ontology invalid; `warning` ones load."""
+
+    severity: Literal["error", "warning"]
+    code: str
+    message: str
+    term: str                 # class or relation the finding is about
+    field: str                # the axiom field that causes it (reset it to its default to fix)
+    kind: Literal["class", "relation"] = "relation"
+
+
+def axiom_findings(onto: Ontology) -> list[AxiomFinding]:
+    """Self-consistency of the axioms: unknown names, inverse domain/range mismatch, cycles in sub_relation_of,
+    symmetric + asymmetric, a class disjoint with itself or an ancestor, malformed chains."""
+    out: list[AxiomFinding] = []
+    classes = {c.name: c for c in onto.classes}
+    rels = {r.name: r for r in onto.relations}
+
+    def add(sev: str, code: str, msg: str, term: str, fld: str, kind: str = "relation") -> None:
+        out.append(AxiomFinding(severity=sev, code=code, message=msg, term=term, field=fld, kind=kind))  # type: ignore[arg-type]
+
+    def ancestors(name: str) -> list[str]:
+        seen: list[str] = []
+        cur: str | None = name
+        while cur and cur not in seen:
+            seen.append(cur)
+            cur = classes[cur].parent if cur in classes else None
+        return seen
+
+    def compatible(a: str, b: str) -> bool:
+        return a == b or b in ancestors(a) or a in ancestors(b)
+
+    for c in onto.classes:
+        for d in c.disjoint_with:
+            if d not in classes:
+                add("error", "unknown_class", f"class '{c.name}' is disjoint with unknown class '{d}'", c.name,
+                    "disjoint_with", "class")
+            elif d in ancestors(c.name):
+                what = "itself" if d == c.name else f"its ancestor '{d}'"
+                add("error", "disjoint_with_ancestor", f"class '{c.name}' cannot be disjoint with {what}", c.name,
+                    "disjoint_with", "class")
+            elif c.name in ancestors(d):
+                add("error", "disjoint_with_ancestor", f"class '{c.name}' cannot be disjoint with its subclass '{d}'",
+                    c.name, "disjoint_with", "class")
+    for r in onto.relations:
+        if r.symmetric and r.asymmetric:
+            add("error", "symmetric_and_asymmetric", f"relation '{r.name}' cannot be both symmetric and asymmetric",
+                r.name, "asymmetric")
+        if r.sub_relation_of:
+            if r.sub_relation_of not in rels:
+                add("error", "unknown_relation", f"relation '{r.name}' is a sub-relation of unknown relation "
+                    f"'{r.sub_relation_of}'", r.name, "sub_relation_of")
+            else:
+                seen, cur = {r.name}, r.sub_relation_of
+                while cur:
+                    if cur in seen:
+                        add("error", "sub_relation_cycle", f"sub-relation cycle involving '{r.name}'", r.name,
+                            "sub_relation_of")
+                        break
+                    seen.add(cur)
+                    cur = rels[cur].sub_relation_of if cur in rels else None
+                else:
+                    sup = rels[r.sub_relation_of]
+                    if not (compatible(r.domain, sup.domain) and compatible(r.range, sup.range)):
+                        add("warning", "sub_relation_mismatch",
+                            f"relation '{r.name}' ({r.domain} -> {r.range}) does not fit its parent relation "
+                            f"'{sup.name}' ({sup.domain} -> {sup.range})", r.name, "sub_relation_of")
+        if r.inverse_of:
+            inv = rels.get(r.inverse_of)
+            if inv is None:
+                add("error", "unknown_relation", f"relation '{r.name}' has unknown inverse '{r.inverse_of}'", r.name,
+                    "inverse_of")
+            elif not (compatible(r.domain, inv.range) and compatible(r.range, inv.domain)):
+                add("warning", "inverse_mismatch",
+                    f"relation '{r.name}' ({r.domain} -> {r.range}) and its inverse '{inv.name}' "
+                    f"({inv.domain} -> {inv.range}) do not have mirrored domain and range", r.name, "inverse_of")
+        if (r.symmetric or r.transitive) and not compatible(r.domain, r.range):
+            what = "symmetric" if r.symmetric else "transitive"
+            add("warning", f"{what}_domain_range", f"relation '{r.name}' is {what} but its domain '{r.domain}' and "
+                f"range '{r.range}' are unrelated classes", r.name, what)
+        for ch in r.chain:
+            if len(ch) < 2 or len(ch) > 4:
+                add("error", "bad_chain", f"relation '{r.name}': a chain needs 2 to 4 relations, got {len(ch)}", r.name,
+                    "chain")
+            missing = [x for x in ch if x not in rels]
+            if missing:
+                add("error", "unknown_relation", f"relation '{r.name}' has a chain over unknown relation "
+                    f"'{missing[0]}'", r.name, "chain")
+    return out
 
 
 class Ontology(BaseModel):
@@ -108,7 +209,14 @@ class Ontology(BaseModel):
                     raise ValueError(f"class hierarchy cycle involving '{start}'")
                 seen.add(cur)
                 cur = parents.get(cur)
+        for f in axiom_findings(self):
+            if f.severity == "error":
+                raise ValueError(f.message)
         return self
+
+    def consistency(self) -> list[AxiomFinding]:
+        """Axiom self-consistency findings (errors and warnings); see `axiom_findings`."""
+        return axiom_findings(self)
 
     # ── lookups ───────────────────────────────────────────────────────────
     def cls(self, name: str) -> ClassDef | None:

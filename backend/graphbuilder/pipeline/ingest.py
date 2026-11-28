@@ -2,13 +2,28 @@
 
 from __future__ import annotations
 
-import html
-import io
 import re
 from dataclasses import dataclass
 
-TEXT_TYPES = {".txt", ".md", ".markdown", ".csv", ".json", ".tsv", ".log"}
+TEXT_TYPES = {".txt", ".md", ".markdown", ".csv", ".json", ".tsv", ".log", ".text", ".rst", ".yaml", ".yml"}
 HTML_TYPES = {".html", ".htm"}
+TABULAR_TEXT_TYPES = {".csv", ".tsv", ".tab"}
+JSON_TYPES = {".json", ".jsonl", ".ndjson"}
+EMAIL_TYPES = {".eml"}
+OFFICE_TYPES = {".docx", ".docm", ".dotx", ".pptx", ".pptm", ".ppsx", ".xlsx", ".xlsm", ".xltx", ".ods", ".odt", ".odp"}
+LEGACY_OFFICE_TYPES = {".xls", ".doc", ".ppt"}     # .xls needs the optional xlrd package; .doc/.ppt must be converted
+IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".gif", ".bmp"}     # need GB_OCR_URL + GB_OCR_MODEL
+AUDIO_TYPES = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".webm", ".mp4", ".mpga"}     # need GB_TRANSCRIBE_URL + _MODEL
+# Every extension parse_document accepts (upload accept-lists and folder scans should be built from this).
+SUPPORTED_EXTENSIONS = tuple(sorted(
+    {".pdf"} | TEXT_TYPES | HTML_TYPES | TABULAR_TEXT_TYPES | JSON_TYPES | EMAIL_TYPES | OFFICE_TYPES | LEGACY_OFFICE_TYPES
+    | IMAGE_TYPES | AUDIO_TYPES
+))
+SUPPORTED_SUMMARY = (
+    "pdf, docx, pptx, xlsx, xls, ods, odt, odp, csv, tsv, txt, md, html, json, jsonl, eml; "
+    "images (png, jpg, tiff) when GB_OCR_URL/GB_OCR_MODEL are set; audio (mp3, wav, m4a) when "
+    "GB_TRANSCRIBE_URL/GB_TRANSCRIBE_MODEL are set"
+)
 
 
 class UnsupportedDocument(ValueError):
@@ -34,24 +49,12 @@ def _ext(filename: str) -> str:
     return m.group(1).lower() if m else ""
 
 
-def parse_document(filename: str, data: bytes) -> list[Page]:
-    ext = _ext(filename)
-    if ext == ".pdf" or data[:5] == b"%PDF-":
-        from pypdf import PdfReader
+def parse_document(filename: str, data: bytes, *, client=None) -> list[Page]:
+    """Turn one uploaded file into pages of text. All formats live in `formats.py`; `client` (an httpx.Client) is
+    only used for the optional OCR / transcription services."""
+    from . import formats
 
-        reader = PdfReader(io.BytesIO(data))
-        pages = [Page(i + 1, (p.extract_text() or "").strip()) for i, p in enumerate(reader.pages)]
-        if not any(p.text for p in pages):
-            raise UnsupportedDocument("PDF has no extractable text (scanned?). Run OCR first.")
-        return pages
-    if ext in HTML_TYPES:
-        raw = data.decode("utf-8", errors="replace")
-        raw = re.sub(r"(?is)<(script|style).*?</\1>", " ", raw)
-        raw = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</h\d>|</li>", "\n", raw)
-        return [Page(None, html.unescape(re.sub(r"<[^>]+>", " ", raw)))]
-    if ext in TEXT_TYPES or ext == "":
-        return [Page(None, data.decode("utf-8", errors="replace"))]
-    raise UnsupportedDocument(f"unsupported file type '{ext}' (supported: pdf, txt, md, html, csv, json)")
+    return formats.parse(filename, data, client=client)
 
 
 # ── PII redaction (India-focused + generic) ─────────────────────────────────

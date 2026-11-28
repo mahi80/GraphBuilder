@@ -1,0 +1,352 @@
+{
+ "id": "builtin-foaf",
+ "file": "foaf.json",
+ "name": "FOAF (Friend of a Friend)",
+ "source_iri": "http://xmlns.com/foaf/0.1/",
+ "version": "0.99",
+ "license": "CC BY 1.0",
+ "homepage": "http://xmlns.com/foaf/spec/",
+ "license_note": "FOAF Vocabulary Specification 0.99 by Dan Brickley and Libby Miller, Creative Commons Attribution 1.0. Compact transcription of the classes and object properties with their original IRIs; definitions are abridged. Archaic terms and terms whose range lies outside FOAF (based_near, geekcode, the chat-id properties) are left out; foaf:name maps to the entity name.",
+ "axioms_added_by_graphbuilder": [],
+ "ontology": {
+  "name": "foaf",
+  "namespace": "http://xmlns.com/foaf/0.1/",
+  "description": "FOAF",
+  "classes": [
+   {
+    "name": "Thing",
+    "description": "Generic top class.",
+    "iri": "http://www.w3.org/2002/07/owl#Thing"
+   },
+   {
+    "name": "Agent",
+    "description": "An agent (e.g. person, group, software or physical artifact).",
+    "parent": "Thing",
+    "properties": [
+     {
+      "name": "mbox",
+      "description": "A personal mailbox (mailto: IRI); identifies exactly one agent.",
+      "iri": "http://xmlns.com/foaf/0.1/mbox"
+     },
+     {
+      "name": "age",
+      "datatype": "integer",
+      "description": "The age in years.",
+      "iri": "http://xmlns.com/foaf/0.1/age"
+     },
+     {
+      "name": "birthday",
+      "description": "The birthday, as MM-DD.",
+      "iri": "http://xmlns.com/foaf/0.1/birthday"
+     },
+     {
+      "name": "gender",
+      "description": "The gender of the agent.",
+      "iri": "http://xmlns.com/foaf/0.1/gender"
+     }
+    ],
+    "iri": "http://xmlns.com/foaf/0.1/Agent"
+   },
+   {
+    "name": "Person",
+    "description": "A person.",
+    "parent": "Agent",
+    "properties": [
+     {
+      "name": "firstName",
+      "iri": "http://xmlns.com/foaf/0.1/firstName"
+     },
+     {
+      "name": "lastName",
+      "iri": "http://xmlns.com/foaf/0.1/lastName"
+     },
+     {
+      "name": "givenName",
+      "iri": "http://xmlns.com/foaf/0.1/givenName"
+     },
+     {
+      "name": "familyName",
+      "iri": "http://xmlns.com/foaf/0.1/familyName"
+     },
+     {
+      "name": "title",
+      "description": "Title (Mr, Mrs, Ms, Dr. etc).",
+      "iri": "http://xmlns.com/foaf/0.1/title"
+     },
+     {
+      "name": "nick",
+      "description": "A short informal nickname.",
+      "iri": "http://xmlns.com/foaf/0.1/nick"
+     }
+    ],
+    "iri": "http://xmlns.com/foaf/0.1/Person",
+    "disjoint_with": [
+     "Organization",
+     "Project"
+    ]
+   },
+   {
+    "name": "Organization",
+    "description": "An organization.",
+    "parent": "Agent",
+    "iri": "http://xmlns.com/foaf/0.1/Organization",
+    "disjoint_with": [
+     "Document"
+    ]
+   },
+   {
+    "name": "Group",
+    "description": "A class of agents.",
+    "parent": "Agent",
+    "iri": "http://xmlns.com/foaf/0.1/Group"
+   },
+   {
+    "name": "Document",
+    "description": "A document.",
+    "parent": "Thing",
+    "iri": "http://xmlns.com/foaf/0.1/Document",
+    "disjoint_with": [
+     "Project"
+    ]
+   },
+   {
+    "name": "Image",
+    "description": "An image.",
+    "parent": "Document",
+    "iri": "http://xmlns.com/foaf/0.1/Image"
+   },
+   {
+    "name": "PersonalProfileDocument",
+    "description": "A personal profile RDF document.",
+    "parent": "Document",
+    "iri": "http://xmlns.com/foaf/0.1/PersonalProfileDocument"
+   },
+   {
+    "name": "Project",
+    "description": "A project (a collective endeavour of some kind).",
+    "parent": "Thing",
+    "iri": "http://xmlns.com/foaf/0.1/Project"
+   },
+   {
+    "name": "OnlineAccount",
+    "description": "An online account.",
+    "parent": "Thing",
+    "properties": [
+     {
+      "name": "accountName",
+      "description": "The name associated with the account.",
+      "iri": "http://xmlns.com/foaf/0.1/accountName"
+     }
+    ],
+    "iri": "http://xmlns.com/foaf/0.1/OnlineAccount"
+   }
+  ],
+  "relations": [
+   {
+    "name": "knows",
+    "domain": "Person",
+    "range": "Person",
+    "description": "A person known by this person (some level of reciprocated interaction).",
+    "iri": "http://xmlns.com/foaf/0.1/knows"
+   },
+   {
+    "name": "member",
+    "domain": "Group",
+    "range": "Agent",
+    "description": "A member of the group.",
+    "view": "semantic",
+    "iri": "http://xmlns.com/foaf/0.1/member"
+   },
+   {
+    "name": "maker",
+    "domain": "Thing",
+    "range": "Agent",
+    "description": "An agent that made this thing.",
+    "inverse_of": "made",
+    "iri": "http://xmlns.com/foaf/0.1/maker"
+   },
+   {
+    "name": "made",
+    "domain": "Agent",
+    "range": "Thing",
+    "description": "Something that was made by this agent.",
+    "iri": "http://xmlns.com/foaf/0.1/made"
+   },
+   {
+    "name": "depiction",
+    "domain": "Thing",
+    "range": "Image",
+    "description": "A depiction of the thing.",
+    "inverse_of": "depicts",
+    "iri": "http://xmlns.com/foaf/0.1/depiction"
+   },
+   {
+    "name": "depicts",
+    "domain": "Image",
+    "range": "Thing",
+    "description": "A thing depicted in this image.",
+    "iri": "http://xmlns.com/foaf/0.1/depicts"
+   },
+   {
+    "name": "img",
+    "domain": "Person",
+    "range": "Image",
+    "description": "An image that can be used to represent the person.",
+    "iri": "http://xmlns.com/foaf/0.1/img",
+    "sub_relation_of": "depiction"
+   },
+   {
+    "name": "page",
+    "domain": "Thing",
+    "range": "Document",
+    "description": "A page or document about this thing.",
+    "inverse_of": "topic",
+    "iri": "http://xmlns.com/foaf/0.1/page"
+   },
+   {
+    "name": "topic",
+    "domain": "Document",
+    "range": "Thing",
+    "description": "A topic of the page or document.",
+    "iri": "http://xmlns.com/foaf/0.1/topic"
+   },
+   {
+    "name": "isPrimaryTopicOf",
+    "domain": "Thing",
+    "range": "Document",
+    "description": "A document that this thing is the primary topic of.",
+    "inverse_of": "primaryTopic",
+    "iri": "http://xmlns.com/foaf/0.1/isPrimaryTopicOf",
+    "inverse_functional": true,
+    "sub_relation_of": "page"
+   },
+   {
+    "name": "primaryTopic",
+    "domain": "Document",
+    "range": "Thing",
+    "description": "The primary topic of the document.",
+    "iri": "http://xmlns.com/foaf/0.1/primaryTopic",
+    "functional": true
+   },
+   {
+    "name": "homepage",
+    "domain": "Thing",
+    "range": "Document",
+    "description": "A homepage for the thing.",
+    "iri": "http://xmlns.com/foaf/0.1/homepage",
+    "inverse_functional": true,
+    "sub_relation_of": "isPrimaryTopicOf"
+   },
+   {
+    "name": "weblog",
+    "domain": "Agent",
+    "range": "Document",
+    "description": "A weblog of the agent.",
+    "iri": "http://xmlns.com/foaf/0.1/weblog",
+    "inverse_functional": true,
+    "sub_relation_of": "page"
+   },
+   {
+    "name": "openid",
+    "domain": "Agent",
+    "range": "Document",
+    "description": "An OpenID for the agent.",
+    "iri": "http://xmlns.com/foaf/0.1/openid",
+    "inverse_functional": true,
+    "sub_relation_of": "isPrimaryTopicOf"
+   },
+   {
+    "name": "account",
+    "domain": "Agent",
+    "range": "OnlineAccount",
+    "description": "An online account held by the agent.",
+    "iri": "http://xmlns.com/foaf/0.1/account"
+   },
+   {
+    "name": "accountServiceHomepage",
+    "domain": "OnlineAccount",
+    "range": "Document",
+    "description": "The homepage of the service provider for the account.",
+    "iri": "http://xmlns.com/foaf/0.1/accountServiceHomepage"
+   },
+   {
+    "name": "workplaceHomepage",
+    "domain": "Person",
+    "range": "Document",
+    "description": "The homepage of the organization the person works for.",
+    "iri": "http://xmlns.com/foaf/0.1/workplaceHomepage"
+   },
+   {
+    "name": "workInfoHomepage",
+    "domain": "Person",
+    "range": "Document",
+    "description": "A page about the person's work.",
+    "iri": "http://xmlns.com/foaf/0.1/workInfoHomepage"
+   },
+   {
+    "name": "schoolHomepage",
+    "domain": "Person",
+    "range": "Document",
+    "description": "A homepage of a school attended by the person.",
+    "iri": "http://xmlns.com/foaf/0.1/schoolHomepage"
+   },
+   {
+    "name": "publications",
+    "domain": "Person",
+    "range": "Document",
+    "description": "A link to the publications of the person.",
+    "iri": "http://xmlns.com/foaf/0.1/publications"
+   },
+   {
+    "name": "currentProject",
+    "domain": "Person",
+    "range": "Thing",
+    "description": "A current project the person works on.",
+    "iri": "http://xmlns.com/foaf/0.1/currentProject"
+   },
+   {
+    "name": "pastProject",
+    "domain": "Person",
+    "range": "Thing",
+    "description": "A project the person has previously worked on.",
+    "iri": "http://xmlns.com/foaf/0.1/pastProject"
+   },
+   {
+    "name": "interest",
+    "domain": "Agent",
+    "range": "Document",
+    "description": "A page about a topic of interest to the agent.",
+    "iri": "http://xmlns.com/foaf/0.1/interest"
+   },
+   {
+    "name": "topicInterest",
+    "domain": "Agent",
+    "range": "Thing",
+    "description": "A thing of interest to the agent.",
+    "iri": "http://xmlns.com/foaf/0.1/topic_interest"
+   },
+   {
+    "name": "logo",
+    "domain": "Thing",
+    "range": "Thing",
+    "description": "A logo representing the thing.",
+    "iri": "http://xmlns.com/foaf/0.1/logo",
+    "inverse_functional": true
+   },
+   {
+    "name": "fundedBy",
+    "domain": "Thing",
+    "range": "Thing",
+    "description": "An organization funding a project or person.",
+    "iri": "http://xmlns.com/foaf/0.1/fundedBy"
+   },
+   {
+    "name": "theme",
+    "domain": "Thing",
+    "range": "Thing",
+    "description": "A theme.",
+    "iri": "http://xmlns.com/foaf/0.1/theme"
+   }
+  ]
+ }
+}

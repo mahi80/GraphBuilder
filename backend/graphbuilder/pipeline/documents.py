@@ -12,11 +12,11 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import Chunk, Document, audit
+from . import ingest
 from .dita import is_dita_file, parse_map, parse_topic_file, plan_folder
 from .ingest import UnsupportedDocument, chunk_pages, parse_document, redact_pii
 
-SUPPORTED_EXT = {".pdf", ".txt", ".md", ".markdown", ".html", ".htm", ".csv", ".json",
-                 ".dita", ".ditamap", ".bookmap", ".xml"}
+SUPPORTED_EXT = set(ingest.SUPPORTED_EXTENSIONS) | {".dita", ".ditamap", ".bookmap", ".xml"}
 MAX_ZIP_FILES = 20000
 MAX_ZIP_BYTES = 2 * 1024**3
 
