@@ -79,6 +79,10 @@ def create_app() -> FastAPI:
     app.include_router(structured_router)
     app.include_router(rag_router)
     app.include_router(admin_router)
+    from . import extensions
+
+    for r in extensions.load():
+        app.include_router(r)
     app.include_router(oidc_router)
     app.include_router(saml_router)
 

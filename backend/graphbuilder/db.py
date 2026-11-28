@@ -349,6 +349,9 @@ def init_engine(url: str | None = None):
             cur.close()
 
     _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)
+    from . import extensions
+
+    extensions.load()                    # feature modules register their tables before create_all
     Base.metadata.create_all(_engine)
     ensure_indexes(_engine)
     return _engine
