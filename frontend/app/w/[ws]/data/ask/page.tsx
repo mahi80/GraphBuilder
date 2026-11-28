@@ -336,14 +336,14 @@ function TermDialog({ ws, project, layer, term, onClose, onSaved }: { ws: string
       <form onSubmit={submit} className="form-grid">
         {term ? <p className="span2 small muted" style={{ margin: 0 }}>Stands for <code>{term.key}</code></p> : (<>
           <label>What it names
-            <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as Term['kind'] })}>
+            <select aria-label="What it names" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as Term['kind'] })}>
               <option value="attribute">a column (a detail, such as status)</option><option value="entity">a table (a thing, such as customer)</option></select></label>
           <label>Table
-            <select value={f.table} onChange={(e) => setF({ ...f, table: e.target.value, column: '' })} required>
+            <select aria-label="Table" value={f.table} onChange={(e) => setF({ ...f, table: e.target.value, column: '' })} required>
               {layer.tables.map((t) => <option key={t.table} value={t.table}>{t.table}</option>)}</select></label>
           {f.kind === 'attribute' && (
             <label className="span2">Column
-              <select value={f.column} onChange={(e) => setF({ ...f, column: e.target.value })} required>
+              <select aria-label="Column" value={f.column} onChange={(e) => setF({ ...f, column: e.target.value })} required>
                 <option value="">choose…</option>{cols.map((c) => <option key={c}>{c}</option>)}</select></label>)}
         </>)}
         <label className="span2">Business name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={200} /></label>

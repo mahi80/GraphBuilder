@@ -35,7 +35,10 @@ mark { background: #fde68a; }
 .app header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: #0f172a; color: #e2e8f0; position: sticky; top: 0; z-index: 5; }
 .brand { font-weight: 700; color: #fff; }
 .ws-name { color: #94a3b8; }
-header nav { display: flex; gap: 2px; }
+header nav { display: flex; gap: 2px; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: thin; }
+.app header > * { flex-shrink: 0; }
+.app header > nav { flex-shrink: 1; }
+@media (max-width: 1700px) { .app header .stats { display: none; } }
 .tab { color: #cbd5e1; padding: 6px 10px; border-radius: 6px; }
 .tab.active, .tab:hover { background: #1e293b; color: #fff; }
 .badge { background: #f59e0b; color: #000; border-radius: 10px; padding: 0 6px; margin-left: 6px; font-size: 11px; }
