@@ -1,0 +1,7 @@
+Acme Pharma (fictional) - Pharmacovigilance Case Summary ICSR-2026-0457
+
+Case ICSR-2026-0457 was received on 2026-04-02 from a hospital pharmacist.
+Case ICSR-2026-0457 reports anaphylaxis after administration of Cefazolin Injection 1 g.
+Anaphylaxis is listed in the reference safety information for Cefazolin Injection 1 g.
+Case ICSR-2026-0457 was included in PSUR-2026-01.
+PSUR-2026-01 covers Cefazolin Injection 1 g for the period 2025-10-01 to 2026-03-31.

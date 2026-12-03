@@ -1,0 +1,40 @@
+{
+  "name": "pharma-quality-safety",
+  "namespace": "https://example.org/pharma#",
+  "description": "Pharma quality (GMP) and pharmacovigilance: products, batches, sites, equipment, SOPs, regulations, deviations, CAPAs and safety cases",
+  "classes": [
+    {"name": "Product", "description": "A medicinal product (strength and dosage form)"},
+    {"name": "Batch", "description": "A manufactured batch / lot of a product"},
+    {"name": "Site", "description": "A manufacturing plant or site"},
+    {"name": "Equipment", "description": "Manufacturing or laboratory equipment"},
+    {"name": "ComputerizedSystem", "description": "A GxP computerized system such as a LIMS or MES"},
+    {"name": "SOP", "description": "A standard operating procedure", "properties": [{"name": "approvedOn", "datatype": "date"}, {"name": "version", "datatype": "string"}]},
+    {"name": "Regulation", "description": "A regulation, guideline or standard (21 CFR Part 11, Schedule M, ICH)"},
+    {"name": "Deviation", "description": "A GMP deviation or nonconformance", "properties": [{"name": "raisedOn", "datatype": "date"}]},
+    {"name": "RootCause", "description": "The established root cause of a deviation"},
+    {"name": "CAPA", "description": "A corrective and preventive action"},
+    {"name": "SafetyCase", "description": "An individual case safety report (ICSR)", "properties": [{"name": "receivedOn", "datatype": "date"}]},
+    {"name": "AdverseEvent", "description": "An adverse event / reaction term"},
+    {"name": "AggregateReport", "description": "A periodic safety report (PSUR / PBRER, DSUR)"}
+  ],
+  "relations": [
+    {"name": "batchOf", "domain": "Batch", "range": "Product", "view": "semantic"},
+    {"name": "raisedAt", "domain": "Deviation", "range": "Site"},
+    {"name": "concernsBatch", "domain": "Deviation", "range": "Batch"},
+    {"name": "involvesEquipment", "domain": "Deviation", "range": "Equipment"},
+    {"name": "hasRootCause", "domain": "Deviation", "range": "RootCause", "view": "causal"},
+    {"name": "investigatedUnder", "domain": "Deviation", "range": "SOP"},
+    {"name": "addressedBy", "domain": "Deviation", "range": "CAPA", "view": "causal"},
+    {"name": "revisesSop", "domain": "CAPA", "range": "SOP"},
+    {"name": "implements", "domain": "SOP", "range": "Regulation"},
+    {"name": "appliesToEquipment", "domain": "SOP", "range": "Equipment"},
+    {"name": "governsSystem", "domain": "SOP", "range": "ComputerizedSystem"},
+    {"name": "usedAt", "domain": "ComputerizedSystem", "range": "Site"},
+    {"name": "supersedes", "domain": "SOP", "range": "SOP", "view": "temporal"},
+    {"name": "reportsEvent", "domain": "SafetyCase", "range": "AdverseEvent"},
+    {"name": "suspectProduct", "domain": "SafetyCase", "range": "Product"},
+    {"name": "listedFor", "domain": "AdverseEvent", "range": "Product"},
+    {"name": "includedIn", "domain": "SafetyCase", "range": "AggregateReport"},
+    {"name": "coversProduct", "domain": "AggregateReport", "range": "Product"}
+  ]
+}

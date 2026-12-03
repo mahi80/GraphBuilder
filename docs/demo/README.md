@@ -2,6 +2,7 @@
 
 | File | What |
 |---|---|
+| `ontologybuilder-pharma-reel.mp4` | 94-second pharma reel (live app recording, captions, fictional data): GMP deviation, SOPs and a pharmacovigilance case → reviewed facts → graph → cited answers. Sample ontology and documents are in `pharma/` |
 | `graphbuilder-reel.mp4` | 90-second reel (1:32, live recording, voice-over and generated music): one ontology for an Azure AI Search index, a database and documents |
 | `tour.html` | Interactive tour: both videos, clickable chapters, a step-by-step tour with on-screen markers, keyboard shortcuts. Open it from a local checkout (it plays the two mp4 files next to it) |
 | `graphbuilder-walkthrough.mp4` | 6:36 narrated walkthrough (1080p, voice-over, 9.6 MB); chapters below |

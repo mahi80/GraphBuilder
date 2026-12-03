@@ -1,0 +1,8 @@
+Acme Pharma (fictional) - Quality SOP Index
+
+SOP-QA-014 Electronic Records and Signatures implements 21 CFR Part 11.
+SOP-QA-014 governs the LabVantage LIMS, which is used at Plant 2 Sterile Injectables.
+SOP-QA-014 version 4 was approved on 2025-11-02 and supersedes SOP-QA-014 version 3.
+SOP-QA-021 Deviation Management implements Revised Schedule M.
+SOP-QA-021 Deviation Management also implements EU GMP Chapter 1.
+SOP-PR-009 Line Clearance applies to Filling Line FL-3.

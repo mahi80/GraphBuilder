@@ -1,0 +1,9 @@
+Acme Pharma (fictional) - Deviation Report DEV-2026-117
+
+Deviation DEV-2026-117 was raised at Plant 2 Sterile Injectables on 2026-03-14 during filling of Batch B24-0311.
+Batch B24-0311 is a batch of Cefazolin Injection 1 g.
+The fill-weight check failed on Filling Line FL-3.
+The root cause was calibration drift of the load cell on Filling Line FL-3.
+The deviation was investigated under SOP-QA-021 Deviation Management.
+CAPA-2026-042 was opened to recalibrate Filling Line FL-3 and revise SOP-PR-009 Line Clearance.
+An earlier deviation, DEV-2025-388, also involved Filling Line FL-3.
