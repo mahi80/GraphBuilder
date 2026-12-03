@@ -76,9 +76,9 @@ material into a reviewed knowledge graph where every fact carries its source quo
 - **Tech transfer and onboarding:** give new sites and staff a navigable map of processes, equipment and parameters, with sources.
 - **Regulatory intelligence:** ingest guidance documents through RSS/web connectors and track what changed between versions.
 
-**For Indian pharma companies (Zydus, Sun Pharma, Cipla, Dr. Reddy's, Lupin, Aurobindo, Torrent and others)**
+**For large multi-site pharma manufacturers (India and global)**
 
-Large Indian drugmakers run many plants that supply India, the US, Europe and WHO-prequalified markets at the same
+Large drugmakers run many plants that supply India, the US, Europe and WHO-prequalified markets at the same
 time, so one product family may sit under several rule books and many document systems. GraphBuilder is built for
 that shape of problem:
 
@@ -91,9 +91,6 @@ that shape of problem:
 | **Pharmacovigilance and labelling** | Link product labels, PSURs and safety updates to the products and markets they affect, with "what changed" history |
 | **Mixed IT estate** (SAP, LIMS, Veeva/TrackWise-style QMS exports, SharePoint) | Database mapping via OpenMetadata + R2RML, document connectors, and push API bring them into one governed graph |
 | **Data residency** | Runs on-prem with local models or in the company's own Azure / AWS region, so formulations and batch data never leave its tenant |
-
-*Company names are examples of the kind of organisation this fits. GraphBuilder is not affiliated with, endorsed by,
-or deployed at any of them.*
 
 **Before using it on GxP data.** GraphBuilder is not a validated system. It has no pharma ontology seed of its own yet
 (start from the IOF Biopharma pack or import one), and the built-in PII redaction targets Indian identifiers, cards,
