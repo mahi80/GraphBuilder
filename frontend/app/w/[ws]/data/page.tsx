@@ -141,7 +141,7 @@ export default function DataPage() {
         <section className="card">
           <h3>🗄️ Structured data → ontology + R2RML</h3>
           <p className="muted small">Read a database schema directly or from <b>OpenMetadata</b> (glossary terms and PII tags included).
-            GraphBuilder proposes classes, properties and relations; you review; then download a W3C <b>R2RML</b> mapping (Ontop, Morph-KGC)
+            OntologyBuilder proposes classes, properties and relations; you review; then download a W3C <b>R2RML</b> mapping (Ontop, Morph-KGC)
             and the ontology <b>TTL</b>, or load the rows into the graph next to your document facts.</p>
           <div className="toolbar">
             <button className={origin === 'database' ? '' : 'secondary'} onClick={() => setOrigin('database')} type="button">Database</button>

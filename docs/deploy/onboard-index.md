@@ -3,7 +3,7 @@
 Use this checklist every time a new product or version index should feed the graph (e.g. *PDM 2506* goes
 live). About 30 minutes of work, plus extraction time, which depends on size (step 6 tells you).
 
-## 1. Check the index has what GraphBuilder needs
+## 1. Check the index has what OntologyBuilder needs
 
 Open the index definition (Azure portal → AI Search → *Indexes* → your index → *Fields*; OpenSearch:
 `GET <index>/_mapping`).

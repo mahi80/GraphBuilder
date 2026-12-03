@@ -1,7 +1,7 @@
 # Open-weight models on Azure GPUs (AKS + vLLM)
 
 Bulk extraction is millions of LLM calls. A self-hosted open model on your own GPUs keeps data in your tenant and
-turns a per-token bill into a fixed GPU cost. GraphBuilder talks to it through the `vllm` provider
+turns a per-token bill into a fixed GPU cost. OntologyBuilder talks to it through the `vllm` provider
 (any OpenAI-compatible server: vLLM, SGLang, TGI, NVIDIA NIM).
 
 | Model | Size | GPUs | Azure VM (per node) | Manifest |
@@ -31,10 +31,10 @@ kubectl -n graphbuilder apply -f infra/azure/gpu/vllm-gpt-oss-120b.yaml
 kubectl -n graphbuilder rollout status deploy/vllm --timeout=30m      # first start downloads the weights
 ```
 
-## 3. Point GraphBuilder at it
+## 3. Point OntologyBuilder at it
 Use `config/azure-gpu-vllm.env` (everything on the GPUs) or `config/enterprise-mixed.env`
 (extraction on the GPUs, ontology learning on Azure OpenAI, Q&A on Claude via Bedrock).
-If GraphBuilder runs outside the cluster, expose vLLM through an internal load balancer and keep the API key.
+If OntologyBuilder runs outside the cluster, expose vLLM through an internal load balancer and keep the API key.
 
 ## Throughput
 vLLM batches concurrent requests, so set `GB_EXTRACT_CONCURRENCY` (16–64) and run several workers. Watch GPU

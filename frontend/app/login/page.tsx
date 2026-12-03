@@ -30,7 +30,7 @@ function LoginForm() {
     return (
       <div className="login-wrap">
         <div className="card login">
-          <div className="login-brand">⬢ GraphBuilder</div>
+          <div className="login-brand">⬢ OntologyBuilder</div>
           <p className="muted">Sign in with your organization account.</p>
           <a className="button sso-btn" href={`${ssoUrl}?next=${encodeURIComponent(safeNext)}`}>Sign in with SSO</a>
           <p className="muted small">You will be sent to your company sign-in page (Entra ID, Okta, ADFS …) and back.</p>
@@ -53,7 +53,7 @@ function LoginForm() {
   return (
     <div className="login-wrap">
       <form className="card login" onSubmit={submit}>
-        <div className="login-brand">⬢ GraphBuilder</div>
+        <div className="login-brand">⬢ OntologyBuilder</div>
         <p className="muted">Sign in to build and explore your knowledge graphs.</p>
         <label>Username<input autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required /></label>
         <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>

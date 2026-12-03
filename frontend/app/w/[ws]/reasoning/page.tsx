@@ -481,7 +481,7 @@ function PacksTab({ ws, level }: { ws: string; level: number }) {
   if (err) return <ErrorBox text={err} onRetry={load} />;
   if (!packs) return <Loading what="Loading ontology packs" />;
   return (
-    <Section title="Ontology packs" help="Standard vocabularies that ship with GraphBuilder, no download needed. Importing one adds its classes, relations and rules to this workspace's ontology as a new version.">
+    <Section title="Ontology packs" help="Standard vocabularies that ship with OntologyBuilder, no download needed. Importing one adds its classes, relations and rules to this workspace's ontology as a new version.">
       {packs.length === 0 ? <div className="empty">No built-in packs are installed.</div> : (
         <div className="pack-grid">
           {packs.map((p) => (

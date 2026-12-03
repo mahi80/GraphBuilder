@@ -39,7 +39,7 @@ export default function Home() {
 
   return (
     <div className="home">
-      <div className="row"><h1>⬢ GraphBuilder</h1><div className="spacer" /><AdminLink className="button ghost" /><UserMenu dark={false} /></div>
+      <div className="row"><h1>⬢ OntologyBuilder</h1><div className="spacer" /><AdminLink className="button ghost" /><UserMenu dark={false} /></div>
       <p className="muted">Governed knowledge graphs from documents — LLM extraction, human review, Amazon Neptune.</p>
       {error && <div className="error">{error}</div>}
       <section className="card">

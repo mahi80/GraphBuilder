@@ -195,7 +195,7 @@ export default function OntologyPage() {
           <div className="import">
             <p className="hint">
               Upload FIBO modules, schema.org, or your own OWL model — Turtle (.ttl), RDF/XML (.owl, .rdf), JSON-LD, N-Triples,
-              or GraphBuilder JSON. Select several files to import FIBO modules together. Original IRIs are preserved in exports.
+              or OntologyBuilder JSON. Select several files to import FIBO modules together. Original IRIs are preserved in exports.
             </p>
             <label className="drop">
               <input type="file" multiple accept=".ttl,.owl,.rdf,.xml,.jsonld,.json,.nt,.n3" onChange={(e) => { setFiles(e.target.files); setPreview(null); }} />

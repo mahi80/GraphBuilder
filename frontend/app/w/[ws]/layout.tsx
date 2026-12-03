@@ -63,7 +63,7 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
   return (
     <div className="app">
       <header>
-        <Link href="/" className="brand">⬢ GraphBuilder</Link>
+        <Link href="/" className="brand">⬢ OntologyBuilder</Link>
         <span className="ws-name">{ws}</span>
         <nav>
           {TABS.map(([slug, label]) => (

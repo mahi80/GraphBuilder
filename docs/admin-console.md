@@ -1,12 +1,12 @@
 # Admin console: connect, build, run and schedule without editing files
 
-Open GraphBuilder, sign in as an admin, click **⚙ Connections** (top right). Everything below happens in that
-page. Nothing you do here can change or delete your search indexes: GraphBuilder only reads them.
+Open OntologyBuilder, sign in as an admin, click **⚙ Connections** (top right). Everything below happens in that
+page. Nothing you do here can change or delete your search indexes: OntologyBuilder only reads them.
 
 | Tab | What you do there | Takes |
 |---|---|---|
 | **Setup** | A checklist of 11 steps with a status for each; every step has a button that opens the tab that fixes it | — |
-| **Connections** | Tell GraphBuilder where your indexes are and test the connection | 5 min |
+| **Connections** | Tell OntologyBuilder where your indexes are and test the connection | 5 min |
 | **Mapping** | Choose which fields are titles, chapters and books; turn on text extraction; preview the graph | 10 min |
 | **Checks** | Preflight (will the import work?) and Profile (how big, which fields are empty) | 5 min |
 | **Runs** | Start a sync for one index, a product line or everything; watch progress; retry failed runs | minutes to hours |
@@ -18,11 +18,11 @@ page. Nothing you do here can change or delete your search indexes: GraphBuilder
 
 **1. Connections**
 1. *Search service endpoint*: `https://<your-search-service>.search.windows.net`.
-2. *Sign-in*: leave **Managed identity** (recommended; the Terraform deployment gives GraphBuilder read access).
+2. *Sign-in*: leave **Managed identity** (recommended; the Terraform deployment gives OntologyBuilder read access).
    Use *API key* only if your admin put a key in Key Vault, and type the setting name, not the key.
 3. Click **Add index** for each index: index name or alias (e.g. `techdocs-alm-2612`), product (`ALM`),
    version (`2612`), product line (`alm`: one graph per product line, all versions inside).
-4. Click **Test connection**. Green = GraphBuilder can read it and shows the number of chunks and the field list.
+4. Click **Test connection**. Green = OntologyBuilder can read it and shows the number of chunks and the field list.
    Red shows what to fix in plain words (for example "give the managed identity Search Index Data Reader").
    Yellow warnings, such as "chunk_id is not sortable", mean the import works but has a limit until the index
    owners change it.
@@ -56,9 +56,9 @@ when the platform team set `GB_CHANGE_GATE=block`; *Save anyway* is recorded in 
 **6. Schedule & ADF**
 - The nightly sync time is shown in plain words (set by your platform team in Terraform `sync_cron`).
 - **Run now** starts a sync immediately.
-- **Data Factory**: click *Download pipeline*: the file already contains your GraphBuilder URL and sign-in
+- **Data Factory**: click *Download pipeline*: the file already contains your OntologyBuilder URL and sign-in
   audience. Follow the numbered steps on the page: import it in Data Factory Studio, give the factory's managed
-  identity the GraphBuilder `admin` app role, run it once, then add a trigger after your index refresh.
+  identity the OntologyBuilder `admin` app role, run it once, then add a trigger after your index refresh.
 - **Retrieval API**: copy the URL and example request for your existing retrieval pipeline.
 
 ## Good to know
@@ -68,5 +68,5 @@ when the platform team set `GB_CHANGE_GATE=block`; *Save anyway* is recorded in 
 | Can I break something? | Every save is a new version: **Connections → History → Restore** puts any earlier version back. The search indexes are never written to |
 | Who can open the console? | Admins only (role `admin`). Every change is in the audit log |
 | Where are passwords and keys? | In Key Vault. The console never shows or accepts them; *Settings* only says whether each one is set |
-| Does the YAML file still work? | Yes: until the first save in the console, GraphBuilder reads `rag-sources.yaml`. After that the console is the source; **Download YAML** exports it, **Upload YAML** imports one |
+| Does the YAML file still work? | Yes: until the first save in the console, OntologyBuilder reads `rag-sources.yaml`. After that the console is the source; **Download YAML** exports it, **Upload YAML** imports one |
 | Retries and timeouts? | Built in (see *Settings*): search and Cohere calls retry on throttling and errors, Cosmos calls time out and retry, a stuck job is recovered and fails after 3 lost workers |

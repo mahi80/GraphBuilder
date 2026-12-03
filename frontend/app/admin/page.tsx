@@ -53,7 +53,7 @@ export default function AdminPage() {
   return (
     <div className="app">
       <header>
-        <Link href="/" className="brand">⬢ GraphBuilder</Link>
+        <Link href="/" className="brand">⬢ OntologyBuilder</Link>
         <span className="ws-name">Connections &amp; runs</span>
         {isAdmin && (
           <nav className="admin-tabs" aria-label="Admin sections">

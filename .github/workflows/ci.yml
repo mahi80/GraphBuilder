@@ -112,7 +112,7 @@ jobs:
           curl -fsS localhost:8000/api/health | tee /dev/stderr | grep -q '"graph":true'
       - name: UI proxies /api to the backend; login is required (demo / demo)
         run: |
-          curl -fsS localhost:3000/ | grep -q GraphBuilder
+          curl -fsS localhost:3000/ | grep -q OntologyBuilder
           curl -fsS localhost:3000/api/health | grep -q '"status":"ok"'
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:3000/api/workspaces)" = 401
           curl -fsS -c jar -X POST localhost:3000/api/auth/login -H 'content-type: application/json' \

@@ -1,4 +1,4 @@
-# Deploying GraphBuilder
+# Deploying OntologyBuilder
 
 Step-by-step guides written for the person who runs the deployment. Each step says what to click or type, what
 you should see, and what to do if you don't.
@@ -43,5 +43,5 @@ rebuilt from it at any time (`rebuild-graph`). That makes moving between graph s
 |---|---|---|
 | Run the deployment | Owner, or Contributor + User Access Administrator, on the subscription / resource group | Admin, or rights for VPC, ECS, ECR, RDS, Neptune, IAM roles, Secrets Manager, ELB, CloudWatch |
 | Register the SSO app | Entra ID: Application Developer (or Cloud Application Administrator to grant consent) | Cognito admin, or your IdP admin |
-| Give GraphBuilder read access to search indexes | Owner / User Access Administrator on the Azure AI Search service | OpenSearch domain admin (role mapping) or AOSS data-access-policy admin |
-| Use the app | GraphBuilder roles: `viewer` < `reviewer` < `editor` < `admin` (from IdP groups / app roles) | same |
+| Give OntologyBuilder read access to search indexes | Owner / User Access Administrator on the Azure AI Search service | OpenSearch domain admin (role mapping) or AOSS data-access-policy admin |
+| Use the app | OntologyBuilder roles: `viewer` < `reviewer` < `editor` < `admin` (from IdP groups / app roles) | same |

@@ -1,4 +1,4 @@
-// Typed client for the GraphBuilder REST API (proxied through Next.js at /api).
+// Typed client for the OntologyBuilder REST API (proxied through Next.js at /api).
 
 export type Source = { candidate_id: string; document_id: string; evidence: string; confidence: number; approved_by: string };
 export type GNode = { id: string; class_name: string; name: string; properties: Record<string, unknown>; aliases: string[]; sources: Source[] };

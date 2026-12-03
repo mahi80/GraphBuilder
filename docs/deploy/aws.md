@@ -1,6 +1,6 @@
-# Deploy GraphBuilder on AWS
+# Deploy OntologyBuilder on AWS
 
-**Result:** GraphBuilder on ECS Fargate behind an Application Load Balancer, with RDS PostgreSQL and the graph in
+**Result:** OntologyBuilder on ECS Fargate behind an Application Load Balancer, with RDS PostgreSQL and the graph in
 **Amazon Neptune Serverless** (IAM auth). Secrets live in **Secrets Manager**. One task role calls Bedrock, Neptune
 and your existing **Amazon OpenSearch** indexes without keys. Staff sign in with **SSO** (OIDC, Cognito or native
 SAML).

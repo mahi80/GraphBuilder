@@ -1,6 +1,6 @@
-# Deploy GraphBuilder on Azure
+# Deploy OntologyBuilder on Azure
 
-**Result:** GraphBuilder running in Azure Container Apps, with its own PostgreSQL. Product graphs live in
+**Result:** OntologyBuilder running in Azure Container Apps, with its own PostgreSQL. Product graphs live in
 **Azure Cosmos DB for Apache Gremlin**, and all secrets are in **Key Vault**. One managed identity talks to
 Microsoft Foundry, your existing **Azure AI Search** indexes and Key Vault without keys. Staff sign in with
 **Entra ID / SSO**.
@@ -85,7 +85,7 @@ cosmos_max_throughput  = 10000      # autoscale ceiling; raise for the first bul
 
 # ── Your existing Azure AI Search service (read access by role, no keys) ──
 ai_search_service_id   = "<AI Search resource ID>"
-ai_search_entity_index = true       # also let GraphBuilder keep its own 'gb-entities' index there
+ai_search_entity_index = true       # also let OntologyBuilder keep its own 'gb-entities' index there
 
 # ── Sign-in (fill in after step 5; leave commented for the first deploy) ──
 # oidc_issuer        = "https://login.microsoftonline.com/<tenant-id>/v2.0"
@@ -135,7 +135,7 @@ What happens (about 20–30 minutes the first time):
    - role assignments: Foundry, AI Search, Key Vault, ACR
    - the Container Apps: `web` (public), `api` (internal), `worker`
 
-It ends with `✓ GraphBuilder is live: https://web.<…>.azurecontainerapps.io`.
+It ends with `✓ OntologyBuilder is live: https://web.<…>.azurecontainerapps.io`.
 
 > If it stops with **`403 … Key Vault`** right after creating the vault, Azure was still propagating your role.
 > Run `./deploy/azure.sh` again: Terraform continues where it stopped.
@@ -166,9 +166,9 @@ Follow **[sso.md → Microsoft Entra ID](sso.md#microsoft-entra-id-recommended-o
 
 1. Get the redirect URI: `terraform -chdir=infra/azure output sso_redirect_uri`.
 2. Entra admin center → **App registrations → New registration**:
-   - name `GraphBuilder`, single tenant
+   - name `OntologyBuilder`, single tenant
    - Redirect URI: platform **Web**, paste the URI from step 1
-3. **App roles** → create `viewer`, `reviewer`, `editor`, `admin`. Then **Enterprise applications → GraphBuilder →
+3. **App roles** → create `viewer`, `reviewer`, `editor`, `admin`. Then **Enterprise applications → OntologyBuilder →
    Users and groups** and assign groups to roles.
 4. **Certificates & secrets** → new client secret → copy the **Value**.
 5. Uncomment the `oidc_*` lines in `terraform.tfvars` and run `./deploy/azure.sh` again.
@@ -235,12 +235,12 @@ prefix each with `az containerapp exec -g <rg> -n api --command "…"`.
 
 Your chatbot backend calls `POST <url>/api/workspaces/<workspace>/graph/context` with an Entra ID access token:
 
-1. In the GraphBuilder app registration:
+1. In the OntologyBuilder app registration:
    - **Expose an API**: set the Application ID URI (`api://<client-id>`).
    - **Manifest**: set `"requestedAccessTokenVersion": 2` under `"api"` (older editor: `"accessTokenAcceptedVersion": 2`).
    - **App roles**: give the `viewer` role allowed member type **Applications**.
 2. Give the chatbot's managed identity (or its app registration) the **viewer** app role. Either:
-   - Enterprise applications → GraphBuilder → Users and groups, or
+   - Enterprise applications → OntologyBuilder → Users and groups, or
    - `az rest` / PowerShell `New-MgServicePrincipalAppRoleAssignment` for managed identities.
 3. In the chatbot, get a token for scope `api://<client-id>/.default` and call:
 
@@ -304,5 +304,5 @@ Response fields are explained in the main README (section *Connect an existing R
 | Sync: `access denied (403)` | AI Search RBAC off or role missing | checklist item 5; `az role assignment list --assignee <app_identity_client_id> --scope <search id>` |
 | Sync stops at 100,000 chunks | no `order_by` | set `order_by` to a sortable, filterable field (often the key) |
 | SSO: `AADSTS50011 redirect URI mismatch` | URI differs | copy `sso_redirect_uri` output exactly into the app registration (Web platform) |
-| SSO works but "no GraphBuilder role" | user/group not assigned an app role | Enterprise applications → GraphBuilder → Users and groups |
+| SSO works but "no OntologyBuilder role" | user/group not assigned an app role | Enterprise applications → OntologyBuilder → Users and groups |
 | Extraction slow, 429s | model quota or RU/s | raise Foundry TPM quota / deployment capacity; raise `cosmos_max_throughput`; fewer `GB_EXTRACT_CONCURRENCY` |

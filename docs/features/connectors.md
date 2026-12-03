@@ -33,7 +33,7 @@ so any file format uploads understand works here too, and facts still reach the 
 Runs are jobs of kind `connector_sync` (see `GET /api/workspaces/{ws}/jobs/{job_id}`); the job result is the stats
 object below. A failed listing fails the job without retries (the schedule will try again).
 
-**Documents of changed and gone items are kept.** GraphBuilder has no document delete or supersede operation, and
+**Documents of changed and gone items are kept.** OntologyBuilder has no document delete or supersede operation, and
 facts already approved cite those documents, so the module only marks the item (`status: "gone"`) and reports the
 document ids in the audit event. A changed item points at its newest document; the older one stays in the list.
 
@@ -52,7 +52,7 @@ token is rejected with HTTP 422. Addresses may not contain `user:password@`.
 | `GB_CONNECTORS_MAX_BYTES` | `20971520` | Largest response body (20 MB). Larger items fail with a clear message. |
 | `GB_CONNECTORS_MAX_ITEMS` | `2000` | Upper bound for any connector's `limit`. |
 | `GB_CONNECTORS_TIMEOUT_S` | `30` | HTTP timeout per request. |
-| `GB_CONNECTORS_USER_AGENT` | `GraphBuilderBot/1.0` | User agent sent, and matched against robots.txt. |
+| `GB_CONNECTORS_USER_AGENT` | `OntologyBuilderBot/1.0` | User agent sent, and matched against robots.txt. |
 | `GB_CONNECTORS_ENV_PREFIX` | `GB_CONN_` | Required prefix of secret variable names. |
 | `GB_MAX_UPLOAD_MB` (existing) | `25` | Ingest size limit, as for uploads. |
 

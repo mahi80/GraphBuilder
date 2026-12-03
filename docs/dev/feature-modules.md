@@ -1,6 +1,6 @@
 # Feature modules: shared rules (read before building one)
 
-GraphBuilder (`backend/graphbuilder`, FastAPI + SQLAlchemy + PostgreSQL/SQLite, graph in Gremlin stores) is gaining
+OntologyBuilder (`backend/graphbuilder`, FastAPI + SQLAlchemy + PostgreSQL/SQLite, graph in Gremlin stores) is gaining
 the capabilities of the open-source "Utopia" knowledge system. Each capability is a **feature module** built by a
 different engineer **at the same time in the same working tree**, so file ownership is strict.
 

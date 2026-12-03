@@ -1,4 +1,4 @@
-# GraphBuilder
+# OntologyBuilder
 
 [![CI](https://github.com/mahi80/GraphBuilder/actions/workflows/ci.yml/badge.svg)](https://github.com/mahi80/GraphBuilder/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
@@ -7,17 +7,17 @@ Turn documents into a **governed knowledge graph**. An LLM proposes facts that f
 
 Runs fully local with **Ollama** (llama / mistral / qwen), or with **Azure AI Foundry**, **Claude**, **Gemini**, Bedrock or OpenAI, and can mix them per task. Ingests PDF, HTML, text and **DITA** (maps, topics, conref/keyref). A **build monitor agent** watches every build and flags or fixes problems.
 
-Already running a RAG chatbot? GraphBuilder reads its **Azure AI Search / OpenSearch indexes** directly (chunk ids, URLs, breadcrumbs, product and version), builds one governed graph per product line (**Azure Cosmos DB for Gremlin** in production), and hands the chatbot verified facts plus better chunks. Graphs export as **OWL / SHACL / RDF** or as an **[OKF bundle](#export-as-an-okf-bundle-open-knowledge-format)** of Markdown pages, and big graphs get a class overview and a **WebGL view for up to 100k nodes**.
+Already running a RAG chatbot? OntologyBuilder reads its **Azure AI Search / OpenSearch indexes** directly (chunk ids, URLs, breadcrumbs, product and version), builds one governed graph per product line (**Azure Cosmos DB for Gremlin** in production), and hands the chatbot verified facts plus better chunks. Graphs export as **OWL / SHACL / RDF** or as an **[OKF bundle](#export-as-an-okf-bundle-open-knowledge-format)** of Markdown pages, and big graphs get a class overview and a **WebGL view for up to 100k nodes**.
 
 https://github.com/user-attachments/assets/4ae6d2e7-3e88-4572-9879-0ec7b59ce5d5
 
-<p align="center"><sub>▶ <b>GraphBuilder in 90 seconds</b>: one ontology for an Azure AI Search index, a database and documents ·
+<p align="center"><sub>▶ <b>OntologyBuilder in 90 seconds</b>: one ontology for an Azure AI Search index, a database and documents ·
 <a href="docs/demo/tour.html">interactive tour</a> (chapters, step-by-step) ·
 <a href="docs/demo/graphbuilder-walkthrough.mp4">full 6½-minute walkthrough</a> · <a href="docs/demo/README.md">chapters</a> · sign in with <b>demo / demo</b></sub></p>
 
 <details>
 <summary><b>Quick preview (silent GIF, 20 s)</b></summary>
-<p align="center"><img src="docs/demo/preview.gif" alt="GraphBuilder preview" width="820"></p>
+<p align="center"><img src="docs/demo/preview.gif" alt="OntologyBuilder preview" width="820"></p>
 </details>
 
 ---
@@ -48,14 +48,14 @@ published vocabularies. Each guide lists its known gaps.
 
 ---
 
-## How GraphBuilder helps the pharma & life-sciences industry
+## How OntologyBuilder helps the pharma & life-sciences industry
 
 Pharma runs on documents that must be traceable: SOPs, batch records, validation protocols, deviation and CAPA reports,
 regulatory submissions, labels and quality manuals. The knowledge in them is scattered across PDFs, Word files,
-DMS/QMS exports and databases, and every answer has to point back to an approved source. GraphBuilder turns that
+DMS/QMS exports and databases, and every answer has to point back to an approved source. OntologyBuilder turns that
 material into a reviewed knowledge graph where every fact carries its source quote, its approver and its history.
 
-| Pharma need | How GraphBuilder addresses it |
+| Pharma need | How OntologyBuilder addresses it |
 |---|---|
 | **Find answers across thousands of SOPs, protocols and specs** | Bulk-ingest PDF, Word, Excel, DITA and e-mail; ask questions and get answers that cite the exact page or topic (`[F#]`) instead of an uncited summary |
 | **Audit trail and data integrity (ALCOA+ style)** | Every fact records the source quote, document, reviewer and time; an audit log of every action; a tamper-evident decision ledger; corrections keep history rather than overwrite |
@@ -79,10 +79,10 @@ material into a reviewed knowledge graph where every fact carries its source quo
 **For large multi-site pharma manufacturers (India and global)**
 
 Large drugmakers run many plants that supply India, the US, Europe and WHO-prequalified markets at the same
-time, so one product family may sit under several rule books and many document systems. GraphBuilder is built for
+time, so one product family may sit under several rule books and many document systems. OntologyBuilder is built for
 that shape of problem:
 
-| Situation | Where GraphBuilder fits |
+| Situation | Where OntologyBuilder fits |
 |---|---|
 | **Revised Schedule M (WHO-GMP aligned)** — PQS, quality risk management, product quality review, stronger documentation; CDSCO and state regulators now inspect against it | Map each Schedule M clause to the SOPs, PQRs and risk assessments that cover it; ask "which clauses have no linked procedure at plant X?" |
 | **USFDA, EU GMP, WHO-PQ and CDSCO at once** | Tag every fact with the market and site it applies to (the same product / version scoping used for documentation); compare requirements across regulators for one product |
@@ -92,7 +92,36 @@ that shape of problem:
 | **Mixed IT estate** (SAP, LIMS, Veeva/TrackWise-style QMS exports, SharePoint) | Database mapping via OpenMetadata + R2RML, document connectors, and push API bring them into one governed graph |
 | **Data residency** | Runs on-prem with local models or in the company's own Azure / AWS region, so formulations and batch data never leave its tenant |
 
-**Before using it on GxP data.** GraphBuilder is not a validated system. It has no pharma ontology seed of its own yet
+**Pharmacovigilance, medical affairs and market access**
+
+| Process | What OntologyBuilder does |
+|---|---|
+| **Case intake and signal review** | Extract drug, event, patient-population and outcome facts from ICSRs, literature and call-centre notes; each fact quotes its source, so a reviewer can confirm a drug–event pair before it counts toward a signal |
+| **Aggregate reports (PSUR / PBRER, DSUR, RMP)** | Pull approved facts for a product and period with "as of" queries; show what changed since the last report |
+| **Literature surveillance** | Scheduled web / RSS connectors bring new publications in; extraction proposes adverse-event facts for review |
+| **Label and safety-variation tracking** | Link each label section to the safety finding and market it came from; time-aware facts keep the history of every change |
+| **Medical information and MSL Q&A** | Answers cite approved facts (`[F#]`) and their documents; "not covered by the docs" when the graph has no support |
+| **Clinical, HEOR, epidemiology, HTA and RWE evidence** | One ontology across these domains; review gaps between them; link study, endpoint, population, comparator and outcome to the dossier claims that use them |
+
+**Ontology governance, as in a large ontology SME review**
+
+| Practice | How it is supported |
+|---|---|
+| Review and gap analysis of an existing OWL/RDF model | Import the OWL with a preview; **Learn from documents** proposes classes and relations the model is missing; the build monitor reports facts blocked by missing classes |
+| SHACL quality gates | Every ontology exports SHACL shapes; extracted facts are checked against classes, properties, datatypes and relation directions before approval |
+| Ontology as code, versioned | Each change is a new ontology version with diff and one-click restore; export as Turtle / OKF Markdown to keep in Git |
+| Closed-loop SME approval | The LLM proposes, an SME approves or edits with the evidence alongside; every decision is in the audit log and decision ledger |
+| Provenance | Quote, document, approver and time on every node and edge; the PROV-O pack is built in |
+
+**Reference architecture:** source systems → ETL / R2RML → knowledge graph → APIs (and SPARQL over databases through
+Ontop with the generated R2RML) → RAG with fact citations and hallucination checks → audit-ready answers.
+
+**Standards.** PROV-O, schema.org and the IOF packs ship with OntologyBuilder. Clinical vocabularies such as
+SNOMED CT, RxNorm, MedDRA, CDISC and MeSH are not bundled (several need a licence): import the OWL/RDF releases you
+are licensed for, or map their codes as entity properties. The graph store is Gremlin (Neptune / Cosmos DB); SPARQL
+is available through Ontop on mapped databases or on an RDF export, not on the live graph.
+
+**Before using it on GxP data.** OntologyBuilder is not a validated system. It has no pharma ontology seed of its own yet
 (start from the IOF Biopharma pack or import one), and the built-in PII redaction targets Indian identifiers, cards,
 phones and e-mails — it does not mask patient or clinical-trial identifiers. Validate it under your CSV/CSA process,
 add redaction rules for your data, and keep a person in the review loop for anything used in a GxP decision.
@@ -249,7 +278,7 @@ Data lives in Docker volumes: `pgdata` (Postgres) and `graphdata` (graph). The l
 ### Export as an OKF bundle (Open Knowledge Format)
 
 [OKF v0.2](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) is a plain-Markdown format agents can read with no graph database: a folder of
-`.md` files with YAML frontmatter. GraphBuilder writes one page per class, per relation type and per reviewed entity:
+`.md` files with YAML frontmatter. OntologyBuilder writes one page per class, per relation type and per reviewed entity:
 
 ```
 index.md                      okf_version: "0.2"
@@ -301,7 +330,7 @@ Then Review → Select clean → Approve, and in Ask: *"Who regulates HDFC Bank?
 
 ## 4. Build automatically from thousands of PDFs
 
-GraphBuilder can turn a large document collection into a FIBO-style ontology and a populated graph with no clicking per document. People only review the uncertain facts.
+OntologyBuilder can turn a large document collection into a FIBO-style ontology and a populated graph with no clicking per document. People only review the uncertain facts.
 
 ```mermaid
 flowchart LR
@@ -400,7 +429,7 @@ Ways to speed it up:
 
 Upload a **.zip** of a documentation set on the Ingest tab, or drop the folder into `data/inbox/` and use Bulk auto-build or the CLI.
 
-| DITA feature | How GraphBuilder uses it |
+| DITA feature | How OntologyBuilder uses it |
 |---|---|
 | ditamap / bookmap (incl. sub-maps) | Each **top-level map becomes one document**; topics referenced by a map aren't ingested twice |
 | Topic hierarchy | Every topic starts with a breadcrumb, e.g. `[Acme PLM Administration > Workflows > Creating a workflow template]  (task)`, so facts keep their place in the docs |
@@ -449,7 +478,7 @@ database / OpenMetadata ─▶ proposed mapping ─▶ you review ─┬─▶ R
 
 Every column, class name, datatype and relation can be edited before anything is written. Edits are checked against the introspected schema, so a mapping can only reference real tables and columns.
 
-**Connections and secrets.** Database passwords and OpenMetadata tokens are **never stored** in GraphBuilder's database. Define named connections in `.env`:
+**Connections and secrets.** Database passwords and OpenMetadata tokens are **never stored** in OntologyBuilder's database. Define named connections in `.env`:
 ```env
 GB_SOURCES={"core-banking": "postgresql+psycopg://reader:secret@db.internal/bank", "plm": "mssql+pyodbc://…"}
 GB_OPENMETADATA_URL=http://openmetadata:8585
@@ -482,7 +511,7 @@ ontop endpoint -m out/mapping.ttl -t out/ontology.ttl -p db.properties
 printf '[CONFIGURATION]\noutput_format=N-TRIPLES\n[DB]\nmappings=out/mapping.ttl\ndb_url=postgresql://reader@db/bank\n' > morph.ini
 python -m morph_kgc morph.ini
 ```
-The test suite runs the generated R2RML through **Morph-KGC** and checks it yields exactly the same triples as GraphBuilder's own loader.
+The test suite runs the generated R2RML through **Morph-KGC** and checks it yields exactly the same triples as OntologyBuilder's own loader.
 
 **Limits.** One subject per row (no row-splitting or SQL views in the mapping yet; create a database view and map that). Composite foreign keys are supported; many-to-many join tables become a class with two relations. OpenMetadata lineage and data-quality results are not imported.
 
@@ -490,16 +519,16 @@ The test suite runs the generated R2RML through **Morph-KGC** and checks it yiel
 
 ## 6. Connect an existing RAG chatbot (Azure AI Search / OpenSearch) at scale
 
-Already have a RAG chatbot over chunked docs, with `chunk_id`, `parent_id`, URL, breadcrumb, product and version on each chunk? GraphBuilder **reads those indexes directly**, keeps **your chunk ids**, builds a governed graph from them, and gives the chatbot one extra API call that returns verified facts and related chunks. The chatbot, its index and its embeddings stay as they are.
+Already have a RAG chatbot over chunked docs, with `chunk_id`, `parent_id`, URL, breadcrumb, product and version on each chunk? OntologyBuilder **reads those indexes directly**, keeps **your chunk ids**, builds a governed graph from them, and gives the chatbot one extra API call that returns verified facts and related chunks. The chatbot, its index and its embeddings stay as they are.
 
 ```
- 50–100+ AI Search / OpenSearch indexes ──stream (chunk_id, url, breadcrumb, product, version)──▶ GraphBuilder
+ 50–100+ AI Search / OpenSearch indexes ──stream (chunk_id, url, breadcrumb, product, version)──▶ OntologyBuilder
    (your vectors stay where they are)          dedup across versions · resumable batch · PII masked
                                                          │ extraction (vLLM on Azure GPUs / Azure OpenAI / Bedrock)
                                                          ▼ review + auto-approve
                                    one graph per product (Cosmos DB Gremlin / Neptune / Gremlin Server)
 
- chatbot ── POST /graph/context {question, chunk_ids, product, version} ──▶ GraphBuilder
+ chatbot ── POST /graph/context {question, chunk_ids, product, version} ──▶ OntologyBuilder
         ◀── verified facts [F1..] (+ products/versions each applies to) · related chunk ids · prompt block
 ```
 
@@ -644,7 +673,7 @@ curl -X POST $GB/api/rag/retrieve -d '{"question": "how do I create a hole", "pr
 | Search | Hybrid search per index: BM25 + the index's **own** vectors (`vector_field`, prefiltered by scope) + semantic ranker (`semantic_config`). The question is embedded with `GB_EMBEDDING_MODEL` (same model as the index) unless the index has a vectorizer. `query_filter:` (e.g. `access ne 'internal'`) is added to every query; `skip_if` values are dropped as well |
 | Graph | Graph context with the hit chunk ids, strict scope: facts plus the chunks that support them |
 | Fuse | Weighted RRF of index and graph order (`GB_FUSION_INDEX_WEIGHT`, `GB_FUSION_GRAPH_WEIGHT`) |
-| Group | One result per parent topic (`parents`); siblings fetched and ordered by `chunk_id`; hit ± `window` neighbours, or the whole topic if it has ≤ `whole_topic_max` chunks; at most `max_per_book` results per book. If `parents` isn't filterable in the index, GraphBuilder's own parent → chunk map is used |
+| Group | One result per parent topic (`parents`); siblings fetched and ordered by `chunk_id`; hit ± `window` neighbours, or the whole topic if it has ≤ `whole_topic_max` chunks; at most `max_per_book` results per book. If `parents` isn't filterable in the index, OntologyBuilder's own parent → chunk map is used |
 
 | Judge (optional) | One reranker scores index **and** graph chunks against the question on one scale, then decides the order: `rerank: semantic` (Azure semantic ranker over the merged chunk ids, 0–4) or `rerank: cohere` (any `/rerank` endpoint in `GB_RERANK_URL` / `GB_RERANK_MODEL`: Cohere Rerank, a Cohere deployment in Microsoft Foundry, or bge-reranker on vLLM). Default `GB_RETRIEVE_RERANK=auto`: Cohere as soon as `GB_RERANK_URL` + `GB_RERANK_MODEL` are set, otherwise off; top `GB_RETRIEVE_RERANK_CANDIDATES` (50) merged chunks are judged; if the reranker fails the fused order is kept |
 
@@ -660,7 +689,7 @@ soon as a reranker is configured:
    Pick a region your data-residency rules allow; the model is offered in a limited set of regions.
 2. Settings (Terraform: `rerank_url`, `rerank_model`, `rerank_api_key`; the key goes to Key Vault and reaches the apps
    through the managed identity):
-   `GB_RERANK_URL=https://<deployment>.<region>.models.ai.azure.com` (GraphBuilder calls `/v2/rerank`),
+   `GB_RERANK_URL=https://<deployment>.<region>.models.ai.azure.com` (OntologyBuilder calls `/v2/rerank`),
    `GB_RERANK_MODEL=cohere-rerank-v3.5`, `GB_RERANK_API_KEY` from Key Vault.
 3. Check: `rag retrieve -q "…" --rerank cohere` shows `rerank` scores; `rag eval --retrieve --compare` shows what it adds.
 
@@ -678,7 +707,7 @@ POST /api/rag/retrieve            (Entra token of the calling service; app role 
 `filters` become escaped OData clauses (a list matches any value; `field/any` for collection fields); `filter` is a raw
 OData expression for anything else and must be balanced. Both are ANDed with the product / version scope, so they can
 narrow but never widen what is searched. The same call works in every environment (dev, int, uat, preprod, prod):
-point the service at that environment's GraphBuilder URL.
+point the service at that environment's OntologyBuilder URL.
 
 Each result: `rank`, `score`, `fused_score`, `rerank_score`, `reasons` (`index`, `graph`), `index`, `product`, `version`, `parent_id`, `chunk_ids`,
 `hit_chunk_ids`, `breadcrumb`, `title`, `url`, `text`, `facts`. The AI Search tab has a **Retrieval tester** for the same
@@ -737,7 +766,7 @@ the error; any other graph failure rolls the batch back so a re-run retries it. 
 partition key (`has(pk, bucket(id))`), so they stay in one partition (`GB_COSMOS_PK_LOOKUPS=false` turns that off).
 
 **Running the sync: Container Apps Jobs and Azure Data Factory.** Moving an index into Cosmos isn't a copy: chunk text
-and vectors stay in AI Search, and GraphBuilder builds validated facts with provenance, so the work runs in the same
+and vectors stay in AI Search, and OntologyBuilder builds validated facts with provenance, so the work runs in the same
 Container Apps environment as the tool (managed identity, Key Vault, private network):
 
 | Piece | Runs as | Notes |
@@ -763,7 +792,7 @@ parameterized, read-only, workspace-scoped traversals (no injection, no writes):
 | Question in plain language → traversal | `POST /api/workspaces/{ws}/query` (the LLM writes a plan that is validated against the ontology, never raw Gremlin) |
 | Ad-hoc Gremlin (admins) | Inside the VNet only, read-only QA queries (implementation plan, Appendix D) |
 
-**Cosmos DB for Apache Gremlin notes.** Cosmos accepts Gremlin as text scripts only (no bytecode), so GraphBuilder's Cosmos adapter sends parameterized scripts using only the steps Cosmos supports. It sets a hashed `/pk` partition key on every vertex and retries `429` throttling with Cosmos' retry-after. Create graph containers with partition key path `/pk` (the Azure Terraform does this). Microsoft recommends driver 3.4.x for Cosmos and GraphBuilder ships 3.7, so run `python -m graphbuilder.cli rag cosmos-check --ws <workspace>` once against your account to confirm writes, reads and traversals work. Cosmos Gremlin has no full-text or vector search, which is why entity search runs in Postgres or Azure AI Search.
+**Cosmos DB for Apache Gremlin notes.** Cosmos accepts Gremlin as text scripts only (no bytecode), so OntologyBuilder's Cosmos adapter sends parameterized scripts using only the steps Cosmos supports. It sets a hashed `/pk` partition key on every vertex and retries `429` throttling with Cosmos' retry-after. Create graph containers with partition key path `/pk` (the Azure Terraform does this). Microsoft recommends driver 3.4.x for Cosmos and OntologyBuilder ships 3.7, so run `python -m graphbuilder.cli rag cosmos-check --ws <workspace>` once against your account to confirm writes, reads and traversals work. Cosmos Gremlin has no full-text or vector search, which is why entity search runs in Postgres or Azure AI Search.
 
 ---
 
@@ -781,7 +810,7 @@ Uses SQLite and an in-memory graph by default, so there's nothing else to instal
 
 ### Three terminals
 
-Run every command **from the repo folder** (on Windows + WSL that's e.g. `/mnt/c/Users/<you>/…/GraphBuilder`). Keep each terminal open; pressing Ctrl+C stops that service.
+Run every command **from the repo folder** (on Windows + WSL that's e.g. `/mnt/c/Users/<you>/…/OntologyBuilder`). Keep each terminal open; pressing Ctrl+C stops that service.
 
 **Terminal 1: Ollama** (skip if it already runs as a service)
 ```bash
@@ -790,7 +819,7 @@ ollama serve
 
 **Terminal 2: backend**
 ```bash
-cd /path/to/GraphBuilder
+cd /path/to/OntologyBuilder
 cp .env.example .env
 # edit .env in a text editor (VS Code, nano …). Typing the KEY=value lines into the shell does nothing.
 #   GB_OLLAMA_BASE_URL=http://localhost:11434                  <- localhost when not using Docker
@@ -803,7 +832,7 @@ Port 8000 taken (`[Errno 98] Address already in use`)? Use `--port 8010`, and us
 
 **Terminal 3: frontend**
 ```bash
-cd /path/to/GraphBuilder/frontend
+cd /path/to/OntologyBuilder/frontend
 echo "BACKEND_URL=http://localhost:8000" > .env.local   # must match the backend port (e.g. 8010)
 npm install
 npm run dev                                             # http://localhost:3000, sign in with demo / demo
@@ -821,7 +850,7 @@ For the CLI (bulk auto-build, library imports), activate the same venv and run f
 
 **Windows + WSL notes**
 - Use the Node that's installed **inside WSL**. Windows Node (`/mnt/c/Program Files/nodejs`) can't see WSL environment variables, installs Windows-only packages, and causes "Not Found" errors and slow reloads. After installing Node in WSL, reinstall once: `rm -rf node_modules .next && npm install`.
-- Repos on `/mnt/c` work but file watching is slower. Cloning into your WSL home (`~/GraphBuilder`) is faster.
+- Repos on `/mnt/c` work but file watching is slower. Cloning into your WSL home (`~/OntologyBuilder`) is faster.
 
 ---
 
@@ -883,7 +912,7 @@ Qwen is the most reliable small model for JSON extraction. Measure quality with 
 
 ### One-click open ontologies
 
-**Ontology → 📚 Library**, or `python -m graphbuilder.cli library import <pack> --ws <workspace>`. GraphBuilder downloads the modules from the publisher's GitHub repository, follows `owl:imports` so a domain comes with everything it builds on, maps them, and merges them into your ontology as a new version. **Preview** first to see class and relation counts.
+**Ontology → 📚 Library**, or `python -m graphbuilder.cli library import <pack> --ws <workspace>`. OntologyBuilder downloads the modules from the publisher's GitHub repository, follows `owl:imports` so a domain comes with everything it builds on, maps them, and merges them into your ontology as a new version. **Preview** first to see class and relation counts.
 
 | Pack id | Domain | What it covers | Publisher · licence |
 |---|---|---|---|
@@ -910,7 +939,7 @@ Tips:
 
 ### Import your own OWL / RDF file
 
-**Ontology → Import file**, or `POST /api/workspaces/{ws}/ontology/import`. Accepts Turtle, RDF/XML (`.owl`, `.rdf`), JSON-LD, N-Triples and GraphBuilder JSON. Select several files to import FIBO modules together, and **Preview** before importing.
+**Ontology → Import file**, or `POST /api/workspaces/{ws}/ontology/import`. Accepts Turtle, RDF/XML (`.owl`, `.rdf`), JSON-LD, N-Triples and OntologyBuilder JSON. Select several files to import FIBO modules together, and **Preview** before importing.
 
 | OWL / RDF | becomes |
 |---|---|
@@ -938,13 +967,13 @@ Step-by-step guides for the person doing the deployment live in **[docs/deploy](
 
 ### POC in your Azure demo subscription
 
-**Yes, it runs there.** GraphBuilder deploys as its own resource group next to your demo retrieval app; nothing in
-the demo app or its AI Search indexes changes (GraphBuilder only reads them). For a POC, the graph runs on a small
+**Yes, it runs there.** OntologyBuilder deploys as its own resource group next to your demo retrieval app; nothing in
+the demo app or its AI Search indexes changes (OntologyBuilder only reads them). For a POC, the graph runs on a small
 Gremlin Server container instead of Cosmos DB, which keeps cost and setup low; switching to Cosmos later is one
 setting (`graph_store = "cosmos"`) plus `rebuild-graph`.
 
 ```
- demo retrieval app (existing Container App)          GraphBuilder POC (new resource group, Terraform)
+ demo retrieval app (existing Container App)          OntologyBuilder POC (new resource group, Terraform)
  ─────────────────────────────────────────            ──────────────────────────────────────────────────
  query, product, version, top_k, filters  ──HTTPS──▶  web (public, IP-restricted) ─▶ api ─▶ worker / sync job
                                                         │            │                    │
@@ -1157,6 +1186,6 @@ tests run against **Azurite** when `AZURITE_CONNECTION_STRING` is set or `azurit
 
 ## 13. License
 
-GraphBuilder is licensed under the **[Apache License 2.0](LICENSE)**. You can use, modify and distribute it, including commercially, as long as you keep the licence and [NOTICE](NOTICE) file and state any significant changes.
+OntologyBuilder is licensed under the **[Apache License 2.0](LICENSE)**. You can use, modify and distribute it, including commercially, as long as you keep the licence and [NOTICE](NOTICE) file and state any significant changes.
 
 Ontologies in the [open ontology library](#9-open-ontology-library--your-own-owl) are **not bundled**. They are downloaded at runtime from their publishers and stay under their own licences (FIBO and IOF: MIT; GS1: Apache-2.0; schema.org: CC BY-SA 3.0; SOSA/SSN: W3C). See [NOTICE](NOTICE).

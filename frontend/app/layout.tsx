@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'GraphBuilder',
+  title: 'OntologyBuilder',
   description: 'Governed knowledge graph & ontology builder on Amazon Neptune',
 };
 

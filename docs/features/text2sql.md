@@ -1,7 +1,7 @@
 # Text-to-SQL over mapped databases (ontology-guided)
 
 Ask a business question about a database that has a **mapping project** (Structured data → ontology). The language
-model never writes SQL: it writes a **plan** that references a reviewed **semantic layer**; GraphBuilder verifies the
+model never writes SQL: it writes a **plan** that references a reviewed **semantic layer**; OntologyBuilder verifies the
 plan, compiles it to SQL itself, checks the SQL in a safety gate and runs it read-only. If the layer does not cover
 the question the answer is `answerable: "no"` with what is missing. It does not guess.
 
