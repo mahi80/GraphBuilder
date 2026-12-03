@@ -1210,16 +1210,3 @@ tests run against **Azurite** when `AZURITE_CONNECTION_STRING` is set or `azurit
 OntologyBuilder is licensed under the **[Apache License 2.0](LICENSE)**. You can use, modify and distribute it, including commercially, as long as you keep the licence and [NOTICE](NOTICE) file and state any significant changes.
 
 Ontologies in the [open ontology library](#9-open-ontology-library--your-own-owl) are **not bundled**. They are downloaded at runtime from their publishers and stay under their own licences (FIBO and IOF: MIT; GS1: Apache-2.0; schema.org: CC BY-SA 3.0; SOSA/SSN: W3C). See [NOTICE](NOTICE).
-
----
-
-## About the author
-
-Built by **Mahendra Bhandari** ([@mahi80](https://github.com/mahi80)), Principal Forward-Deployed AI Engineer and
-Generative AI Architect with 16+ years across pharma, healthcare, BFSI and manufacturing.
-
-In pharma, he led the SME review and gap analysis of a global pharma company's OWL/RDF access ontology spanning
-Clinical, HEOR, Epidemiology, HTA/Regulatory and RWE. He recommended SHACL quality gates, ontology-as-code versioning
-and closed-loop SME approval, and defined the semantic and GenAI architecture: ETL / R2RML → knowledge graph →
-SPARQL / APIs → RAG with hallucination validation, aligned with SNOMED CT, RxNorm, CDISC and PROV-O.
-OntologyBuilder puts those same practices into a working product.
