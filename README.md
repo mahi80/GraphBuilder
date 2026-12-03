@@ -9,9 +9,10 @@ Runs fully local with **Ollama** (llama / mistral / qwen), or with **Azure AI Fo
 
 Already running a RAG chatbot? OntologyBuilder reads its **Azure AI Search / OpenSearch indexes** directly (chunk ids, URLs, breadcrumbs, product and version), builds one governed graph per product line (**Azure Cosmos DB for Gremlin** in production), and hands the chatbot verified facts plus better chunks. Graphs export as **OWL / SHACL / RDF** or as an **[OKF bundle](#export-as-an-okf-bundle-open-knowledge-format)** of Markdown pages, and big graphs get a class overview and a **WebGL view for up to 100k nodes**.
 
-https://github.com/user-attachments/assets/4ae6d2e7-3e88-4572-9879-0ec7b59ce5d5
+https://github.com/user-attachments/assets/ab55452b-3d14-4d9b-be04-b329982dd26c
 
-<p align="center"><sub>▶ <b>OntologyBuilder in 90 seconds</b>: one ontology for an Azure AI Search index, a database and documents ·
+<p align="center"><sub>▶ <b>OntologyBuilder for pharma in 2 minutes</b>: a GMP deviation, SOPs and a pharmacovigilance case become reviewed facts, a graph and cited answers (fictional data) ·
+<a href="docs/demo/graphbuilder-reel.mp4">general 90-second reel</a> ·
 <a href="docs/demo/tour.html">interactive tour</a> (chapters, step-by-step) ·
 <a href="docs/demo/graphbuilder-walkthrough.mp4">full 6½-minute walkthrough</a> · <a href="docs/demo/README.md">chapters</a> · sign in with <b>demo / demo</b></sub></p>
 
