@@ -1,13 +1,10 @@
 # OntologyBuilder
 
+**Governed knowledge graphs for regulated pharma.** Every fact is quoted from its source document, checked word for word,
+approved by a subject-matter expert and kept with a full audit trail, so every AI answer traces back to an approved source.
+
 [![CI](https://github.com/mahi80/GraphBuilder/actions/workflows/ci.yml/badge.svg)](https://github.com/mahi80/GraphBuilder/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-
-Turn documents into a **governed knowledge graph**. An LLM proposes facts that fit your ontology, a person reviews them with the source evidence alongside, and only approved facts reach the graph (Amazon Neptune in production, Gremlin Server locally). You can then explore the graph or ask it questions and get answers that cite their sources.
-
-Runs fully local with **Ollama** (llama / mistral / qwen), or with **Azure AI Foundry**, **Claude**, **Gemini**, Bedrock or OpenAI, and can mix them per task. Ingests PDF, HTML, text and **DITA** (maps, topics, conref/keyref). A **build monitor agent** watches every build and flags or fixes problems.
-
-Already running a RAG chatbot? OntologyBuilder reads its **Azure AI Search / OpenSearch indexes** directly (chunk ids, URLs, breadcrumbs, product and version), builds one governed graph per product line (**Azure Cosmos DB for Gremlin** in production), and hands the chatbot verified facts plus better chunks. Graphs export as **OWL / SHACL / RDF** or as an **[OKF bundle](#export-as-an-okf-bundle-open-knowledge-format)** of Markdown pages, and big graphs get a class overview and a **WebGL view for up to 100k nodes**.
 
 https://github.com/user-attachments/assets/ab55452b-3d14-4d9b-be04-b329982dd26c
 
@@ -20,6 +17,29 @@ https://github.com/user-attachments/assets/ab55452b-3d14-4d9b-be04-b329982dd26c
 <summary><b>Quick preview (silent GIF, 20 s)</b></summary>
 <p align="center"><img src="docs/demo/preview.gif" alt="OntologyBuilder preview" width="820"></p>
 </details>
+
+## Why pharma quality, regulatory and safety teams use it
+
+| The problem | What OntologyBuilder does |
+|---|---|
+| **AI answers can't be trusted in GxP.** A chatbot that paraphrases SOPs is a data-integrity risk | The model only *proposes*. Each fact must quote its source verbatim; unverifiable facts are flagged and can never be auto-approved. An expert approves, and every answer cites approved facts `[F#]` |
+| **Inspection readiness** (USFDA 483s and warning letters, CDSCO, revised Schedule M, EU GMP) | Regulations, SOPs, deviations, CAPAs, equipment and sites in one graph: "which SOPs implement 21 CFR Part 11?", "what else involved this filling line?" |
+| **Data integrity (ALCOA+)** | Source quote, document, reviewer and timestamp on every node and edge; audit log, tamper-evident decision ledger, and "as of" / "what changed" history |
+| **Repeat deviations across plants** | Entity resolution joins the same equipment, material, vendor or root cause named differently in each site's records, so patterns show up before an inspector finds them |
+| **Pharmacovigilance at scale** | Safety cases, adverse events, listed reactions, products, batches and PSURs linked, with each link traceable to the case narrative |
+| **Data can't leave the company** | Runs on-premises with local models (Ollama / vLLM), or in your own Azure / AWS tenant with SSO and Key Vault |
+
+**How it works:** documents and databases → LLM proposes facts against *your* ontology → evidence check →
+expert review → governed graph → cited answers, APIs, an MCP server for agents, and OWL / SHACL / RDF export.
+[Pharma details and examples ↓](#how-ontologybuilder-helps-the-pharma--life-sciences-industry)
+
+### Under the hood
+
+Turn documents into a **governed knowledge graph**. An LLM proposes facts that fit your ontology, a person reviews them with the source evidence alongside, and only approved facts reach the graph (Amazon Neptune in production, Gremlin Server locally). You can then explore the graph or ask it questions and get answers that cite their sources.
+
+Runs fully local with **Ollama** (llama / mistral / qwen), or with **Azure AI Foundry**, **Claude**, **Gemini**, Bedrock or OpenAI, and can mix them per task. Ingests PDF, HTML, text and **DITA** (maps, topics, conref/keyref). A **build monitor agent** watches every build and flags or fixes problems.
+
+Already running a RAG chatbot? OntologyBuilder reads its **Azure AI Search / OpenSearch indexes** directly (chunk ids, URLs, breadcrumbs, product and version), builds one governed graph per product line (**Azure Cosmos DB for Gremlin** in production), and hands the chatbot verified facts plus better chunks. Graphs export as **OWL / SHACL / RDF** or as an **[OKF bundle](#export-as-an-okf-bundle-open-knowledge-format)** of Markdown pages, and big graphs get a class overview and a **WebGL view for up to 100k nodes**.
 
 ---
 
