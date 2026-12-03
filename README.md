@@ -48,6 +48,57 @@ published vocabularies. Each guide lists its known gaps.
 
 ---
 
+## How GraphBuilder helps the pharma & life-sciences industry
+
+Pharma runs on documents that must be traceable: SOPs, batch records, validation protocols, deviation and CAPA reports,
+regulatory submissions, labels and quality manuals. The knowledge in them is scattered across PDFs, Word files,
+DMS/QMS exports and databases, and every answer has to point back to an approved source. GraphBuilder turns that
+material into a reviewed knowledge graph where every fact carries its source quote, its approver and its history.
+
+| Pharma need | How GraphBuilder addresses it |
+|---|---|
+| **Find answers across thousands of SOPs, protocols and specs** | Bulk-ingest PDF, Word, Excel, DITA and e-mail; ask questions and get answers that cite the exact page or topic (`[F#]`) instead of an uncited summary |
+| **Audit trail and data integrity (ALCOA+ style)** | Every fact records the source quote, document, reviewer and time; an audit log of every action; a tamper-evident decision ledger; corrections keep history rather than overwrite |
+| **"What did we know, and when?"** | Time-aware facts answer "as of" and "what changed" questions — useful for change control, deviation investigations and inspection preparation |
+| **No hallucinated facts in regulated content** | The LLM only proposes; each fact must quote its evidence word for word and is checked against the source; a person approves before anything enters the graph |
+| **Regulatory references stay linked** | Standards such as **21 CFR Part 11** and **ISO 13485** are recognised and normalised into one node each, so every SOP or topic that cites them is connected |
+| **One view of products, sites, materials and suppliers** | Entity resolution merges name variants ("Paracetamol 500 mg Tab" / "Paracetamol Tablets 500mg"); databases (LIMS, ERP, MES via OpenMetadata) map to the same ontology through R2RML |
+| **Manufacturing and supply-chain ontologies** | Built-in **IOF Biopharma Manufacturing**, IOF Supply Chain, Maintenance, Production Planning, GS1 and SOSA/SSN (sensor data) packs; or import your own OWL model |
+| **Better answers from an existing RAG/chatbot** | Connect the Azure AI Search / OpenSearch index you already have; the graph adds verified facts and related chunks scoped to product and version |
+| **Data stays inside your tenant** | Run fully local with Ollama, or on Azure AI Foundry / Bedrock in your own cloud account; SSO via OIDC/SAML; secrets in Key Vault |
+| **Agents with governed context** | A read-only MCP server lets AI agents query approved facts only |
+
+**Example uses**
+
+- **Deviation / CAPA investigation:** link a deviation to the equipment, batch, SOP version and earlier CAPAs that mention the same root cause.
+- **Inspection readiness:** ask "which SOPs implement 21 CFR Part 11 electronic-signature controls?" and get the list with quotes.
+- **Change control impact:** when a supplier or material changes, see every product, specification and procedure connected to it.
+- **Tech transfer and onboarding:** give new sites and staff a navigable map of processes, equipment and parameters, with sources.
+- **Regulatory intelligence:** ingest guidance documents through RSS/web connectors and track what changed between versions.
+
+**For large multi-site pharma manufacturers (India and global)**
+
+Large drugmakers run many plants that supply India, the US, Europe and WHO-prequalified markets at the same
+time, so one product family may sit under several rule books and many document systems. GraphBuilder is built for
+that shape of problem:
+
+| Situation | Where GraphBuilder fits |
+|---|---|
+| **Revised Schedule M (WHO-GMP aligned)** — PQS, quality risk management, product quality review, stronger documentation; CDSCO and state regulators now inspect against it | Map each Schedule M clause to the SOPs, PQRs and risk assessments that cover it; ask "which clauses have no linked procedure at plant X?" |
+| **USFDA, EU GMP, WHO-PQ and CDSCO at once** | Tag every fact with the market and site it applies to (the same product / version scoping used for documentation); compare requirements across regulators for one product |
+| **USFDA Form 483 observations and warning letters** | Ingest past observations (yours and public ones via web/RSS connectors) and link each to the process, equipment and SOP it concerns, so repeat issues show up across sites before an inspection |
+| **Many plants, one portfolio** (e.g. formulation, API, injectables, biologics and vaccine units) | One ontology across sites; entity resolution joins the same molecule, material or vendor named differently in each plant's documents |
+| **Pharmacovigilance and labelling** | Link product labels, PSURs and safety updates to the products and markets they affect, with "what changed" history |
+| **Mixed IT estate** (SAP, LIMS, Veeva/TrackWise-style QMS exports, SharePoint) | Database mapping via OpenMetadata + R2RML, document connectors, and push API bring them into one governed graph |
+| **Data residency** | Runs on-prem with local models or in the company's own Azure / AWS region, so formulations and batch data never leave its tenant |
+
+**Before using it on GxP data.** GraphBuilder is not a validated system. It has no pharma ontology seed of its own yet
+(start from the IOF Biopharma pack or import one), and the built-in PII redaction targets Indian identifiers, cards,
+phones and e-mails — it does not mask patient or clinical-trial identifiers. Validate it under your CSV/CSA process,
+add redaction rules for your data, and keep a person in the review loop for anything used in a GxP decision.
+
+---
+
 ## Contents
 1. [How it works](#1-how-it-works)
 2. [Install with Docker (recommended)](#2-install-with-docker-recommended)
