@@ -52,3 +52,12 @@ output "sync_jobs" {
   description = "Container Apps Jobs for index -> graph sync (start gb-sync-manual for the initial build)"
   value       = { for k, j in azurerm_container_app_job.sync : k => j.id }
 }
+
+output "extra_apps" {
+  description = "Extra apps: URL (internal apps are reachable only inside the environment), file share, Key Vault secret names"
+  value = { for k, a in azurerm_container_app.extra : k => {
+    url        = "https://${a.ingress[0].fqdn}"
+    file_share = contains(keys(azurerm_storage_share.extra), k) ? azurerm_storage_share.extra[k].name : null
+    secrets    = [for s, v in local.extra_secret_values : s if v.app == k]
+  } }
+}

@@ -690,3 +690,158 @@ resource "azurerm_container_app_job" "sync" {
   }
   depends_on = [azurerm_role_assignment.acr_pull, azurerm_cosmosdb_gremlin_graph.graph, time_sleep.kv_rbac]
 }
+
+# ── extra apps (var.extra_apps): other services in this environment ─────────────────────────
+locals {
+  extra_shares = { for k, a in var.extra_apps : k => a.file_share if a.file_share != null }
+  extra_seed_files = merge([
+    for k, s in local.extra_shares : { for f, src in s.seed_files : "${k}/${f}" => { app = k, name = f, source = src } }
+  ]...)
+  # app -> secret env names given in extra_app_secrets (names only; values stay sensitive)
+  extra_given = { for app in nonsensitive(keys(var.extra_app_secrets)) : app => nonsensitive(keys(var.extra_app_secrets[app])) }
+  extra_secret_values = merge(
+    merge([for app, envs in local.extra_given : { for env in envs : "xa-${app}-${lower(replace(env, "_", "-"))}" => { app = app, env = env, given = true } }]...),
+    merge([for app, a in var.extra_apps : {
+      for env in a.random_secret_env : "xa-${app}-${lower(replace(env, "_", "-"))}" => { app = app, env = env, given = false }
+      if !contains(lookup(local.extra_given, app, []), env)
+    }]...),
+  )
+}
+
+resource "azurerm_role_assignment" "extra_search_reader" {
+  for_each             = toset(var.extra_search_service_ids)
+  scope                = each.value
+  role_definition_name = "Search Index Data Reader"
+  principal_id         = azurerm_user_assigned_identity.app.principal_id
+}
+
+resource "random_password" "extra" {
+  for_each = { for k, v in local.extra_secret_values : k => v if !v.given }
+  length   = 48
+  special  = false
+}
+
+resource "azurerm_key_vault_secret" "extra" {
+  for_each     = local.extra_secret_values
+  name         = each.key
+  value        = each.value.given ? var.extra_app_secrets[each.value.app][each.value.env] : random_password.extra[each.key].result
+  key_vault_id = azurerm_key_vault.this.id
+  depends_on   = [time_sleep.kv_rbac]
+}
+
+resource "azurerm_storage_share" "extra" {
+  for_each           = local.extra_shares
+  name               = "xa-${each.key}"
+  storage_account_id = azurerm_storage_account.this.id
+  quota              = each.value.quota_gb
+}
+
+# Uploaded once: later edits by the app (e.g. config saved from its admin UI) are never overwritten.
+resource "azurerm_storage_share_file" "extra_seed" {
+  for_each          = local.extra_seed_files
+  name              = each.value.name
+  storage_share_url = azurerm_storage_share.extra[each.value.app].url
+  source            = each.value.source
+  lifecycle {
+    ignore_changes = all
+  }
+}
+
+resource "azurerm_container_app_environment_storage" "extra" {
+  for_each                     = azurerm_storage_share.extra
+  name                         = each.value.name
+  container_app_environment_id = azurerm_container_app_environment.this.id
+  account_name                 = azurerm_storage_account.this.name
+  share_name                   = each.value.name
+  access_key                   = azurerm_storage_account.this.primary_access_key
+  access_mode                  = "ReadWrite"
+}
+
+resource "azurerm_container_app" "extra" {
+  for_each                     = var.extra_apps
+  name                         = each.key
+  container_app_environment_id = azurerm_container_app_environment.this.id
+  resource_group_name          = azurerm_resource_group.this.name
+  revision_mode                = "Single"
+  tags                         = merge(local.tags, { component = each.key })
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.app.id]
+  }
+  registry {
+    server   = local.registry
+    identity = azurerm_user_assigned_identity.app.id
+  }
+  dynamic "secret" {
+    for_each = { for k, v in local.extra_secret_values : k => v if v.app == each.key }
+    content {
+      name                = secret.key
+      key_vault_secret_id = azurerm_key_vault_secret.extra[secret.key].versionless_id
+      identity            = azurerm_user_assigned_identity.app.id
+    }
+  }
+  ingress {
+    external_enabled = each.value.external
+    target_port      = each.value.port
+    transport        = "auto"
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+    dynamic "ip_security_restriction" {
+      for_each = each.value.external ? var.allowed_cidrs : []
+      content {
+        name             = "allow-${replace(ip_security_restriction.value, "/[./]/", "-")}"
+        action           = "Allow"
+        ip_address_range = ip_security_restriction.value
+      }
+    }
+  }
+  template {
+    min_replicas = each.value.min_replicas
+    max_replicas = each.value.max_replicas
+    container {
+      name = each.key
+      image = (each.value.image == "" ? "${local.registry}/${each.key}:${var.image_tag}" :
+      (length(split("/", each.value.image)) > 1 && strcontains(split("/", each.value.image)[0], ".") ? each.value.image : "${local.registry}/${each.value.image}"))
+      cpu    = each.value.cpu
+      memory = each.value.memory
+      dynamic "env" {
+        for_each = merge({ AZURE_CLIENT_ID = azurerm_user_assigned_identity.app.client_id }, each.value.env)
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = { for k, v in local.extra_secret_values : v.env => k if v.app == each.key }
+        content {
+          name        = env.key
+          secret_name = env.value
+        }
+      }
+      liveness_probe {
+        transport = "HTTP"
+        port      = each.value.port
+        path      = each.value.health_path
+      }
+      dynamic "volume_mounts" {
+        for_each = each.value.file_share != null ? [each.value.file_share] : []
+        content {
+          name = "share"
+          path = volume_mounts.value.mount_path
+        }
+      }
+    }
+    dynamic "volume" {
+      for_each = each.value.file_share != null ? [1] : []
+      content {
+        name         = "share"
+        storage_type = "AzureFile"
+        storage_name = azurerm_container_app_environment_storage.extra[each.key].name
+      }
+    }
+  }
+  depends_on = [azurerm_role_assignment.acr_pull, azurerm_storage_share_file.extra_seed, time_sleep.kv_rbac]
+}

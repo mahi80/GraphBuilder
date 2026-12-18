@@ -256,6 +256,31 @@ Response fields are explained in the main README (section *Connect an existing R
 
 ---
 
+## 8b. Deploy another service into the same environment (optional)
+
+A retrieval service, chatbot backend or admin tool can run next to GraphBuilder in the same Container Apps
+environment, sharing the managed identity, registry, Key Vault and logs. Describe it in the other project's own
+tfvars with `extra_apps` (see `infra/azure/variables.tf`) and deploy everything with one command:
+
+```bash
+EXTRA_BUILDS="myservice=/path/to/myservice" \
+EXTRA_VAR_FILES="/path/to/myservice.tfvars" \
+TF_VAR_extra_app_secrets='{"myservice":{"SOME_API_KEY":"..."}}' \
+./deploy/azure.sh
+```
+
+| `extra_apps` field | Meaning |
+|---|---|
+| `image` | Empty = `<name>:<tag>` built from `EXTRA_BUILDS`; `repo:tag` in this registry; or a full image reference |
+| `port`, `external` | Ingress port; `external = true` makes it public (restricted by `allowed_cidrs`), default internal |
+| `env` | Plain settings. GraphBuilder's API is `http://api` inside the environment |
+| `random_secret_env` | Settings generated into Key Vault (e.g. an admin token); read them in Key Vault |
+| `file_share` | Azure Files share mounted read-write; `seed_files` are uploaded once and never overwritten |
+| `extra_search_service_ids` | More Azure AI Search services the identity may read (indexes spread over services) |
+
+Each app gets only its own secrets, not GraphBuilder's. To call GraphBuilder with Entra ID, give the shared
+identity (output `app_identity_client_id`) the `viewer` app role on GraphBuilder's app registration.
+
 ## 9. Run it
 
 | Task | How |

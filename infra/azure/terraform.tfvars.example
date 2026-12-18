@@ -66,3 +66,16 @@ extra_env = {
 # rerank_url     = "https://<deployment>.<region>.models.ai.azure.com"
 # rerank_model   = "cohere-rerank-v3.5"
 # rerank_api_key = ""   # goes to Key Vault; keep it out of Git (pass with TF_VAR_rerank_api_key)
+
+# ── Extra apps in the same environment (shared identity, registry, Key Vault, logs) ──
+# Usually kept in the other project's own tfvars and passed with EXTRA_VAR_FILES (see deploy/azure.sh).
+# extra_apps = {
+#   myservice = {
+#     port       = 8081
+#     env        = { GRAPHBUILDER_URL = "http://api" }
+#     random_secret_env = ["ADMIN_TOKEN"]          # generated into Key Vault
+#     file_share = { mount_path = "/app/config", seed_files = { "config.yaml" = "/abs/path/config.yaml" } }
+#   }
+# }
+# extra_search_service_ids = []                    # more search services the identity may read
+# Secret values: TF_VAR_extra_app_secrets='{"myservice":{"API_KEY":"..."}}'

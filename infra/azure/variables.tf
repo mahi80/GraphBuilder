@@ -322,3 +322,52 @@ variable "sync_memory" {
   type    = string
   default = "4Gi"
 }
+
+# ── extra apps: other services deployed into the same Container Apps environment ────────────
+variable "extra_apps" {
+  description = <<-EOT
+    Additional container apps in this environment (e.g. a retrieval service that calls GraphBuilder).
+    They share the managed identity, registry, Key Vault and logs, but get only their own settings and secrets.
+    Inside the environment, GraphBuilder's API is reachable at http://api.
+      image         "" = <name>:<image_tag> in this registry (deploy/azure.sh EXTRA_BUILDS builds it);
+                    "repo:tag" = this registry; anything with a registry host is used as is
+      env           plain settings; secrets go in extra_app_secrets (values) or random_secret_env (generated)
+      file_share    an Azure Files share mounted read-write at mount_path; seed_files (file name -> local path)
+                    are uploaded once and never overwritten afterwards (the app may edit them)
+  EOT
+  type = map(object({
+    image             = optional(string, "")
+    port              = optional(number, 8000)
+    external          = optional(bool, false)
+    cpu               = optional(number, 0.5)
+    memory            = optional(string, "1Gi")
+    min_replicas      = optional(number, 1)
+    max_replicas      = optional(number, 3)
+    health_path       = optional(string, "/health")
+    env               = optional(map(string), {})
+    random_secret_env = optional(list(string), [])
+    file_share = optional(object({
+      mount_path = string
+      quota_gb   = optional(number, 1)
+      seed_files = optional(map(string), {})
+    }))
+  }))
+  default = {}
+  validation {
+    condition     = alltrue([for k in keys(var.extra_apps) : can(regex("^[a-z][a-z0-9-]{1,24}$", k)) && !contains(["api", "worker", "web", "gremlin"], k)])
+    error_message = "extra_apps names: lowercase letters, digits and '-', 2-25 characters, not api/worker/web/gremlin"
+  }
+}
+
+variable "extra_app_secrets" {
+  type        = map(map(string))
+  default     = {}
+  sensitive   = true
+  description = "Secret settings per extra app: app -> {ENV_NAME = value}. Stored in Key Vault; set with TF_VAR_extra_app_secrets, never in tfvars"
+}
+
+variable "extra_search_service_ids" {
+  type        = list(string)
+  default     = []
+  description = "More Azure AI Search services (resource ids) the app identity may read (Search Index Data Reader), e.g. when indexes span several services"
+}
