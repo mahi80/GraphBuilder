@@ -1,0 +1,73 @@
+# Siemens engineering documentation index -> GraphBuilder
+# Copy and tailor this file to the real Azure AI Search field names before use.
+# No credentials belong in this file. Unset api_key_env to use the API's managed identity.
+
+endpoint: https://<search-service>.search.windows.net
+api_key_env: GB_AZURE_SEARCH_KEY
+
+# These are illustrative field names. Confirm every one with /api/rag/preflight.
+fields:
+  id: chunk_id
+  text: content
+  parent: topic_id
+  url: url
+  title: title
+  breadcrumb: [book_title, chapter_title, title]
+  product: sc_product_line_id
+  version: sc_release_version_id
+
+# Required for complete paging at scale: key field must be sortable and filterable.
+order_by: chunk_id
+
+metadata:
+  entities:
+    - {field: sc_product_line_id, class: ProductLine}
+    - {field: sc_release_version_id, class: Release}
+    - {field: book_title, class: TechnicalDocument, scope: book_id}
+    - {field: chapter_title, class: Chapter, scope: book_id}
+    - {field: application, class: SoftwareApplication}
+    - {field: taskEnvironment, class: TaskEnvironment}
+    - {field: addonApplications, class: SoftwareApplication}
+    - {field: toggleApplications, class: SoftwareApplication}
+    - {field: command_context, class: TechnicalCommand, split: ";"}
+  topic:
+    id: topic_id
+    name: title
+    type: topic_type
+    classes: {task: Task, concept: Concept, reference: Reference}
+    default: TechnicalTopic
+  relations:
+    - {from: topic, relation: belongsToProductLine, to: sc_product_line_id}
+    - {from: topic, relation: documentedForRelease, to: sc_release_version_id}
+    - {from: topic, relation: inChapter, to: chapter_title}
+    - {from: chapter_title, relation: inTechnicalDocument, to: book_title}
+    - {from: topic, relation: appliesToApplication, to: application}
+    - {from: topic, relation: usesTaskEnvironment, to: taskEnvironment}
+    - {from: topic, relation: referencesCommand, to: command_context}
+    - {from: addonApplications, relation: addOnOf, to: application}
+    - {from: toggleApplications, relation: togglesFor, to: application}
+  content:
+    when: always
+    # Content rules extract limited deterministic signals (standards, surviving DITA tags and xrefs).
+    # LLM-extracted technical relations use the separate candidate/review workflow.
+  prompt: [sc_product_line_id, sc_release_version_id, application, taskEnvironment, command_context]
+  review: false
+
+# One workspace per product line; multiple releases can share the workspace.
+# Configure one source per index/alias. Add other products only after the pilot is validated.
+indexes:
+  - index: <nx-index-alias>
+    name: nx-docs
+    product: NX
+    version: "2612"
+    workspace: siemens-nx
+    vector_field: <actual-vector-field>
+    semantic_config: <actual-semantic-config>
+    enabled: true
+
+# Configure aliases, seed tiers and query_filter only after confirming product names,
+# supported seed classes and the source's document-level security model.
+aliases: {}
+seed_tiers:
+  - [Task, Concept, Reference, TechnicalTopic, Chapter, TechnicalDocument]
+  - [TechnicalCommand, SoftwareApplication, TaskEnvironment, Standard]
