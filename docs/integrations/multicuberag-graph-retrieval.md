@@ -23,12 +23,16 @@ The request uses the existing `ContextRequest` schema. Example:
   "hops": 2,
   "max_facts": 40,
   "max_chunks": 30,
-  "strict_scope": true,
-  "include_text": true,
+  "strict_scope": false,
   "index_search": false,
-  "use_graph_chunks": true
+  "use_graph_chunks": true,
+  "rerank": false
 }
 ```
+
+CubeRAG sends `strict_scope: false` with no product/version and enforces routing, release and
+include/exclude filters itself when it fetches the returned chunk ids from Azure. It sends
+`rerank: false` because Cohere reranks the merged pool once, in CubeRAG.
 
 The server always overrides `index_search` to `false`, even if a caller sends `true`. The endpoint therefore does not perform Azure AI Search document retrieval. It may use GraphBuilder's entity lookup/search infrastructure to resolve graph seed entities.
 
