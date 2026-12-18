@@ -13,8 +13,6 @@ fields:
   url: url
   title: title
   breadcrumb: [book_title, chapter_title, title]
-  product: sc_product_line_id
-  version: sc_release_version_id
 
 # Required for complete paging at scale: key field must be sortable and filterable.
 order_by: chunk_id
