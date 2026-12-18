@@ -45,6 +45,21 @@ def azure_transport(data, seen):
     return httpx.MockTransport(handler)
 
 
+def test_siemens_engineering_source_example_matches_config_schema():
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[2] / "config" / "rag-sources.siemens-engineering.example.yaml"
+    cfg = srcmod.load_sources(path)
+    assert len(cfg.indexes) == 1
+    assert cfg.indexes[0].product == "NX"
+    assert cfg.indexes[0].version == "2612"
+    assert cfg.indexes[0].workspace == "siemens-nx"
+    assert cfg.metadata is not None and cfg.metadata.topic is not None
+    assert {r.relation for r in cfg.metadata.relations} >= {
+        "belongsToProductLine", "documentedForRelease", "inChapter"
+    }
+
+
 def test_azure_import_pages_dedups_and_tracks_deletes(client, monkeypatch):
     client.post("/api/workspaces", json={"id": "tc", "name": "tc", "seed": "bfsi"})
     monkeypatch.setenv("GB_AZURE_SEARCH_KEY", "k")
