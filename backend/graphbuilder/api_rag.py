@@ -240,6 +240,21 @@ def context(body: ContextRequest, ws: str = Depends(workspace), s: Session = Dep
     return graph_context(s, store, get_llm(), ws, body)
 
 
+@router.post("/workspaces/{ws}/graph/retrieve", response_model=ContextResponse)
+def graph_retrieve(body: ContextRequest, ws: str = Depends(workspace), s: Session = Depends(get_session),
+                   store: GraphStore = Depends(store_dep), _: Principal = Depends(require("viewer"))):
+    """Graph-only retrieval for external orchestrators.
+
+    Resolves entities and traverses the approved graph, but never queries the source document indexes.
+    Source chunk references remain in facts/chunks for provenance and downstream document hydration.
+    """
+    request = body.model_copy(update={"index_search": False})
+    result = graph_context(s, store, get_llm(), ws, request)
+    result.stats["retrieval_mode"] = "graph_only"
+    result.stats["index_search"] = False
+    return result
+
+
 class MultiContextIn(ContextRequest):
     workspaces: list[str] = Field(min_length=1, max_length=50)
 
