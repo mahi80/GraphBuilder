@@ -177,6 +177,24 @@ def test_context_from_chunks_question_and_scope(client, tmp_path):
     assert any(f["relation"] == "issuedBy" for f in v06["facts"])
 
 
+def test_graph_retrieve_endpoint_never_queries_document_indexes(client, tmp_path):
+    _build(client, tmp_path)
+    # Even if a caller accidentally sends index_search=true, this integration endpoint is graph-only.
+    r = client.post("/api/workspaces/bank/graph/retrieve", json={
+        "question": "Who regulates HDFC Bank?",
+        "index_search": True,
+        "strict_scope": True,
+    })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["stats"]["retrieval_mode"] == "graph_only"
+    assert body["stats"]["index_search"] is False
+    assert body["stats"]["index_hits"] == 0
+    assert body["facts"]
+    fact = next(f for f in body["facts"] if f["relation"] == "regulatedBy")
+    assert fact["chunks"] and fact["chunks"][0]["chunk_id"]
+
+
 def test_context_fuses_index_vector_hits_with_graph(client, tmp_path):
     from graphbuilder.db import get_engine
     from graphbuilder.graph import get_graph_store
