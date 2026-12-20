@@ -54,6 +54,7 @@ Already running a RAG chatbot? OntologyBuilder reads its **Azure AI Search / Ope
 | **Govern** | LLM proposes, people approve with the evidence alongside; versioned ontology; audit log | [section 3](#3-using-the-app) |
 | | Time-aware facts: when a fact was true and when the system learned it; corrections keep history; "as of" and "what changed" queries; tamper-evident decision ledger | [temporal](docs/features/temporal.md) |
 | | Duplicate entities found in three stages (names, embeddings, model check); every merge can be undone | [resolution](docs/features/resolution.md) |
+| | Ontology learning across many sources reconciles term variants (plurals, abbreviations, synonyms) into reviewable families with aliases | [term reconciliation](docs/features/term-reconciliation.md) |
 | | Ontology rules (transitive, symmetric, inverse, sub-relations, chains) derive facts, off by default; conflict detection; built-in packs (schema.org, W3C Org, PROV-O, FOAF, IOF Core) | [reasoning](docs/features/reasoning.md) |
 | **Use** | Retrieval API: index + graph, judged by a reranker, with a "not covered by the docs" verdict | [section 6](#6-connect-an-existing-rag-chatbot-azure-ai-search--opensearch-at-scale) |
 | | Ask your databases: questions planned against the ontology, verified, compiled to read-only SQL, declined when not answerable | [text-to-SQL](docs/features/text2sql.md) |
@@ -370,6 +371,7 @@ flowchart LR
 | Stratified sampling | Chunks are picked from as many different documents as possible, not just the first few |
 | Independent rounds | Each round (default 10) shows the LLM a different sample plus the current ontology and asks for the *minimal* new classes and relations |
 | Consolidation | Near-duplicate names are merged ("CreditCard" / "CreditCardProduct") |
+| Term reconciliation | Across sources (e.g. one index per product), spelling variants of one concept form a *term family*: case / separators / plurals ("BOMLine" = "BomLines"), a glossary ("ECO" = "Engineering change order"), embedding or string similarity, optional LLM check. One canonical name, the rest become aliases; a variant of an existing class adds an alias instead of a duplicate. Each merge shows its reason, score and the sources it was seen in; reviewers accept, rename or split families. See [term reconciliation](docs/features/term-reconciliation.md) |
 | Consensus | Only classes and relations proposed in at least `min_support` rounds survive. Relation domain and range are decided by majority vote; one-off ideas are dropped |
 | Result | A new ontology version, applied automatically or kept for review. You can diff it against the previous version |
 
@@ -412,6 +414,7 @@ Without Docker, use the same commands with a normal path: `python -m graphbuilde
 | `autobuild <folder> --ws X [--seed bfsi] [--rounds 10] [--min-support 2] [--auto-approve 0.9] [--no-induce]` | Everything in one go |
 | `ingest <folder> --ws X [--extract]` | Parse and store only (duplicates are skipped by file hash; corrupt files are reported) |
 | `induce --ws X --rounds 12 --min-support 3 [--apply]` | Learn ontology additions; without `--apply` it prints them for review |
+| `induce … [--glossary FILE] [--similarity-threshold 0.9] [--no-reconcile]` | Term reconciliation options (also on `autobuild`); prints the term families |
 | `extract --ws X [--auto-approve 0.9]` | Queue extraction for every ingested, not-yet-extracted document |
 | `status --ws X [--watch]` | Documents, review backlog, measured seconds per chunk, ETA |
 | `export --ws X --format ttl\|json -o file` | Export the graph with provenance |

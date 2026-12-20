@@ -23,11 +23,11 @@ from .config import get_settings
 from .db import Chunk, ChunkRun, Document, Job, audit, get_flag, now, session_scope
 from .graph import get_graph_store
 from .llm import get_llm
-from .ontology.model import Ontology
 from .ontology.service import get_active, save_version
 from .pipeline import extract as ex
 from .pipeline.documents import ingest_tree
 from .pipeline.induce import induce_ontology
+from .pipeline.reconcile import ReconcileOptions, apply_selection, load_glossary
 from .pipeline.review import auto_approve
 
 log = logging.getLogger(__name__)
@@ -179,6 +179,21 @@ def run_ingest_folder(job: Job) -> dict[str, Any]:
                          auto_approve_threshold=p.get("auto_approve_threshold"), job_id=job.id)
 
 
+def induce_options(ws: str, p: dict[str, Any]) -> ReconcileOptions:
+    """Reconciliation options of an induce/autobuild job: the workspace glossary file (GB_INDUCE_GLOSSARY_FILE)
+    with the request's `glossary` on top."""
+    glossary: dict[str, str] = {}
+    path = get_settings().induce_glossary_file
+    if path and p.get("reconcile", True):
+        try:
+            glossary = load_glossary(path, ws)
+        except (OSError, ValueError) as e:
+            log.warning("induce glossary %s not loaded: %s", path, e)
+    glossary.update(p.get("glossary") or {})
+    return ReconcileOptions(enabled=p.get("reconcile", True), similarity_threshold=p.get("similarity_threshold"),
+                            glossary=glossary, adjudicate=p.get("adjudicate", 0) or 0)
+
+
 def run_induce_ontology(job: Job, apply: bool | None = None) -> dict[str, Any]:
     ws, p = job.workspace_id, job.params
     with session_scope() as s:
@@ -186,26 +201,29 @@ def run_induce_ontology(job: Job, apply: bool | None = None) -> dict[str, Any]:
         res = induce_ontology(
             s, get_llm(), onto, ws, rounds=p.get("rounds", 8), chunks_per_round=p.get("chunks_per_round", 6),
             min_support=p.get("min_support", 2), document_ids=p.get("document_ids") or None, seed=p.get("seed"),
-            questions=p.get("questions") or None,
+            questions=p.get("questions") or None, reconcile=induce_options(ws, p),
         )
     out: dict[str, Any] = {
         "proposal": res.proposal.model_dump(), "warnings": res.warnings, "support": res.support,
         "rejected_low_support": res.rejected_low_support, "merged": res.merged, "rounds": res.rounds,
         "sampled_documents": res.sampled_documents, "questions_used": res.questions_used,
-        "question_chunks": res.question_chunks,
+        "question_chunks": res.question_chunks, "families": res.families, "source_support": res.source_support,
+        "reconciliation": res.reconciliation,
     }
-    if (p.get("auto_apply") if apply is None else apply) and (res.proposal.classes or res.proposal.relations):
+    aliases_only = [f for f in res.families if f.get("matches_existing") and f.get("kept")]
+    if (p.get("auto_apply") if apply is None else apply) and (res.proposal.classes or res.proposal.relations
+                                                              or aliases_only):
         with session_scope() as s:
             _, cur = get_active(s, ws)
             have_c, have_r = {c.name for c in cur.classes}, {r.name for r in cur.relations}
-            merged = Ontology(
-                name=cur.name, namespace=cur.namespace, description=cur.description,
-                classes=[*cur.classes, *[c for c in res.proposal.classes if c.name not in have_c]],
-                relations=[*cur.relations, *[r for r in res.proposal.relations if r.name not in have_r]],
-            )
-            out["applied_version"] = save_version(
-                s, ws, merged, job.created_by or "system",
-                f"auto-induced: +{len(res.proposal.classes)} classes, +{len(res.proposal.relations)} relations")
+            merged = apply_selection(
+                cur, out, [c.name for c in res.proposal.classes if c.name not in have_c],
+                [r.name for r in res.proposal.relations if r.name not in have_r],
+                [{"id": f["id"], "action": "merge"} for f in aliases_only])
+            note = f"auto-induced: +{len(res.proposal.classes)} classes, +{len(res.proposal.relations)} relations"
+            if aliases_only:
+                note += f", aliases for {len(aliases_only)} existing terms"
+            out["applied_version"] = save_version(s, ws, merged, job.created_by or "system", note)
     return out
 
 

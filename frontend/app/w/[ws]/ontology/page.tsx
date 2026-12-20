@@ -135,7 +135,7 @@ export default function OntologyPage() {
 
   const classes = useMemo(() => {
     const f = filter.toLowerCase();
-    return (onto?.classes ?? []).filter((c) => !f || c.name.toLowerCase().includes(f) || c.label?.toLowerCase().includes(f));
+    return (onto?.classes ?? []).filter((c) => !f || c.name.toLowerCase().includes(f) || c.label?.toLowerCase().includes(f) || (c.aliases ?? []).some((a) => a.toLowerCase().includes(f)));
   }, [onto, filter]);
   const relations = useMemo(() => {
     const f = filter.toLowerCase();
@@ -170,6 +170,7 @@ export default function OntologyPage() {
                   <li key={c.name} title={c.iri ?? ''}>
                     <b>{c.name}</b>{c.parent && <span className="muted"> ⊂ {c.parent}</span>}
                     {c.label && c.label.toLowerCase().replace(/\s/g, '') !== c.name.toLowerCase() && <span className="muted"> “{c.label}”</span>}
+                    {(c.aliases?.length ?? 0) > 0 && <span className="muted"> also: {c.aliases!.join(', ')}</span>}
                     {c.properties.length > 0 && <div className="props">{c.properties.map((p) => `${p.name}:${p.datatype}${p.required ? '!' : ''}`).join(', ')}</div>}
                     {c.description && <div className="desc">{c.description}</div>}
                   </li>
@@ -251,7 +252,7 @@ export default function OntologyPage() {
             <p className="muted">{proposal.job.result.proposal.rationale}</p>
             {proposal.job.result.proposal.classes.map((c: any) => (
               <label key={c.name} className="check"><input type="checkbox" checked={proposal.pick.has('c:' + c.name)} onChange={() => togglePick('c:' + c.name)} />
-                class <b>{c.name}</b>{c.parent ? ` ⊂ ${c.parent}` : ''}</label>
+                class <b>{c.name}</b>{c.parent ? ` ⊂ ${c.parent}` : ''}{c.aliases?.length ? ` (also: ${c.aliases.join(', ')})` : ''}</label>
             ))}
             {proposal.job.result.proposal.relations.map((r: any) => (
               <label key={r.name} className="check"><input type="checkbox" checked={proposal.pick.has('r:' + r.name)} onChange={() => togglePick('r:' + r.name)} />

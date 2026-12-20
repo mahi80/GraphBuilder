@@ -41,6 +41,7 @@ from .ontology.importer import OntologyImportError, import_files
 from .ontology.model import Ontology
 from .ontology.seeds import list_seeds, load_seed
 from .pipeline.documents import IngestError, ingest_bytes
+from .pipeline.reconcile import apply_selection
 from .pipeline.review import ReviewError, apply_edits, approve, reject
 from .retrieval import (
     PlanError,
@@ -349,10 +350,21 @@ def propose(body: ProposeIn, ws: str = Depends(workspace), s: Session = Depends(
     return {"job_id": job.id}
 
 
+class FamilyDecisionIn(BaseModel):
+    """A reviewer's decision on one term family of an induce result (`families[].id`)."""
+
+    id: str = Field(max_length=200)
+    action: Literal["merge", "rename", "split"] = "merge"
+    name: str | None = Field(None, max_length=100, description="rename: the new canonical name")
+    members: list[str] = Field(default_factory=list, description="split: variants to apply separately (default all)")
+
+
 class ApplyProposalIn(BaseModel):
     job_id: str
     classes: list[str] = Field(default_factory=list)
     relations: list[str] = Field(default_factory=list)
+    families: list[FamilyDecisionIn] = Field(default_factory=list, description="Per-family decisions: merge (default) "
+                                             "/ rename / split; a family that matches an existing term adds aliases")
 
 
 @router.post("/workspaces/{ws}/ontology/apply-proposal")
@@ -362,15 +374,10 @@ def apply_proposal(body: ApplyProposalIn, ws: str = Depends(workspace), s: Sessi
     if not job or job.workspace_id != ws or job.kind not in ("propose_schema", "induce_ontology") \
             or job.status != "done":
         raise HTTPException(404, "completed proposal job not found")
-    raw = job.result["proposal"]
     _, cur = onto_svc.get_active(s, ws)
-    classes = [c for c in raw["classes"] if c["name"] in body.classes]
-    rels = [r for r in raw["relations"] if r["name"] in body.relations]
     try:
-        prop = Ontology.model_validate({"classes": [*[c.model_dump() for c in cur.classes], *classes],
-                                        "relations": [*[r.model_dump() for r in cur.relations], *rels],
-                                        "name": cur.name, "namespace": cur.namespace,
-                                        "description": cur.description})
+        prop = apply_selection(cur, job.result, body.classes, body.relations,
+                               [d.model_dump() for d in body.families])
     except ValueError as e:
         raise HTTPException(422, f"selection does not form a valid ontology: {e}") from e
     return {"version": onto_svc.save_version(s, ws, prop, p.sub, f"applied proposal {body.job_id}")}
@@ -481,7 +488,24 @@ def _clean_questions(v: list[str]) -> list[str]:
     return list(dict.fromkeys(q.strip()[:300] for q in v if isinstance(q, str) and q.strip()))[:2000]
 
 
-class InduceIn(BaseModel):
+class ReconcileParams(BaseModel):
+    reconcile: bool = Field(True, description="Group spelling variants of the same term across sources into "
+                            "term families (canonical name + aliases) and match them to the existing ontology")
+    similarity_threshold: float | None = Field(None, ge=0.5, le=1.0, description="Merge threshold; default 0.88 "
+                                               "(embeddings) or 0.90 (string similarity when no embedding model)")
+    glossary: dict[str, str] = Field(default_factory=dict, description='Abbreviations / synonyms, e.g. {"ECO": '
+                                     '"Engineering change order"}; on top of GB_INDUCE_GLOSSARY_FILE')
+    adjudicate: int = Field(0, ge=0, le=50, description="Max LLM calls to decide borderline pairs (0 = off)")
+
+    @field_validator("glossary")
+    @classmethod
+    def _g(cls, v: dict[str, str]) -> dict[str, str]:
+        if len(v) > 2000:
+            raise ValueError("glossary: at most 2000 entries")
+        return {k.strip()[:100]: str(x).strip()[:200] for k, x in v.items() if k.strip() and str(x).strip()}
+
+
+class InduceIn(ReconcileParams):
     rounds: int = Field(8, ge=1, le=50)
     chunks_per_round: int = Field(6, ge=1, le=20)
     min_support: int = Field(2, ge=1, le=50)
@@ -504,7 +528,7 @@ def induce(body: InduceIn, ws: str = Depends(workspace), s: Session = Depends(ge
     return {"job_id": jobs.enqueue(s, ws, "induce_ontology", body.model_dump(), p.sub).id}
 
 
-class AutobuildIn(BaseModel):
+class AutobuildIn(ReconcileParams):
     path: str | None = Field(None, description="Inbox sub-folder to ingest first; null = use documents already uploaded")
     recursive: bool = True
     induce: bool = True

@@ -42,6 +42,7 @@ class ClassDef(BaseModel):
     parent: str | None = None
     properties: list[PropertyDef] = Field(default_factory=list)
     label: str = ""  # human label (rdfs:label / skos:prefLabel) when imported
+    aliases: list[str] = Field(default_factory=list)  # other names for the same concept (skos:altLabel)
     iri: str | None = None
     disjoint_with: list[str] = Field(default_factory=list)  # classes that share no instances with this one
 
@@ -61,6 +62,7 @@ class RelationDef(BaseModel):
     view: RelationView = "entity"
     inverse_of: str | None = None
     label: str = ""
+    aliases: list[str] = Field(default_factory=list)  # other names for the same relation (skos:altLabel)
     iri: str | None = None
     # axioms (all optional, off by default; used by the reasoning module and the OWL/SHACL exports)
     transitive: bool = False            # a r b, b r c  =>  a r c
@@ -284,7 +286,7 @@ class Ontology(BaseModel):
 
         def score(c: ClassDef) -> float:
             name_toks = set(re.findall(r"[a-z]{3,}", re.sub(r"(?<!^)(?=[A-Z])", " ", c.name).lower()))
-            label_toks = set(re.findall(r"[a-z]{3,}", (c.label or "").lower()))
+            label_toks = set(re.findall(r"[a-z]{3,}", " ".join([c.label or "", *c.aliases]).lower()))
             desc_toks = set(re.findall(r"[a-z]{3,}", (c.description or "").lower()))
             hits = len((name_toks | label_toks) & words)
             return hits * 3 + len(desc_toks & words) * 0.2 + (hits / max(len(name_toks | label_toks), 1))
@@ -316,10 +318,13 @@ class Ontology(BaseModel):
             parent = f" (is a {c.parent})" if c.parent else ""
             if c.label and c.label.replace(" ", "").lower() != c.name.lower():
                 parent += f' "{c.label}"'
+            if c.aliases:
+                parent += f" (also called: {', '.join(c.aliases[:8])})"
             desc = f" — {c.description}" if c.description else ""
             lines.append(f"- {c.name}{parent}{desc}" + (f" [props: {props}]" if props else ""))
         lines.append("RELATIONS (domain -relation-> range):")
         for r in self.relations:
             desc = f" — {r.description}" if r.description else ""
-            lines.append(f"- {r.domain} -{r.name}-> {r.range} [{r.view}]{desc}")
+            aka = f" (also called: {', '.join(r.aliases[:8])})" if r.aliases else ""
+            lines.append(f"- {r.domain} -{r.name}-> {r.range} [{r.view}]{aka}{desc}")
         return "\n".join(lines)
