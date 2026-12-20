@@ -5,8 +5,8 @@ export type GNode = { id: string; class_name: string; name: string; properties: 
 export type GEdge = { id: string; source: string; target: string; relation: string; view: string; confidence: number; sources: Source[] };
 export type Subgraph = { nodes: GNode[]; edges: GEdge[]; result_ids: string[] };
 export type PropertyDef = { name: string; datatype: string; required: boolean; description: string; iri?: string | null };
-export type ClassDef = { name: string; description: string; parent: string | null; properties: PropertyDef[]; label?: string; iri?: string | null };
-export type RelationDef = { name: string; domain: string; range: string; description: string; view: string; label?: string; iri?: string | null };
+export type ClassDef = { name: string; description: string; parent: string | null; properties: PropertyDef[]; label?: string; aliases?: string[]; iri?: string | null };
+export type RelationDef = { name: string; domain: string; range: string; description: string; view: string; label?: string; aliases?: string[]; iri?: string | null };
 export type Ontology = { name: string; namespace: string; description: string; classes: ClassDef[]; relations: RelationDef[] };
 export type Candidate = {
   id: string; kind: 'entity' | 'relation'; status: string; payload: any; errors: string[]; confidence: number;

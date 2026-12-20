@@ -99,6 +99,13 @@ def _camel(s: str) -> str:
     return ("p" + p) if not out[0].isalpha() else out
 
 
+def _alt_labels(g: Graph, s) -> list[str]:
+    """skos:altLabel values (other names for the term), English or untagged, deduplicated, at most 20."""
+    out = [str(o).strip() for o in g.objects(s, SKOS.altLabel)
+           if isinstance(o, Literal) and o.language in (None, "en", "en-US", "en-GB") and str(o).strip()]
+    return sorted(dict.fromkeys(out))[:20]
+
+
 def _text(g: Graph, s, *preds) -> str:
     best = ""
     for pred in preds:
@@ -186,7 +193,8 @@ def from_rdf(g: Graph, *, include_namespaces: list[str] | None = None, max_class
             desc = (desc + f" [also a subclass of: {', '.join(parents[1:])}]").strip()
             rep.skip("extra_superclasses")
         classes[names[iri]] = ClassDef(name=names[iri], label=_text(g, iri, SKOS.prefLabel, RDFS.label),
-                                       description=desc, parent=parents[0] if parents else None, iri=str(iri))
+                                       description=desc, parent=parents[0] if parents else None, iri=str(iri),
+                                       aliases=_alt_labels(g, iri))
     # break any subclass cycles (equivalent classes modelled as mutual subclasses)
     for c in classes.values():
         seen, cur = {c.name}, c.parent
@@ -294,7 +302,7 @@ def from_rdf(g: Graph, *, include_namespaces: list[str] | None = None, max_class
         rname = _unique(_camel(_local(str(p))), rused)
         rel_names[p] = rname
         rels.append(RelationDef(name=rname, domain=dom, range=rng, view=_view_for(rname), iri=str(p),
-                                label=_text(g, p, SKOS.prefLabel, RDFS.label),
+                                label=_text(g, p, SKOS.prefLabel, RDFS.label), aliases=_alt_labels(g, p),
                                 description=_text(g, p, SKOS.definition, RDFS.comment)[:300]))
     for r in rels:
         inv = next((o for o in g.objects(URIRef(r.iri), OWL.inverseOf) if o in rel_names), None) if r.iri else None

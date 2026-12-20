@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     # Existing RAG indexes (Azure AI Search / JSONL exports) -> graph. See config/rag-sources.example.yaml
     rag_sources_file: str = "config/rag-sources.yaml"
+    # Ontology induction: glossary of abbreviations / synonyms used to reconcile term variants across sources
+    # (YAML or JSON; flat {"ECO": "Engineering change order"} or per workspace {"*": {...}, "<ws>": {...}})
+    induce_glossary_file: str = ""
     # Azure Blob Storage for exports (OKF bundles, index profiles). Managed identity in Azure (role: Storage Blob
     # Data Contributor on the container); a connection string only for Azurite / local development.
     sync_cron: str = ""                       # the nightly sync job's schedule (set by Terraform; shown in the console)

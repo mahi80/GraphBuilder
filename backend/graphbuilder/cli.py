@@ -94,6 +94,36 @@ def cmd_ingest(a) -> None:
     print(json.dumps({**r, "seconds": round(time.time() - t0, 1)}, indent=2))
 
 
+def _reconcile_params(a) -> dict:
+    """--no-reconcile / --glossary FILE / --similarity-threshold as induce job params."""
+    out: dict = {"reconcile": not getattr(a, "no_reconcile", False)}
+    if getattr(a, "glossary", None):
+        from .pipeline.reconcile import load_glossary
+
+        try:
+            out["glossary"] = load_glossary(a.glossary, a.ws)
+        except (OSError, ValueError) as e:
+            sys.exit(f"glossary: {e}")
+    if getattr(a, "similarity_threshold", None) is not None:
+        out["similarity_threshold"] = a.similarity_threshold
+    return out
+
+
+def _print_families(r: dict, limit: int = 15) -> None:
+    rec = r.get("reconciliation") or {}
+    if not rec.get("enabled"):
+        return
+    print(f"reconciliation ({rec['method']}, threshold {rec['similarity_threshold']}): "
+          f"{rec['families']} families, {rec['merged_variants']} variants merged, "
+          f"{rec['matched_existing']} matched existing terms, {rec['sources']} sources")
+    for f in r.get("families", [])[:limit]:
+        target = f"= existing {f['matches_existing']}" if f.get("matches_existing") else f"{f['canonical']}"
+        variants = ", ".join(f"{m['name']} ({m['reason']}{'' if m['score'] == 1 else ' ' + str(m['score'])})"
+                             for m in f["members"] if m["name"] != f["canonical"])
+        print(f"  {f['kind']} {target} <- {variants}  · seen in {f['source_count']} sources"
+              + ("" if f.get("kept") else "  [below min support]"))
+
+
 def cmd_induce(a) -> None:
     questions = []
     if getattr(a, "questions", None):
@@ -101,7 +131,7 @@ def cmd_induce(a) -> None:
                      if ln.strip() and not ln.lstrip().startswith("#")]
     jid = _job(a.ws, "induce_ontology", {"rounds": a.rounds, "chunks_per_round": a.chunks_per_round,
                                          "min_support": a.min_support, "auto_apply": a.apply, "seed": a.seed_rng,
-                                         "questions": questions})
+                                         "questions": questions, **_reconcile_params(a)})
     r = _run_now(jid)
     p = r["proposal"]
     print(f"rounds={r['rounds']} sampled_documents={r['sampled_documents']}"
@@ -111,6 +141,7 @@ def cmd_induce(a) -> None:
         f"{c['name']}[{r['support'].get(c['name'], '?')}]" for c in p["classes"]))
     print(f"relations(+{len(p['relations'])}): " + ", ".join(
         f"{x['domain']}-{x['name']}->{x['range']}" for x in p["relations"]))
+    _print_families(r)
     if r.get("rejected_low_support"):
         print(f"rejected (low support): {', '.join(r['rejected_low_support'][:30])}")
     print(f"applied as ontology v{r['applied_version']}" if r.get("applied_version")
@@ -135,7 +166,10 @@ def cmd_autobuild(a) -> None:
         print("2/3 learning the ontology from the corpus …")
         cmd_induce(argparse.Namespace(ws=a.ws, rounds=a.rounds, chunks_per_round=a.chunks_per_round,
                                       min_support=a.min_support, apply=True, seed_rng=None,
-                                      questions=getattr(a, "questions", None)))
+                                      questions=getattr(a, "questions", None),
+                                      no_reconcile=getattr(a, "no_reconcile", False),
+                                      glossary=getattr(a, "glossary", None),
+                                      similarity_threshold=getattr(a, "similarity_threshold", None)))
     print("3/3 queueing extraction …")
     cmd_extract(argparse.Namespace(ws=a.ws, auto_approve=a.auto_approve))
     print("Workers are extracting now. Follow progress with:  python -m graphbuilder.cli status --ws "
@@ -638,6 +672,13 @@ def main(argv: list[str] | None = None) -> None:
     def ws_arg(p):
         p.add_argument("--ws", required=True, help="workspace id")
 
+    def reconcile_args(p):
+        p.add_argument("--no-reconcile", action="store_true",
+                       help="do not group term variants across sources into families (name-only merge as before)")
+        p.add_argument("--glossary", help="YAML/JSON file of abbreviations / synonyms, e.g. ECO: Engineering change order")
+        p.add_argument("--similarity-threshold", type=float, default=None,
+                       help="merge threshold (default 0.88 with embeddings, 0.90 string similarity)")
+
     p = sub.add_parser("ingest", help="ingest a folder of documents")
     p.add_argument("folder")
     ws_arg(p)
@@ -656,6 +697,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--apply", action="store_true", help="save as a new ontology version")
     p.add_argument("--seed-rng", type=int, default=None, help="random seed for reproducible sampling")
     p.add_argument("--questions", help="file with real user questions, one per line (# = comment), to guide induction")
+    reconcile_args(p)
     p.set_defaults(fn=cmd_induce)
 
     p = sub.add_parser("extract", help="queue extraction for all ingested documents")
@@ -675,6 +717,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--min-support", type=int, default=2)
     p.add_argument("--no-induce", action="store_true", help="skip ontology learning (use the existing one)")
     p.add_argument("--questions", help="file with real user questions, one per line, to guide induction")
+    reconcile_args(p)
     p.add_argument("--no-recursive", action="store_true")
     p.add_argument("--auto-approve", type=float, default=0.9)
     p.set_defaults(fn=cmd_autobuild)

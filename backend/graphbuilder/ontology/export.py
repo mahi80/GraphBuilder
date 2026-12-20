@@ -6,7 +6,7 @@ from typing import Any
 
 from rdflib import BNode, Graph, Literal, Namespace, URIRef
 from rdflib.collection import Collection
-from rdflib.namespace import OWL, RDF, RDFS, SH, XSD
+from rdflib.namespace import OWL, RDF, RDFS, SH, SKOS, XSD
 
 from .model import Ontology
 
@@ -69,6 +69,8 @@ def to_owl(onto: Ontology) -> Graph:
         u = iri.c(c.name)
         g.add((u, RDF.type, OWL.Class))
         g.add((u, RDFS.label, Literal(c.label or c.name)))
+        for a in c.aliases:
+            g.add((u, SKOS.altLabel, Literal(a)))
         if c.description:
             g.add((u, RDFS.comment, Literal(c.description)))
         if c.parent:
@@ -87,6 +89,8 @@ def to_owl(onto: Ontology) -> Graph:
         g.add((ru, RDF.type, OWL.ObjectProperty))
         if r.label:
             g.add((ru, RDFS.label, Literal(r.label)))
+        for a in r.aliases:
+            g.add((ru, SKOS.altLabel, Literal(a)))
         g.add((ru, RDFS.domain, iri.c(r.domain)))
         g.add((ru, RDFS.range, iri.c(r.range)))
         g.add((ru, ns["relationView"], Literal(r.view)))
