@@ -186,11 +186,13 @@ def run_induce_ontology(job: Job, apply: bool | None = None) -> dict[str, Any]:
         res = induce_ontology(
             s, get_llm(), onto, ws, rounds=p.get("rounds", 8), chunks_per_round=p.get("chunks_per_round", 6),
             min_support=p.get("min_support", 2), document_ids=p.get("document_ids") or None, seed=p.get("seed"),
+            questions=p.get("questions") or None,
         )
     out: dict[str, Any] = {
         "proposal": res.proposal.model_dump(), "warnings": res.warnings, "support": res.support,
         "rejected_low_support": res.rejected_low_support, "merged": res.merged, "rounds": res.rounds,
-        "sampled_documents": res.sampled_documents,
+        "sampled_documents": res.sampled_documents, "questions_used": res.questions_used,
+        "question_chunks": res.question_chunks,
     }
     if (p.get("auto_apply") if apply is None else apply) and (res.proposal.classes or res.proposal.relations):
         with session_scope() as s:

@@ -276,11 +276,20 @@ def extract_chunk(llm: LLM, onto: Ontology, text: str, ws: str = "") -> Extracti
                           purpose="extract", workspace_id=ws, max_tokens=4000)
 
 
-def propose_schema(llm: LLM, onto: Ontology, samples: list[str], ws: str = "") -> tuple[SchemaProposal, list[str]]:
-    """Ask the LLM for ontology additions; keep only items that form a valid ontology when merged."""
+QUESTIONS_NOTE = ("QUESTIONS USERS ACTUALLY ASK (competency questions). Prefer classes and relations needed to "
+                  "answer them, but only where the sample documents support them; never add a class only because "
+                  "a question mentions it:")
+
+
+def propose_schema(llm: LLM, onto: Ontology, samples: list[str], ws: str = "",
+                   questions: list[str] | None = None) -> tuple[SchemaProposal, list[str]]:
+    """Ask the LLM for ontology additions; keep only items that form a valid ontology when merged.
+    `questions`: real user questions that steer which concepts matter (competency questions)."""
     text = "\n\n---\n\n".join(x[:3000] for x in samples[:8])
-    view = onto.subset_for(text, max_classes=120)
-    user = (f"EXISTING ONTOLOGY:\n{view.compact_prompt() if onto.classes else '(empty)'}\n\n"
+    qs = [q.strip()[:300] for q in (questions or []) if q and q.strip()][:15]
+    view = onto.subset_for(text + "\n" + "\n".join(qs), max_classes=120)
+    asked = ("\n\n" + QUESTIONS_NOTE + "\n" + "\n".join(f"- {q}" for q in qs)) if qs else ""
+    user = (f"EXISTING ONTOLOGY:\n{view.compact_prompt() if onto.classes else '(empty)'}{asked}\n\n"
             f"SAMPLE DOCUMENTS:\n\"\"\"\n{text}\n\"\"\"\n\nReturn the proposal JSON.")
     prop = llm.structured(SCHEMA_SYSTEM, user, SchemaProposal, purpose="schema", workspace_id=ws, max_tokens=4000)
     warnings: list[str] = []

@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -476,6 +476,10 @@ def ingest_inbox(body: InboxIn, ws: str = Depends(workspace), s: Session = Depen
     return {"job_id": jobs.enqueue(s, ws, "ingest_folder", body.model_dump(), p.sub).id}
 
 
+def _clean_questions(v: list[str]) -> list[str]:
+    return list(dict.fromkeys(q.strip()[:300] for q in v if isinstance(q, str) and q.strip()))[:2000]
+
+
 class InduceIn(BaseModel):
     rounds: int = Field(8, ge=1, le=50)
     chunks_per_round: int = Field(6, ge=1, le=20)
@@ -483,6 +487,13 @@ class InduceIn(BaseModel):
     document_ids: list[str] = Field(default_factory=list)
     auto_apply: bool = False
     seed: int | None = None
+    questions: list[str] = Field(default_factory=list, description="Real user questions (e.g. from search logs) "
+                                 "that guide which concepts the ontology must cover; up to 2000, 300 chars each")
+
+    @field_validator("questions")
+    @classmethod
+    def _q(cls, v: list[str]) -> list[str]:
+        return _clean_questions(v)
 
 
 @router.post("/workspaces/{ws}/ontology/induce", status_code=202)
@@ -501,6 +512,12 @@ class AutobuildIn(BaseModel):
     min_support: int = Field(2, ge=1, le=50)
     auto_apply_ontology: bool = True
     auto_approve_threshold: float | None = Field(0.9, ge=0, le=1)
+    questions: list[str] = Field(default_factory=list, description="User questions guiding induction")
+
+    @field_validator("questions")
+    @classmethod
+    def _q(cls, v: list[str]) -> list[str]:
+        return _clean_questions(v)
 
 
 @router.post("/workspaces/{ws}/autobuild", status_code=202)

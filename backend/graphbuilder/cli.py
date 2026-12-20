@@ -95,11 +95,18 @@ def cmd_ingest(a) -> None:
 
 
 def cmd_induce(a) -> None:
+    questions = []
+    if getattr(a, "questions", None):
+        questions = [ln.strip() for ln in Path(a.questions).read_text(encoding="utf-8").splitlines()
+                     if ln.strip() and not ln.lstrip().startswith("#")]
     jid = _job(a.ws, "induce_ontology", {"rounds": a.rounds, "chunks_per_round": a.chunks_per_round,
-                                         "min_support": a.min_support, "auto_apply": a.apply, "seed": a.seed_rng})
+                                         "min_support": a.min_support, "auto_apply": a.apply, "seed": a.seed_rng,
+                                         "questions": questions})
     r = _run_now(jid)
     p = r["proposal"]
-    print(f"rounds={r['rounds']} sampled_documents={r['sampled_documents']}")
+    print(f"rounds={r['rounds']} sampled_documents={r['sampled_documents']}"
+          + (f" questions={r.get('questions_used')} question_chunks={r.get('question_chunks')}"
+             if r.get("questions_used") else ""))
     print(f"classes  (+{len(p['classes'])}): " + ", ".join(
         f"{c['name']}[{r['support'].get(c['name'], '?')}]" for c in p["classes"]))
     print(f"relations(+{len(p['relations'])}): " + ", ".join(
@@ -127,7 +134,8 @@ def cmd_autobuild(a) -> None:
     if not a.no_induce:
         print("2/3 learning the ontology from the corpus …")
         cmd_induce(argparse.Namespace(ws=a.ws, rounds=a.rounds, chunks_per_round=a.chunks_per_round,
-                                      min_support=a.min_support, apply=True, seed_rng=None))
+                                      min_support=a.min_support, apply=True, seed_rng=None,
+                                      questions=getattr(a, "questions", None)))
     print("3/3 queueing extraction …")
     cmd_extract(argparse.Namespace(ws=a.ws, auto_approve=a.auto_approve))
     print("Workers are extracting now. Follow progress with:  python -m graphbuilder.cli status --ws "
@@ -647,6 +655,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--min-support", type=int, default=2)
     p.add_argument("--apply", action="store_true", help="save as a new ontology version")
     p.add_argument("--seed-rng", type=int, default=None, help="random seed for reproducible sampling")
+    p.add_argument("--questions", help="file with real user questions, one per line (# = comment), to guide induction")
     p.set_defaults(fn=cmd_induce)
 
     p = sub.add_parser("extract", help="queue extraction for all ingested documents")
@@ -665,6 +674,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--chunks-per-round", type=int, default=6)
     p.add_argument("--min-support", type=int, default=2)
     p.add_argument("--no-induce", action="store_true", help="skip ontology learning (use the existing one)")
+    p.add_argument("--questions", help="file with real user questions, one per line, to guide induction")
     p.add_argument("--no-recursive", action="store_true")
     p.add_argument("--auto-approve", type=float, default=0.9)
     p.set_defaults(fn=cmd_autobuild)
