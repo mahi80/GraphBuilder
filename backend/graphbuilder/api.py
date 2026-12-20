@@ -359,7 +359,8 @@ class ApplyProposalIn(BaseModel):
 def apply_proposal(body: ApplyProposalIn, ws: str = Depends(workspace), s: Session = Depends(get_session),
                    p: Principal = Depends(require("editor"))):
     job = s.get(Job, body.job_id)
-    if not job or job.workspace_id != ws or job.kind != "propose_schema" or job.status != "done":
+    if not job or job.workspace_id != ws or job.kind not in ("propose_schema", "induce_ontology") \
+            or job.status != "done":
         raise HTTPException(404, "completed proposal job not found")
     raw = job.result["proposal"]
     _, cur = onto_svc.get_active(s, ws)

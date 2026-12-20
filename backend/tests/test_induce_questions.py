@@ -78,3 +78,16 @@ def test_cli_reads_a_questions_file(client, recorded, tmp_path, capsys):
     cli.main(["induce", "--ws", "qs", "--rounds", "3", "--min-support", "2", "--questions", str(qfile)])
     out = capsys.readouterr().out
     assert "questions=2" in out
+
+
+def test_induced_proposal_can_be_reviewed_and_applied_selectively(client, recorded):
+    jid = client.post("/api/workspaces/qs/ontology/induce", json={"rounds": 3, "min_support": 2}).json()["job_id"]
+    jobs.drain()
+    prop = client.get(f"/api/workspaces/qs/jobs/{jid}").json()["result"]["proposal"]
+    r = client.post("/api/workspaces/qs/ontology/apply-proposal",
+                    json={"job_id": jid, "classes": [c["name"] for c in prop["classes"]],
+                          "relations": [x["name"] for x in prop["relations"]]})
+    assert r.status_code == 200, r.text
+    onto = client.get("/api/workspaces/qs/ontology").json()["ontology"]
+    assert "CreditCard" in {c["name"] for c in onto["classes"]}
+    assert "issuedTo" in {x["name"] for x in onto["relations"]}
